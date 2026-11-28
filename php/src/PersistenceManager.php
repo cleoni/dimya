@@ -417,7 +417,7 @@ class PersistenceManager
     // =========================================================================
 
     /**
-     * Save player profile (properties, inventory, score, location, pending console lines).
+     * Save player profile (properties, inventory, score, location).
      */
     public function savePlayer(Player $player): bool
     {
@@ -451,9 +451,8 @@ class PersistenceManager
         }
         $propertiesJson = json_encode($props);
         $itemsJson      = json_encode($itemIds);
-        // Drain any pending console lines and persist them
-        $console        = $player->drainConsole();
-        $consoleJson    = json_encode($console);
+        // Console lines and chat messages are ephemeral and not saved with player profile
+        $consoleJson    = '[]';
         $isBotVal       = !empty($player->isBot) ? 1 : 0;
 
         if ($this->isConnected()) {
@@ -547,7 +546,7 @@ class PersistenceManager
             'container_id'=> $containerId,
             'properties'  => $player->getProperties(),
             'items'       => $itemIds,
-            'console'     => $console,
+            'console'     => [],
             'updated_at'  => date('Y-m-d H:i:s'),
         ];
         return file_put_contents($file, json_encode($data, JSON_PRETTY_PRINT)) !== false;
@@ -628,10 +627,9 @@ class PersistenceManager
             $player->move($targetRoom);
         }
 
-        // Restore pending console lines
-        foreach ($data['console'] ?? [] as $line) {
-            $player->display($line);
-        }
+        // Console and chat messages are ephemeral: ensure clean queues upon profile restore
+        $player->clientConsole = [];
+        $player->messagesQueue = [];
 
         // Auto-restore items
         foreach ($data['items'] ?? [] as $itemData) {
@@ -720,10 +718,9 @@ class PersistenceManager
 
         $world->addPlayer($player);
 
-        // Restore pending console lines
-        foreach ($data['console'] ?? [] as $line) {
-            $player->display($line);
-        }
+        // Console and chat messages are ephemeral: ensure clean queues upon player restore
+        $player->clientConsole = [];
+        $player->messagesQueue = [];
 
         // Auto-restore items
         foreach ($data['items'] as $itemData) {

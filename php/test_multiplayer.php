@@ -469,6 +469,13 @@ $resultSave = $engine->processCommand($botName, 'save', '', '', $uiJson);
 assertTest(in_array("Game saved!", $resultSave['messages'], true), "Save command returns 'Game saved!' confirmation");
 assertTest(($resultSave['logged_out'] ?? false) === false, "Save command does NOT logout player");
 
+// Verify console lines and chat msgs are excluded from profile restore
+$verifyRestoredPlayer = new \Dimx\Player($world, $botName, 'p_verify_restore_' . bin2hex(random_bytes(4)));
+$engine->pm->loadPlayerProfile($world, $verifyRestoredPlayer);
+assertTest(count($verifyRestoredPlayer->clientConsole) === 0, "Restored player has empty console buffer (ephemeral console excluded from save/restore)");
+assertTest(count($verifyRestoredPlayer->messagesQueue) === 0, "Restored player has empty chat messages queue (ephemeral msgs excluded from save/restore)");
+assertTest($verifyRestoredPlayer->getRoom()?->id === 'bar', "Restored player location correctly restored from save");
+
 // Step 5g: 'logout' command logs out player
 $resultLogout = $engine->processCommand($botName, 'logout', '', '', $uiJson);
 assertTest(($resultLogout['logged_out'] ?? false) === true, "Logout command sets logged_out = true");
