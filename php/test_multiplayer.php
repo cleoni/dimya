@@ -476,6 +476,16 @@ assertTest(count($verifyRestoredPlayer->clientConsole) === 0, "Restored player h
 assertTest(count($verifyRestoredPlayer->messagesQueue) === 0, "Restored player has empty chat messages queue (ephemeral msgs excluded from save/restore)");
 assertTest($verifyRestoredPlayer->getRoom()?->id === 'bar', "Restored player location correctly restored from save");
 
+// Verify hidden items force hidden=false when moved or restored into inventory
+$hiddenCoin = new \Dimx\Item($world, 'monete', 'coins_test', 'Hidden coins', 'money.gif', 'hidden,pickable,Monete=5,volume=0,type=money', 5, 0, 'beach');
+$world->addItem($hiddenCoin);
+$world->getRoom('beach')?->addObject($hiddenCoin);
+assertTest($hiddenCoin->isHidden() === true, "Hidden item is hidden while in room");
+$hiddenCoin->restoreTo($verifyRestoredPlayer, $world);
+assertTest($hiddenCoin->container === $verifyRestoredPlayer, "Hidden item moved into player inventory");
+assertTest($hiddenCoin->isHidden() === false && $hiddenCoin->hidden === false && $hiddenCoin->getProperty('hidden') === false, "Item hidden property forced to false when moved into player inventory");
+unset($world->items['coins_test'], $world->contents['coins_test']);
+
 // Step 5g: 'logout' command logs out player
 $resultLogout = $engine->processCommand($botName, 'logout', '', '', $uiJson);
 assertTest(($resultLogout['logged_out'] ?? false) === true, "Logout command sets logged_out = true");

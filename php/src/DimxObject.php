@@ -136,6 +136,9 @@ class DimxObject extends ManageableObject
     {
         $this->contents[$obj->id] = $obj;
         $obj->container = $this instanceof AdvObject ? $this : null;
+        if ($obj->isanItem() && $this instanceof Character) {
+            $obj->setProperty('hidden', false);
+        }
         return true;
     }
 
