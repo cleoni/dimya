@@ -231,13 +231,13 @@ if ($pm->isConnected()) {
   <!-- World management -->
   <div class="maint-card">
     <h3>🌍 World Management</h3>
-    <p style="font-size:13px;color:#94a3b8">Reset the game world. On the next player connection, the authoritative state will be re-seeded from the server's configured definition file. All active player sessions will be invalidated (players forced to log in fresh) and player positions will be reset.</p>
+    <p style="font-size:13px;color:#94a3b8">Reset (restart) the game world. On the next player connection, the authoritative state will be re-seeded from the server's configured definition file. All active player sessions will be invalidated (players forced to log in fresh), while saved player profiles in <code>dimx_players</code> are preserved unless purged.</p>
     <form method="POST" onsubmit="return confirmAction(this, 'Reset the game world? All in-game state will be lost and players will be logged out.')">
       <input type="hidden" name="action" value="reset_world" />
       <input type="hidden" name="adminPasswd" class="form-admin-passwd" value="<?= htmlspecialchars($inputPasswd) ?>" />
       <div style="margin-bottom:10px">
         <label style="font-size:13px;color:#cbd5e1;cursor:pointer">
-          <input type="checkbox" name="purge_players" value="1" /> Also purge all player accounts and credentials
+          <input type="checkbox" name="purge_players" value="1" onchange="if(this.checked && !confirm('WARNING: Selecting this option will permanently delete ALL player accounts, credentials, and saved profiles from dimx_players when you reset the world. Are you sure?')) this.checked=false;" /> Also purge all player accounts and credentials
         </label>
       </div>
       <button type="submit" class="btn btn-danger">🔄 Reset Game World</button>
@@ -358,7 +358,7 @@ if ($pm->isConnected()) {
 
   function confirmAction(form, msg) {
     if (!syncPasswd(form)) return false;
-    return confirm(msg);
+    return confirm(msg) && (!form.querySelector('input[name="purge_players"]:checked') || confirm('FINAL CONFIRMATION: Are you absolutely sure you want to PERMANENTLY DELETE all player accounts and saved profiles from dimx_players? This cannot be undone!'));
   }
 </script>
 </body>

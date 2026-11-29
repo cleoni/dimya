@@ -3114,6 +3114,29 @@ if (shouldRun(58)) {
     assertTest($directResetWorld instanceof Dimx\World, "GameEngine::resetWorld() returns a fresh World instance");
     assertTest($directResetWorld->engine === $eng58, "re-seeded World has engine property bound to GameEngine");
 
+    // 9. Verify resetWorld(false) preserves saved player profiles in dimx_players
+    $p58Save = new Dimx\Player($directResetWorld, 'CrisResetTest', 'p_cris58');
+    $p58Save->score = 150;
+    $p58Save->setProperty('Crediti', 75);
+    $startR58 = $directResetWorld->getRoom('beach') ?? reset($directResetWorld->rooms);
+    if ($startR58 instanceof Dimx\Room) {
+        $p58Save->move($startR58);
+    }
+    $pm->savePlayer($p58Save);
+    $pm->resetWorld($sec58WorldId, false);
+    $worldAfterRestart = $eng58->loadOrSeedWorld();
+    $p58Restored = new Dimx\Player($worldAfterRestart, 'CrisResetTest', 'p_cris58_2');
+    $loadedOk = $pm->loadPlayerProfile($worldAfterRestart, $p58Restored);
+    assertTest($loadedOk === true, "Saved player profile still exists in dimx_players after resetWorld(false)");
+    assertTest($p58Restored->score === 150, "Player score (150) is preserved across world reset/restart");
+    assertTest((int)$p58Restored->getProperty('Crediti') === 75, "Player custom properties (Crediti=75) are preserved across world reset/restart");
+    assertTest($p58Restored->getRoom()?->id === $startR58?->id, "Player saved location is preserved across world reset/restart");
+
+    // Verify resetWorld(true) purges player profiles when explicitly requested
+    $pm->resetWorld($sec58WorldId, true);
+    $p58Purged = new Dimx\Player($worldAfterRestart, 'CrisResetTest', 'p_cris58_3');
+    assertTest($pm->loadPlayerProfile($worldAfterRestart, $p58Purged) === false, "resetWorld(true) purges player profile when purgePlayers is true");
+
     if (file_exists($logFile)) {
         @unlink($logFile);
     }
@@ -7039,6 +7062,18 @@ DXW;
         );
         // Clean up test coins
         $vCoins->die(true, 1);
+
+        // Verify tr1 and tr1a remain locked after onStart when debugmode is off (undefined debugtype<>0 must evaluate to FALSE)
+        $tr1Link = $uwWorld->getLink('tr1');
+        $tr1aLink = $uwWorld->getLink('tr1a');
+        assertTest(
+            $tr1Link instanceof \Dimx\Link && $tr1Link->isLocked() === true && $tr1Link->isOpen() === false,
+            "it_underworld.dxw: MLINK tr1 is locked and closed after world load / onStart"
+        );
+        assertTest(
+            $tr1aLink instanceof \Dimx\Link && $tr1aLink->isLocked() === true && $tr1aLink->isOpen() === false,
+            "it_underworld.dxw: MLINK tr1a is locked and closed after world load / onStart"
+        );
     }
 
     @unlink($tmpDir . '/loop_test.dxw');

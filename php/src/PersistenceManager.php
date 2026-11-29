@@ -377,9 +377,6 @@ class PersistenceManager
                 if ($purgePlayers) {
                     $stmt = $this->pdo->prepare("DELETE FROM dimx_players WHERE world_id = :wid");
                     $stmt->execute([':wid' => $worldId]);
-                } else {
-                    $stmt = $this->pdo->prepare("UPDATE dimx_players SET container_id = '', score = 0, items_json = '[]', console_json = '[]', properties_json = '{}' WHERE world_id = :wid");
-                    $stmt->execute([':wid' => $worldId]);
                 }
             } catch (PDOException $e) {
                 error_log("PersistenceManager::resetWorld DB error: " . $e->getMessage());

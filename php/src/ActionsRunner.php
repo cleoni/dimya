@@ -3141,6 +3141,11 @@ class ActionsRunner
             if ($right instanceof DimxObject) {
                 $right = $right->id;
             }
+            if ($left === null && is_numeric($right)) {
+                $left = 0;
+            } elseif ($right === null && is_numeric($left)) {
+                $right = 0;
+            }
 
             return match ($op) {
                 '<=' => ($left <= $right),
@@ -3399,7 +3404,8 @@ class ActionsRunner
             if ($left === null && $right === null) {
                 return true;
             }
-            if (($left === null && $right === '') || ($right === null && $left === '')) {
+            $other = ($left === null) ? $right : $left;
+            if ($other === '' || $other === 0 || $other === 0.0 || $other === false) {
                 return true;
             }
             return false;
