@@ -4108,6 +4108,31 @@ if (shouldRun(66)) {
     assertTest($queued === false, "playBackground returns false for SilentTester (music OFF)");
     assertTest($silentPlayer->backgroundSound === null, "playBackground does NOT queue sound for SilentTester");
 
+    // 4. PlayBackground player vs room isolation
+    $audioPlayerReloaded = $w66Reloaded->getPlayerByName('AudioTester') ?? $audioPlayer;
+    $audioPlayerReloaded->drainBackgroundSound();
+    $secondPlayer = new \Dimx\Player($w66Reloaded, 'SecondListener', 'p_second_66');
+    $secondPlayer->setUI(new \Dimx\UIhtml());
+    $secondPlayer->setMusic(true);
+    $sharedRoom = $audioPlayerReloaded->getRoom() ?? reset($w66Reloaded->rooms);
+    $audioPlayerReloaded->move($sharedRoom);
+    $secondPlayer->move($sharedRoom);
+    $w66Reloaded->addPlayer($secondPlayer);
+    $sharedRoom->backgroundMusic = null;
+    $sharedRoom->setProperty('backgroundMusic', null);
+
+    $runner66 = new \Dimx\ActionsRunner($w66Reloaded, $sharedRoom, $audioPlayerReloaded);
+    $runner66->run('PlayBackground $AGENT, "player_only.mp3", 0');
+    assertTest($audioPlayerReloaded->backgroundSound !== null && str_contains($audioPlayerReloaded->backgroundSound, 'player_only.mp3'), "PlayBackground \$AGENT queues track for target player");
+    assertTest($sharedRoom->getBackgroundMusic() === null, "PlayBackground \$AGENT leaves player's room backgroundMusic untouched");
+    assertTest($secondPlayer->backgroundSound === null, "PlayBackground \$AGENT leaves other players in the same room untouched");
+
+    $audioPlayerReloaded->drainBackgroundSound();
+    $runner66->run('PlayBackground ' . $sharedRoom->id . ', "room_wide.mp3", 1');
+    assertTest($sharedRoom->getBackgroundMusic() !== null && str_contains($sharedRoom->getBackgroundMusic()['src'], 'room_wide.mp3'), "PlayBackground room sets backgroundMusic on the room");
+    assertTest($audioPlayerReloaded->backgroundSound !== null && str_contains($audioPlayerReloaded->backgroundSound, 'room_wide.mp3'), "PlayBackground room queues track for first player in room");
+    assertTest($secondPlayer->backgroundSound !== null && str_contains($secondPlayer->backgroundSound, 'room_wide.mp3'), "PlayBackground room queues track for second player in room");
+
     // Clean up
     @$pm->resetWorld($sec66WorldId);
 }

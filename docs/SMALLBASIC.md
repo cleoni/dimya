@@ -734,7 +734,7 @@ PlaySound [dest,] soundFile
 
 ### 3.9.17 PlayBackground
 
-Plays background music or an audio stream (optionally looping) on the recipient's client (`UIhtml` silent `<audio id="bgplayer">` controlled via JavaScript/jQuery `playBackgroundMusic(src, loop)` for players who enabled **Music** at login; relative filenames are resolved against the World's `IMAGESFOLDER`, and the background music is kept as a property of the target `Room`/`PeopleContainer` or `$WORLD`).
+Plays background music or an audio stream (optionally looping) on the recipient's client (`UIhtml` silent `<audio id="bgplayer">` controlled via JavaScript/jQuery `playBackgroundMusic(src, loop)` for players who enabled **Music** at login; relative filenames are resolved against the World's `IMAGESFOLDER`). When `dest` is a player (or omitted when `$AGENT` is present), the command is directed to that player only, leaving the room and any other players in that room untouched. When `dest` is a `Room`/`PeopleContainer` or `$WORLD`, the command is directed to all players in that room (or the whole world) and stored as the `backgroundMusic` property of that `Room`/`PeopleContainer` or `$WORLD`.
 
 ```basic
 PlayBackground [dest,] soundFile [, loop]

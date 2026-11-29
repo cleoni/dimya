@@ -1963,13 +1963,11 @@ class ActionsRunner
 
     /**
      * PlayBackground [destination,] soundFile [, loop]
-     * Plays background music and stores it as a property of the target Room/PeopleContainer or $WORLD.
-     *
-     * - If destination is omitted, defaults to the active Room/PeopleContainer ($OWNER if PeopleContainer,
-     *   or $AGENT's current room) and notifies the player(s).
-     * - If destination is a Room / PeopleContainer, sets backgroundMusic on that container and plays for occupants.
-     * - If destination is $WORLD, sets backgroundMusic on $WORLD and plays for all connected players.
-     * - If destination is a Player, plays for that player (and sets on their current room if any).
+     * Plays background music on the target destination:
+     * - If destination is a Player (or omitted when $AGENT is present), plays for that player only
+     *   (leaving the room and other players in that room untouched).
+     * - If destination is a Room / PeopleContainer, sets backgroundMusic on that container and plays for all players in that room.
+     * - If destination is $WORLD (or omitted when $AGENT is null), sets backgroundMusic on $WORLD and plays for all connected players.
      */
     protected function actPlayBackground(array $args): bool
     {
@@ -2021,23 +2019,7 @@ class ActionsRunner
         }
 
         if ($destObj !== null) {
-            if ($destObj instanceof Player && $destObj->getRoom() instanceof PeopleContainer) {
-                $destObj->getRoom()->playBackground($soundFile, $loop);
-            }
             return $destObj->playBackground($soundFile, $loop);
-        }
-
-        // Default destination when omitted: set on the room ($OWNER if PeopleContainer, else $AGENT's room)
-        $targetContainer = ($this->owner instanceof PeopleContainer)
-            ? $this->owner
-            : (($this->agent instanceof Character) ? $this->agent->getRoom() : null);
-
-        if ($targetContainer instanceof PeopleContainer) {
-            $targetContainer->playBackground($soundFile, $loop);
-            if ($this->agent instanceof Player) {
-                $this->agent->playBackground($soundFile, $loop);
-            }
-            return true;
         }
 
         if ($this->agent instanceof DimxObject) {
