@@ -7074,6 +7074,68 @@ DXW;
             $tr1aLink instanceof \Dimx\Link && $tr1aLink->isLocked() === true && $tr1aLink->isOpen() === false,
             "it_underworld.dxw: MLINK tr1a is locked and closed after world load / onStart"
         );
+
+        // Verify SHOW ... FOR <image> invalidates showX/showY when item is in a different room whose scene image is not <image>
+        $fireSpell = $uwWorld->getItem('firespell');
+        $roomJ = $uwWorld->getRoom('J');
+        $roomArmory = $uwWorld->getRoom('armory'); // armory has IMAGE E SHOWAREA 60,-1,-1 44.jpg (400x230)
+        if ($fireSpell instanceof \Dimx\Item && $roomJ instanceof \Dimx\Room && $roomArmory instanceof \Dimx\Room) {
+            $fireSpell->move($roomJ, false);
+            $uiForTest = new \Dimx\UIhtml();
+            $fsPlayer = new \Dimx\Player($uwWorld, 'ShowForTester', 'p_showfor_81');
+            $fsPlayer->screenWidth = 800;
+            $fsPlayer->screenHeight = 600;
+            $uwWorld->addPlayer($fsPlayer);
+
+            // 1. In room J (40.jpg != 44.jpg): firespell must fall back to floor baseline (cartY = round(23 / 2) = 12 -> screenY = 230 - 12 - 16 = 202), NOT showY=110 (screenY = 230 - 110 - 16 = 104)
+            $fsPlayer->move($roomJ, false);
+            ob_start();
+            $uiForTest->render([
+                'world'          => $uwWorld,
+                'player'         => $fsPlayer,
+                'room'           => $roomJ,
+                'messages'       => [],
+                'chat'           => [],
+                'commands'       => '',
+                'storageLabel'   => 'file',
+                'worldId'        => 'w81_uw',
+                'msgRefreshRate' => 5,
+                'status'         => 'ok',
+            ]);
+            $htmlRoomJ = ob_get_clean();
+            preg_match('/data-obj-id="firespell"[^>]*style="([^"]+)"/', $htmlRoomJ, $mJ);
+            $styleJ = $mJ[1] ?? '';
+            assertTest(
+                $styleJ !== '' && !str_contains($styleJ, 'top:104px') && str_contains($styleJ, 'top:202px'),
+                "SHOW ICON 30,110 FOR 44.jpg in room J (40.jpg) invalidates 30,110 and places firespell on floor baseline (style: {$styleJ})"
+            );
+
+            // 2. In room armory (44.jpg == 44.jpg): firespell uses explicit 30,110 coordinates (screenX=31, screenY=230-110-16=104)
+            $fireSpell->move($roomArmory, false);
+            $fsPlayer->move($roomArmory, false);
+            ob_start();
+            $uiForTest->render([
+                'world'          => $uwWorld,
+                'player'         => $fsPlayer,
+                'room'           => $roomArmory,
+                'messages'       => [],
+                'chat'           => [],
+                'commands'       => '',
+                'storageLabel'   => 'file',
+                'worldId'        => 'w81_uw',
+                'msgRefreshRate' => 5,
+                'status'         => 'ok',
+            ]);
+            $htmlRoomArmory = ob_get_clean();
+            preg_match('/data-obj-id="firespell"[^>]*style="([^"]+)"/', $htmlRoomArmory, $mA);
+            $styleA = $mA[1] ?? '';
+            assertTest(
+                $styleA !== '' && str_contains($styleA, 'left:31px;top:104px'),
+                "SHOW ICON 30,110 FOR 44.jpg in armory (44.jpg) uses explicit coordinates left:31px;top:104px (style: {$styleA})"
+            );
+
+            $uwWorld->removePlayer($fsPlayer);
+        }
     }
 
     @unlink($tmpDir . '/loop_test.dxw');

@@ -3556,7 +3556,12 @@ class ActionsRunner
             $left = $this->evalValue($bin[0]);
             $op = $bin[1];
             $right = $this->evalValue($bin[2]);
-            if (is_numeric($left) && is_numeric($right)) {
+            $leftIsLeadingZeroStr = is_string($left) && strlen($left) > 1 && $left[0] === '0' && ctype_digit($left);
+            $rightIsLeadingZeroStr = is_string($right) && strlen($right) > 1 && $right[0] === '0' && ctype_digit($right);
+            if ($op === '+' && ($leftIsLeadingZeroStr || $rightIsLeadingZeroStr) && (is_string($left) && is_string($right))) {
+                return $left . $right;
+            }
+            if (is_numeric($left) && is_numeric($right) && !$leftIsLeadingZeroStr && !($op === '+' && is_string($left) && $left === '')) {
                 return match ($op) {
                     '+' => $left + $right,
                     '-' => $left - $right,

@@ -1147,12 +1147,15 @@ class UIhtml extends UI
                             }
                             $charImg = $char->images['N'] ?? $char->image ?? $char->skin?->picPlayer ?? $skin->picPlayer ?? $world->defaultSkin?->picPlayer ?? null;
                             // Check SHOW FOR restriction
+                            $xValid = ($char->showX >= 0 && $char->showX < $roomW);
+                            $yValid = ($char->showY >= 0 && $char->showY < $roomH);
                             if (!empty($char->showFor) && $sceneImg !== null) {
                               $sceneUrl = $sceneImg->src;
-                              if (!str_ends_with($sceneUrl, $char->showFor)) {
+                              $resolvedShowFor = $world->resolveImageUrl($char->showFor);
+                              if (!str_ends_with($sceneUrl, $resolvedShowFor) && !str_ends_with($sceneUrl, $char->showFor)) {
                                 $faceMatches = false;
                                 foreach ($currentRoom->images ?? [] as $fImg) {
-                                  if (str_ends_with($fImg->src, $char->showFor)) {
+                                  if (str_ends_with($fImg->src, $resolvedShowFor) || str_ends_with($fImg->src, $char->showFor)) {
                                     $faceMatches = true;
                                     break;
                                   }
@@ -1160,6 +1163,8 @@ class UIhtml extends UI
                                 if ($faceMatches) {
                                   continue;
                                 }
+                                $xValid = false;
+                                $yValid = false;
                               }
                             }
 
@@ -1170,7 +1175,6 @@ class UIhtml extends UI
                               $baseH = $isIcon ? ($world->iconSize ?? 16) : (!empty($charImg->height) ? $charImg->height : ($world->iconSize ?? 16));
 
                               // Cartesian coordinate conversion (0,0 is lower-left of room scene)
-                              $xValid = ($char->showX >= 0 && $char->showX < $roomW);
                               if ($xValid) {
                                 $cartX = $char->showX;
                               } else {
@@ -1178,7 +1182,6 @@ class UIhtml extends UI
                                 $cartX = ($range > 0) ? ($saX1 + mt_rand(0, $range)) : $saX1;
                               }
 
-                              $yValid = ($char->showY >= 0 && $char->showY < $roomH);
                               if ($yValid) {
                                 $cartY = $char->showY;
                               } else {
@@ -1288,12 +1291,15 @@ class UIhtml extends UI
                         <?php
                           if ($itm !== $player->container && $itm->showmode !== \Dimx\AdvObject::SHOW_OFFSCREEN && !$itm->isHidden() && (!$focusHasZoom || $itm !== $focusObj)):
                             // Check SHOW FOR restriction
+                            $xValid = ($itm->showX >= 0 && $itm->showX < $roomW);
+                            $yValid = ($itm->showY >= 0 && $itm->showY < $roomH);
                             if (!empty($itm->showFor) && $sceneImg !== null) {
                               $sceneUrl = $sceneImg->src;
-                              if (!str_ends_with($sceneUrl, $itm->showFor)) {
+                              $resolvedShowFor = $world->resolveImageUrl($itm->showFor);
+                              if (!str_ends_with($sceneUrl, $resolvedShowFor) && !str_ends_with($sceneUrl, $itm->showFor)) {
                                 $faceMatches = false;
                                 foreach ($currentRoom->images ?? [] as $fImg) {
-                                  if (str_ends_with($fImg->src, $itm->showFor)) {
+                                  if (str_ends_with($fImg->src, $resolvedShowFor) || str_ends_with($fImg->src, $itm->showFor)) {
                                     $faceMatches = true;
                                     break;
                                   }
@@ -1301,6 +1307,8 @@ class UIhtml extends UI
                                 if ($faceMatches) {
                                   continue;
                                 }
+                                $xValid = false;
+                                $yValid = false;
                               }
                             }
 
@@ -1320,8 +1328,7 @@ class UIhtml extends UI
                                 : (!empty($itm->images['N']->height) ? $itm->images['N']->height : ($world->iconSize ?? 16));
 
                               // Cartesian coordinate conversion (0,0 is lower-left of room scene)
-                              // If x or y is -1 (or outside bounds), fall back to SHOWAREA random position
-                              $xValid = ($itm->showX >= 0 && $itm->showX < $roomW);
+                              // If x or y is -1 (or outside bounds, or in a room different from SHOW FOR), fall back to SHOWAREA baseline
                               if ($xValid) {
                                 $cartX = $itm->showX;
                               } else {
@@ -1329,7 +1336,6 @@ class UIhtml extends UI
                                 $cartX = ($range > 0) ? ($saX1 + mt_rand(0, $range)) : $saX1;
                               }
 
-                              $yValid = ($itm->showY >= 0 && $itm->showY < $roomH);
                               if ($yValid) {
                                 $cartY = $itm->showY;
                               } else {

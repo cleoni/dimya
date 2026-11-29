@@ -529,7 +529,12 @@ In `UIhtml`, scene graphics are stacked in layers from bottom to top:
 8. **Layer 255 (`z-index: 255`)**: Fader overlay mask (`.fader_box` using `picFader`).
 9. **Layers 256–260 (`z-index: 256..260`)**: Currently focused / inspected object (`focus`).
 
-* **`FOR <showForUrl>`**: Restricts sprite placement to a specific scene image file (e.g. only show when facing North).
+* **`FOR <showForUrl>`**: Binds the explicit `showX,showY` coordinates to a specific scene image file (`multiplayer.java:1972-1990`):
+  * When the current room scene picture matches `<showForUrl>`, the object is rendered at `(showX, showY)`.
+  * When the current room has multiple directional faces and `<showForUrl>` belongs to a **different face of the same room**, the object is hidden on the current face (`showit = false`).
+  * When the object has been moved or dropped into **another room** whose scene image(s) do not include `<showForUrl>`:
+    * If the object is a **`Link`**, it is not shown (`showit = false`).
+    * If the object is an **`Item`** or **`Character`**, it is still displayed in the room, but `showX` and `showY` are invalidated (`xvalid = false`, `yvalid = false`) so it falls back to automatic `SHOWAREA` baseline placement on the floor instead of floating at coordinates meant for another room's background picture.
 
 ---
 
