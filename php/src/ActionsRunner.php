@@ -2122,11 +2122,12 @@ class ActionsRunner
             return false;
         }
 
-        $contents = array_values($obj->contents);
+        $contents = array_reverse(array_values($obj->contents));
         if (!empty($contents)) {
+            $agentObj = ($this->agent instanceof AdvObject) ? $this->agent : $obj;
             foreach ($contents as $what) {
                 if ($what instanceof AdvObject) {
-                    $what->move($dest, false);
+                    $what->moveTo($dest, $agentObj, false, false);
                 }
             }
             if ($obj instanceof Character) {

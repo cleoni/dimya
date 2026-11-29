@@ -7006,6 +7006,41 @@ DXW;
     );
     @unlink($journalPath);
 
+    // Vanishing items on logout & idle timeout: moveTo($dropDest, $player, false, false) fires room onReceiveItem so vanishing items are killed
+    if (isset($uwWorld) && $uwWorld instanceof \Dimx\World) {
+        $uwEngine81 = new \Dimx\GameEngine($pm, 'w81_uw_logout', null);
+        $uwExecRef = new ReflectionMethod($uwEngine81, 'executeCommandAction');
+        $uwExecRef->setAccessible(true);
+
+        $roomT = $uwWorld->getRoom('T') ?? $uwWorld->startRoom;
+        $logoutPlayer = new \Dimx\Player($uwWorld, 'CrisLogoutTest', 'p_logout_81');
+        $uwWorld->addPlayer($logoutPlayer);
+        $roomT->addObject($logoutPlayer);
+
+        $logoutRunner = new \Dimx\ActionsRunner($uwWorld, $uwWorld, $logoutPlayer, '');
+        $vHintsId = (string)$logoutRunner->evalValue('NewItem($AGENT,"indizi importanti","desc",NewImage("pergamena.gif",100,100),"type=scroll.hints,pickable,vanishing,volume=0")');
+        $vCoinsId = (string)$logoutRunner->evalValue('NewItem($AGENT,"10 monete","desc",NewImage("coins.gif",32,32),"type=money,pickable,Monete=10,volume=0")');
+        $vHints = $uwWorld->getItem($vHintsId);
+        $vCoins = $uwWorld->getItem($vCoinsId);
+        assertTest(
+            $vHints instanceof \Dimx\Item && $vCoins instanceof \Dimx\Item
+                && isset($logoutPlayer->contents[$vHintsId]) && isset($logoutPlayer->contents[$vCoinsId]),
+            "Created vanishing hints item and normal coins in player inventory before logout"
+        );
+
+        $uwExecRef->invoke($uwEngine81, $uwWorld, $logoutPlayer, 'logout', '', '', 'scene', []);
+        assertTest(
+            !isset($roomT->contents[$vHintsId]) && !isset($uwWorld->contents[$vHintsId]) && !isset($uwWorld->items[$vHintsId]),
+            "Vanishing item 'indizi importanti' is destroyed by room onReceiveItem upon player logout (not left on floor)"
+        );
+        assertTest(
+            isset($roomT->contents[$vCoinsId]),
+            "Non-vanishing item '10 monete' is dropped onto the room floor upon player logout"
+        );
+        // Clean up test coins
+        $vCoins->die(true, 1);
+    }
+
     @unlink($tmpDir . '/loop_test.dxw');
     @unlink($tmpDir . '/test_panels.dxl');
     @unlink($tmpDir . '/test_scripts.dxl');

@@ -381,7 +381,15 @@ class GameEngine
                 $dateStr = date('Y-m-d H:i:s');
                 $this->log("Pruning stale player {$p->name} ({$p->id}) - idle for " . ($now - $last) . "s");
                 $this->log("{$dateStr} USER: {$p->name} ({$p->id}) | IDLE TIMEOUT (" . ($now - $last) . "s >= {$this->playerTimeout}s) | STATUS: DISCONNECTED");
-                $p->die();
+                $dropDest = ($p->container instanceof AdvObject) ? $p->container : $p->getRoom();
+                if ($dropDest instanceof AdvObject) {
+                    foreach (array_reverse(array_values($p->contents)) as $item) {
+                        if ($item instanceof AdvObject) {
+                            $item->moveTo($dropDest, $p, false, false);
+                        }
+                    }
+                }
+                $p->die(true, 1);
                 $world->removePlayer($p);
             }
         }
@@ -1537,15 +1545,16 @@ class GameEngine
                 break;
 
             case 'logout':
-                // Notify other occupants in room & drop carried inventory to the floor
-                if ($currentRoom !== null) {
-                    foreach ($player->contents as $item) {
-                        if ($item instanceof Item) {
-                            $item->move($currentRoom);
-                            $world->fireEvent('whenDropped', $item, $player, null);
+                // Notify other occupants in room & drop carried inventory to the floor with full event chain
+                $dropDest = ($player->container instanceof AdvObject) ? $player->container : $currentRoom;
+                if ($dropDest instanceof AdvObject) {
+                    foreach (array_reverse(array_values($player->contents)) as $item) {
+                        if ($item instanceof AdvObject) {
+                            $item->moveTo($dropDest, $player, false, false);
                         }
                     }
-
+                }
+                if ($currentRoom !== null) {
                     foreach ($currentRoom->getOccupants() as $occ) {
                         if ($occ !== $player) {
                             $occ->display("<b>{$player->name}</b> has left the game.");

@@ -537,10 +537,10 @@ class World extends DimxObject
     public function removePeople(Character $c, bool $stayZombie = false, bool $dropItems = true, ?string $altMessage = null): bool
     {
         if ($dropItems && $c->container instanceof AdvObject) {
-            $items = array_values($c->contents);
+            $items = array_reverse(array_values($c->contents));
             foreach ($items as $what) {
                 if ($what instanceof AdvObject) {
-                    $what->move($c->container, false);
+                    $what->moveTo($c->container, $c, false, false);
                 }
             }
         }
@@ -907,7 +907,15 @@ class World extends DimxObject
             $last = (int)($player->lastInteraction ?: $player->lastActive ?: $player->getProperty('lastInteraction') ?: $player->getProperty('lastActive') ?: 0);
             if ($last > 0 && ($now - $last) >= $this->playerTimeout) {
                 $this->log("Player {$player->name} ({$player->id}) timed out after " . ($now - $last) . "s of inactivity - killing player.");
-                $player->die();
+                $dropDest = ($player->container instanceof AdvObject) ? $player->container : $player->getRoom();
+                if ($dropDest instanceof AdvObject) {
+                    foreach (array_reverse(array_values($player->contents)) as $item) {
+                        if ($item instanceof AdvObject) {
+                            $item->moveTo($dropDest, $player, false, false);
+                        }
+                    }
+                }
+                $player->die(true, 1);
                 $this->removePlayer($player);
             }
         }

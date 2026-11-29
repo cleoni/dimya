@@ -632,7 +632,7 @@ class AdvObject extends DimxObject
                 }
             }
 
-            if ($res) {
+            if ($res || !$checkEvents) {
                 if ($this->isanItem()) {
                     $r = $this->world->fireEvent('onLooseItem', $oldContainer, $agent, $this);
                     if ($isCancelled($r)) {
@@ -678,7 +678,7 @@ class AdvObject extends DimxObject
                 }
             }
 
-            if ($placeRes) {
+            if ($placeRes || !$checkEvents) {
                 if ($this->isanItem()) {
                     $r = $this->world->fireEvent('onReceiveItem', $where, $agent, $this);
                     if ($isCancelled($r)) {
@@ -733,9 +733,10 @@ class AdvObject extends DimxObject
             $this->world?->log("Dropping all inner items of {$this->id}");
             foreach ($items as $item) {
                 if ($item instanceof AdvObject) {
-                    $this->removeObject($item);
                     if ($c !== null) {
-                        $c->addObject($item);
+                        $item->moveTo($c, null, false, false);
+                    } else {
+                        $this->removeObject($item);
                     }
                 }
             }
