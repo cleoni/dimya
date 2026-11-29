@@ -106,7 +106,7 @@ All classes belong to namespace `Dimx`, located in [`php/src/`](file:///c:/xampp
 | :--- | :--- | :--- | :--- | :--- |
 | [`ActionsRunner`](file:///c:/xampp/htdocs/dimya/php/src/ActionsRunner.php#L12) | — | `ActionsRunner` (+ part of `DimxParser`) | [ActionsRunner.php](file:///c:/xampp/htdocs/dimya/php/src/ActionsRunner.php) | Interprets SmallBasic event scripts line by line (`run()`, `executeStatement()`), with actions (`actOpen`, `actSpeak`, `actDisplay`, `actMove`, `actGoal`, ...), condition/expression evaluation and `$OWNER`/`$AGENT`/`$TARGET` resolution. No longer extends a parser: it does not inherit from `DimxParser` (which has no PHP counterpart). |
 | [`AdvObject`](file:///c:/xampp/htdocs/dimya/php/src/AdvObject.php#L13) | [`DimxObject`](file:///c:/xampp/htdocs/dimya/php/src/DimxObject.php#L12) | `AdvObject` | [AdvObject.php](file:///c:/xampp/htdocs/dimya/php/src/AdvObject.php) | Base for in-world entities: `icon`, `capacity`, `volume`, `container`, `images`, `showmode`, `facing`, `hidden`, `invisible`, `showX/Y/For`. Provides `move()`, `open()`/`close()`, visibility/lock checks, `isAccessibleFrom()`, `evalDescription()` and type predicates (`isaRoom()`, `isanItem()`, `isLink()`, ...). |
-| [`Character`](file:///c:/xampp/htdocs/dimya/php/src/Character.php#L13) | [`AdvObject`](file:///c:/xampp/htdocs/dimya/php/src/AdvObject.php#L13) | `Character` | [Character.php](file:///c:/xampp/htdocs/dimya/php/src/Character.php) | Actor/NPC with `accepts` rule. Implements movement (`go()`, `rotate()`, `actEnter()`, `actExit()`) and verbs (`actOpen`, `actClose`, `actUse`, `actUseWith`, `actSearch`, `actGive`), plus `say()` and direction helpers. |
+| [`Character`](file:///c:/xampp/htdocs/dimya/php/src/Character.php#L13) | [`AdvObject`](file:///c:/xampp/htdocs/dimya/php/src/AdvObject.php#L13) | `Character` | [Character.php](file:///c:/xampp/htdocs/dimya/php/src/Character.php) | Actor/NPC with `accepts` rule. Implements movement (`go()`, `rotate()`, `actEnter()`, `actExit()`) and verbs (`actOpen`, `actClose`, `actUse`, `actUseWith`, `actSearch`, `actHide`, `actPick`, `actDrop`, `actGive`, `actPut`), plus `say()` and direction helpers. |
 | [`Ctrl`](file:///c:/xampp/htdocs/dimya/php/src/Ctrl.php#L12) | [`ManageableObject`](file:///c:/xampp/htdocs/dimya/php/src/ManageableObject.php#L12) | `Ctrl` | [Ctrl.php](file:///c:/xampp/htdocs/dimya/php/src/Ctrl.php) | UI control (`BUTTON`, `SUBMIT`, `TEXTBOX`, `DROPDOWN`, `LABEL`, `CR`, `MAP`, `CMD`) with caption, tooltip, event, image; renders itself via `toHtml()`. |
 | [`DimxObject`](file:///c:/xampp/htdocs/dimya/php/src/DimxObject.php#L12) | [`ManageableObject`](file:///c:/xampp/htdocs/dimya/php/src/ManageableObject.php#L12) | `DimxObject` | [DimxObject.php](file:///c:/xampp/htdocs/dimya/php/src/DimxObject.php) | Common base of `World` and `AdvObject`: `id`, `name`, `world`, `contents` (array). Offers `display()`, `addObject()`, `removeObject()`, `getObjectsByName()`. |
 | [`DxwLoader`](file:///c:/xampp/htdocs/dimya/php/src/DxwLoader.php#L12) | — | `WorldLoader` (+ `SmallBasicLoader`, part of `SkinLoader`) | [DxwLoader.php](file:///c:/xampp/htdocs/dimya/php/src/DxwLoader.php) | Fetches (local or URL) and parses `.dxw` files into a complete `World` graph (`load()`, `parse()`); selects `IMAGESFOLDER` / `IMAGESFOLDER_PUBLIC` / `IMAGESFOLDER_LOCAL` based on `serverType`, and resolves skin folders and image URLs. Embedded scripts become `Event` objects. |
@@ -291,7 +291,10 @@ classDiagram
         +rotate(string direction)
         +say(string msg, target)
         +actUse(AdvObject o) bool
+        +actPick(AdvObject item) bool
+        +actDrop(AdvObject item, AdvObject dest) bool
         +actGive(AdvObject item, Character to) bool
+        +actPut(AdvObject what, AdvObject where) bool
         +actEnter(AdvObject t) bool
         +actExit() bool
     }

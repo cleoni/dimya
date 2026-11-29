@@ -7134,6 +7134,30 @@ DXW;
                 "SHOW ICON 30,110 FOR 44.jpg in armory (44.jpg) uses explicit coordinates left:31px;top:104px (style: {$styleA})"
             );
 
+            // 13c. Verify picking up sold item (bomb) in armory triggers armory.onLooseItem and cancels pickup
+            $bombItem = $uwWorld->getItem('bomb');
+            if ($bombItem !== null) {
+                $bombItem->move($roomArmory, false);
+                $bombItem->setProperty('seller', 'auron');
+                $fsPlayer->drainConsole();
+                $pickAllowed = $fsPlayer->actPick($bombItem);
+                $pickConsole = implode(' ', $fsPlayer->drainConsole());
+                assertTest($pickAllowed === false, "actPick(bomb) in armory returns false when bomb.seller is 'auron'");
+                assertTest($bombItem->container === $roomArmory, "bomb remains in armory after cancelled pickup");
+                assertTest(!isset($fsPlayer->contents['bomb']), "bomb is not in player's inventory after cancelled pickup");
+                assertTest(str_contains($pickConsole, "E' in vendita."), "armory.onLooseItem displayed \"E' in vendita.\" (console: {$pickConsole})");
+
+                // Once seller is cleared (item purchased), actPick succeeds
+                $bombItem->setProperty('seller', '');
+                $fsPlayer->setProperty('Livello', 1);
+                $fsPlayer->drainConsole();
+                $pickAllowedAfterBuy = $fsPlayer->actPick($bombItem);
+                assertTest($pickAllowedAfterBuy === true, "actPick(bomb) succeeds once bomb.seller is cleared");
+                assertTest($bombItem->container === $fsPlayer, "bomb is now in player's inventory");
+                $bombItem->move($roomArmory, false);
+                $bombItem->setProperty('seller', 'auron');
+            }
+
             $uwWorld->removePlayer($fsPlayer);
         }
     }

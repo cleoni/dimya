@@ -658,6 +658,105 @@ class Character extends AdvObject
     }
 
     /**
+     * Pick up an item from the current room or an open container, firing standard DimX events:
+     * objRemove (onExit, onLooseItem) -> objPlace (whenPicked, onReceiveItem).
+     */
+    public function actPick(AdvObject $item): bool
+    {
+        if ($item->isHidden()) {
+            $this->display("It's hidden.");
+            return false;
+        }
+
+        if ($item->container === $this) {
+            $this->display("You are already carrying that.");
+            return false;
+        }
+
+        if (!$item->isAccessibleFrom($this)) {
+            $this->display("The item is no longer available.");
+            return false;
+        }
+
+        if (!$item->isPickable()) {
+            $this->display("Could not take with me " . $item->name);
+            return false;
+        }
+
+        if ($this->capacity > 0 && $this->getFreeSpace() < $item->volume) {
+            $this->display("You cannot carry the {$item->name} (inventory full).");
+            return false;
+        }
+
+        $origCont = $item->container;
+        $isFalseResult = static fn(mixed $r): bool => $r === false || $r === 0 || $r === '0';
+
+        // objRemove phase on source container (checkOpen = true, checkEvents = true)
+        if ($origCont !== null) {
+            if (($origCont->isOpenable() && !$origCont->isOpen()) || $origCont->isaCharacter()) {
+                $this->world?->log("Character.itemPick: Unable to move {$item->id} ({$item->name})");
+                $this->display("Could not take with me " . $item->name);
+                return false;
+            }
+
+            if ($this->world !== null) {
+                $res = !$isFalseResult($this->world->fireEvent('onExit', $item, $this, $this));
+                if ($res) {
+                    $res = !$isFalseResult($this->world->fireEvent('onLooseItem', $origCont, $this, $item));
+                }
+                if (!$res) {
+                    $this->world->log("Character.itemPick: Unable to move {$item->id} ({$item->name})");
+                    $this->display("Could not take with me " . $item->name);
+                    return false;
+                }
+                if ($item->container !== $origCont) {
+                    return true;
+                }
+            }
+        }
+
+        // objPlace phase on character (checkOpen = false, checkEvents = true)
+        if (!$item->move($this, false)) {
+            $this->display("You cannot carry the {$item->name} (inventory full).");
+            return false;
+        }
+
+        if ($this->world !== null) {
+            $placeRes = !$isFalseResult($this->world->fireEvent('whenPicked', $item, $this, $this));
+            if ($placeRes) {
+                $placeRes = !$isFalseResult($this->world->fireEvent('onReceiveItem', $this, $this, $item));
+            }
+            if (!$placeRes) {
+                if ($item->container === $this) {
+                    if ($origCont !== null) {
+                        $item->move($origCont, false);
+                    } else {
+                        $this->removeObject($item);
+                    }
+                }
+                $this->world->log("Character.itemPick: Unable to pick up {$item->id} ({$item->name})");
+                return false;
+            }
+        }
+
+        $this->display("You picked up the <b>{$item->name}</b>.");
+        return true;
+    }
+
+    /**
+     * Alias matching DimensioneX Java Character.itemPick(i1).
+     */
+    public function itemPick(string|AdvObject $item): bool
+    {
+        $itemObj = is_string($item) ? ($this->world?->getItem($item) ?? $this->world?->getObjectExt($item) ?? $this->world?->contents[$item] ?? null) : $item;
+        if (!($itemObj instanceof AdvObject)) {
+            $this->display("The selected item does not exist anymore.");
+            return false;
+        }
+        return $this->actPick($itemObj);
+    }
+
+    /**
      * Give an item to another character / actor.
      */
     public function actGive(AdvObject $item, Character $recipient): bool
@@ -688,20 +787,55 @@ class Character extends AdvObject
             return false;
         }
 
-        $origCont = $item->container;
-
-        if (!$item->move($recipient)) {
+        if ($recipient->capacity > 0 && $recipient->getFreeSpace() < $item->volume) {
             $this->display("There's not enough room.");
             return false;
         }
 
-        // Trigger events
-        if ($this->world !== null) {
-            if ($origCont !== null) {
-                $this->world->fireEvent('onLooseItem', $origCont, $this, $item);
+        $origCont = $item->container;
+        $isFalseResult = static fn(mixed $r): bool => $r === false || $r === 0 || $r === '0';
+
+        // objRemove phase on source container (checkOpen = false, checkEvents = true)
+        if ($origCont !== null && $this->world !== null) {
+            if ($origCont->isaCharacter()) {
+                $res = !$isFalseResult($this->world->fireEvent('whenDropped', $item, $this, $recipient));
+            } else {
+                $res = !$isFalseResult($this->world->fireEvent('onExit', $item, $this, $recipient));
             }
-            $this->world->fireEvent('whenPicked', $item, $this, $recipient);
-            $this->world->fireEvent('onReceiveItem', $recipient, $this, $item);
+            if ($res) {
+                $res = !$isFalseResult($this->world->fireEvent('onLooseItem', $origCont, $this, $item));
+            }
+            if (!$res) {
+                $this->world->log("Warning: removal object {$item->id} from its container results to have failed.");
+                return false;
+            }
+            if ($item->container !== $origCont) {
+                return true;
+            }
+        }
+
+        // objPlace phase on recipient
+        if (!$item->move($recipient, false)) {
+            $this->display("There's not enough room.");
+            return false;
+        }
+
+        if ($this->world !== null) {
+            $placeRes = !$isFalseResult($this->world->fireEvent('whenPicked', $item, $this, $recipient));
+            if ($placeRes) {
+                $placeRes = !$isFalseResult($this->world->fireEvent('onReceiveItem', $recipient, $this, $item));
+            }
+            if (!$placeRes) {
+                if ($item->container === $recipient) {
+                    $fallbackCont = $origCont ?? $this->container;
+                    if ($fallbackCont instanceof AdvObject) {
+                        $item->move($fallbackCont, false);
+                    } else {
+                        $recipient->removeObject($item);
+                    }
+                }
+                return false;
+            }
         }
 
         // Notifications
@@ -774,36 +908,45 @@ class Character extends AdvObject
             return false;
         }
 
-        // Move the item into destination container
+        $isFalseResult = static fn(mixed $r): bool => $r === false || $r === 0 || $r === '0';
+
+        // objRemove phase on source container
+        if ($origCont !== null && $this->world !== null) {
+            if ($origCont->isaCharacter()) {
+                $res = !$isFalseResult($this->world->fireEvent('whenDropped', $what, $this, $where));
+            } else {
+                $res = !$isFalseResult($this->world->fireEvent('onExit', $what, $this, $where));
+            }
+            if ($res) {
+                $res = !$isFalseResult($this->world->fireEvent('onLooseItem', $origCont, $this, $what));
+            }
+            if (!$res) {
+                $this->display("I cannot put {$what->name} into {$where->name}.");
+                return false;
+            }
+            if ($what->container !== $origCont) {
+                return true;
+            }
+        }
+
+        // Move the item into destination container (objPlace phase)
         if (!$what->move($where, true)) {
             $this->display("I cannot put {$what->name} into {$where->name}.");
             return false;
         }
 
-        // Trigger events and allow cancellation
         if ($this->world !== null) {
-            $res = true;
-            if ($origCont !== null) {
-                $r = $this->world->fireEvent('onLooseItem', $origCont, $this, $what);
-                if ($r === false || $r === 0 || $r === '0') {
-                    $res = false;
-                }
+            $placeRes = !$isFalseResult($this->world->fireEvent('onEnter', $what, $this, $where));
+            if ($placeRes) {
+                $placeRes = !$isFalseResult($this->world->fireEvent('onReceiveItem', $where, $this, $what));
             }
-            if ($res) {
-                if ($origCont instanceof Character) {
-                    $this->world->fireEvent('whenDropped', $what, $this, $where);
-                } else {
-                    $this->world->fireEvent('onExit', $what, $this, $where);
-                }
-                $this->world->fireEvent('onEnter', $what, $this, $where);
-                $r = $this->world->fireEvent('onReceiveItem', $where, $this, $what);
-                if ($r === false || $r === 0 || $r === '0') {
-                    $res = false;
-                }
-            }
-            if (!$res) {
-                if ($origCont !== null) {
-                    $what->move($origCont, false);
+            if (!$placeRes) {
+                if ($what->container === $where) {
+                    if ($origCont !== null) {
+                        $what->move($origCont, false);
+                    } else {
+                        $where->removeObject($what);
+                    }
                 }
                 $this->display("I cannot put {$what->name} into {$where->name}.");
                 return false;

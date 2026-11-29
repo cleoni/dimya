@@ -3556,22 +3556,11 @@ class ActionsRunner
             $left = $this->evalValue($bin[0]);
             $op = $bin[1];
             $right = $this->evalValue($bin[2]);
-            $leftIsLeadingZeroStr = is_string($left) && strlen($left) > 1 && $left[0] === '0' && ctype_digit($left);
-            $rightIsLeadingZeroStr = is_string($right) && strlen($right) > 1 && $right[0] === '0' && ctype_digit($right);
-            if ($op === '+' && ($leftIsLeadingZeroStr || $rightIsLeadingZeroStr) && (is_string($left) && is_string($right))) {
-                return $left . $right;
-            }
-            if (is_numeric($left) && is_numeric($right) && !$leftIsLeadingZeroStr && !($op === '+' && is_string($left) && $left === '')) {
-                return match ($op) {
-                    '+' => $left + $right,
-                    '-' => $left - $right,
-                    default => $val,
-                };
-            } elseif ($op === '+') {
-                $leftStr = self::formatValue($left);
-                $rightStr = self::formatValue($right);
-                return $leftStr . $rightStr;
-            } else {
+            $isCanonicalNum = static fn(mixed $v): bool => is_int($v) || is_float($v)
+                || (is_string($v) && is_numeric($v) && (string)(0 + $v) === $v);
+            $leftFromStringConcat = is_string($left)
+                && $this->splitTopLevelBinary(trim($bin[0]), ['+', '-', '&']) !== null;
+            if ($op === '-') {
                 $toNum = static function (mixed $v): int|float {
                     if (is_int($v) || is_float($v)) {
                         return $v;
@@ -3586,6 +3575,12 @@ class ActionsRunner
                 };
                 return $toNum($left) - $toNum($right);
             }
+            if (!$leftFromStringConcat && $isCanonicalNum($left) && is_numeric($right)) {
+                return $left + $right;
+            }
+            $leftStr = self::formatValue($left);
+            $rightStr = self::formatValue($right);
+            return $leftStr . $rightStr;
         }
 
         // Top-level multiplicative (*, /, Mod, ^) outside quotes/parentheses (higher precedence than +, -)

@@ -13,8 +13,7 @@ This document defines the authoritative command catalog and execution model for 
 | `hide` command | **Implemented** | Implemented via `Character::actHide` and `AdvObject::hide()` (`GameEngine::executeCommandAction`, `UIhtml` `COMMAND_DEFS` 'O' model); hides room item in place or drops & hides carried item (firing `onLooseItem` / `onReceiveItem`) |
 | `save` command & `onSave` event | **Implemented** | Fires `onSave($OWNER=$player, $AGENT=$player, $TARGET=$player)`; returning `0` / `false` aborts saving |
 | `look`: `onLook` cancel / `$TARGET` | **Implemented** | Fires `onLook` with `$TARGET = "explicit"` (via Look command) or `""` (via click); returning `0` / `false` suppresses standard description/items/properties output while preserving any custom `Print`/`Display` from `onLook` |
-| `drop`, `give`, `put`, `Move` event chains | **Implemented** | Use `AdvObject::moveTo()` firing full DimX event sequence (`onExit`/`onLoose`/`onLooseItem`/`whenDropped` ➔ `onEnter`/`onReceive`/`onReceiveItem`/`whenPicked`) with cancellation and rollback if an event returns `0`/`false` |
-| `pick` command | **DimY: partial** | Moves item to player and fires `whenPicked`; does not run `onLooseItem` / `onReceiveItem` cancellation via `moveTo()` |
+| `pick`, `drop`, `give`, `put`, `Move` event chains | **Implemented** | Fire full DimX `objRemove` ➔ `objPlace` event sequence (`onExit`/`onLoose`/`onLooseItem`/`whenDropped` ➔ `onEnter`/`onReceive`/`onReceiveItem`/`whenPicked`) with cancellation and rollback if an event returns `0`/`false` |
 | `onRotate` event | **DimX only - not yet implemented in DimY** | `rotate`/`rotl`/`rotr`/`rev` update facing and refresh scene, but no `onRotate` event fires |
 | `onLogin` event | **DimX only - not yet implemented in DimY** | New/restored players fire `$WORLD` `onNew` and room `onEnter`/`onReceive` upon placement; no separate `onLogin` event |
 | `onEnterVehicle` / `onExitVehicle` | **DimX only - not yet implemented in DimY** | Vehicles fire standard `onEnter` / `onExit` / `onReceive` / `onLoose` |
@@ -72,8 +71,8 @@ Every command cycle follows this processing pipeline:
 | **`use2`** | `item1`, `item2` | `usewith`, `combine`| Uses item1 with item2 (tool with target) | `item1.onUseWith(item2)` |
 | **`open`** | `target` | - | Opens a container, door, or link | `onOpen` |
 | **`close`** | `target` | - | Closes an opened container, door, or link | `onClose` |
-| **`pick`** | `target` | `take`, `get` | Picks up an item from room into player inventory | `whenPicked` |
-| **`drop`** | `target` | - | Drops carried item into current room | `whenDropped` |
+| **`pick`** | `target` | `take`, `get` | Picks up an item from room or open container into player inventory | `onExit`, `onLooseItem`, `whenPicked`, `onReceiveItem` |
+| **`drop`** | `target` | - | Drops carried item into current room or vehicle | `whenDropped`, `onLooseItem`, `onEnter`, `onReceiveItem` |
 | **`search`** | `[target]` | - | Reveals hidden objects in room or container (`hidden = 0`) | `onSearch` |
 | **`hide`** | `target` | - | Conceals an item in room or drops & hides carried item (`hidden = 1`) | `onLooseItem`, `onReceiveItem` (when carried) |
 | **`put`** | `item`, `dest` | `insert` | Puts an item into a destination container | `onLooseItem`, `onEnter`, `onReceiveItem` |
@@ -140,8 +139,8 @@ Every command cycle follows this processing pipeline:
 
 ### 8. `pick (object)` & `drop (object)`
 * **Intent**: Inventory management.
-* **`pick`**: Verifies item is in current room, item is pickable (`pickable = 1`), and player has remaining capacity and volume. Moves item to player contents. Fires `whenPicked`.
-* **`drop`**: Moves item from player inventory into current room. Fires `whenDropped`.
+* **`pick`** (`Character::actPick`): Verifies item is accessible (in current room or open container), not hidden, pickable (`pickable = 1`), and player has remaining free space (`getFreeSpace() >= item->volume`). Executes `objRemove` on the source container (`onExit` on item ➔ `onLooseItem` on container; returning `0`/`false` cancels pickup before removal), moves item to player contents, and executes `objPlace` on the player (`whenPicked` on item ➔ `onReceiveItem` on player; returning `0`/`false` cancels and rolls back if the item is still in player contents).
+* **`drop`** (`Character::actDrop`): Verifies player carries the item and destination room/vehicle has remaining free space. Executes `objRemove` on the player (`whenDropped` on item ➔ `onLooseItem` on player), moves item into the enclosing room/vehicle, and executes `objPlace` (`onEnter` on item ➔ `onReceiveItem` on destination).
 
 ### 9. `search [object]` & `hide (object)`
 * **Intent**: Concealment and discovery.

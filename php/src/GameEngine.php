@@ -1236,17 +1236,8 @@ class GameEngine
                 $pickTarget = !empty($arg0) ? $arg0 : $arg1;
                 if (!empty($pickTarget) && $currentRoom !== null) {
                     $item = $this->findAccessibleObject($player, $pickTarget);
-                    if ($item instanceof Item && $item->isAccessibleFrom($player)) {
-                        if ($item->isPickable()) {
-                            if ($item->move($player)) {
-                                $player->display("You picked up the <b>{$item->name}</b>.");
-                                $world->fireEvent('whenPicked', $item, $player, $player);
-                            } else {
-                                $player->display("You cannot carry the {$item->name} (inventory full).");
-                            }
-                        } else {
-                            $player->display("Could not take with me " . $item->name);
-                        }
+                    if ($item instanceof Item) {
+                        $this->actPick($item, $player);
                     } else {
                         $player->display("The item is no longer available.");
                     }
@@ -1840,6 +1831,14 @@ class GameEngine
     public function actSearch(?AdvObject $targetObj, Player $player): bool
     {
         return $player->actSearch($targetObj);
+    }
+
+    /**
+     * Pick up an item for the given player.
+     */
+    public function actPick(AdvObject $item, Player $player): bool
+    {
+        return $player->actPick($item);
     }
 
     /**
