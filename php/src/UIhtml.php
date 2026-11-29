@@ -2785,11 +2785,14 @@ class UIhtml extends UI
               }
             }
 
+            let chatPollPending = false;
             async function pollChat() {
+              if (chatPollPending) return;
+              chatPollPending = true;
               try {
                 const url = 'multiplayer.php?view=msgs&world_id=' + encodeURIComponent(WORLD_ID)
                           + '&player=' + encodeURIComponent(PLAYER_NAME);
-                const resp = await fetch(url, { credentials: 'same-origin' });
+                const resp = await fetch(url, { credentials: 'same-origin', cache: 'no-store' });
                 if (!resp.ok) return;
                 const data = await resp.json();
                 if (data && data.commands) {
@@ -2820,14 +2823,28 @@ class UIhtml extends UI
                   }
                 }
               } catch (e) { /* network error — silent */ }
+              finally {
+                chatPollPending = false;
+              }
             }
 
-            // Initial load + recurring poll every <?= $msgRefreshRate ?> seconds (msgRefreshRate)
+            // Initial load + recurring poll every <?= $msgRefreshRate ?> seconds (msgRefreshRate).
+            // Use a dedicated Web Worker timer so background/unfocused browser tabs are not throttled to 60s.
             pollChat();
             <?php if (!empty($commands)): ?>
             clientExecute(<?= json_encode($commands) ?>);
             <?php endif; ?>
-            setInterval(pollChat, <?= $msgRefreshRate * 1000 ?>);
+            (function startChatPollTimer(intervalMs) {
+              if (typeof window.Worker === 'function' && typeof window.Blob === 'function' && window.URL && typeof window.URL.createObjectURL === 'function') {
+                try {
+                  const blob = new Blob(['setInterval(function(){postMessage(1);},' + intervalMs + ');'], { type: 'application/javascript' });
+                  const worker = new Worker(window.URL.createObjectURL(blob));
+                  worker.onmessage = pollChat;
+                  return;
+                } catch (e) {}
+              }
+              setInterval(pollChat, intervalMs);
+            })(<?= $msgRefreshRate * 1000 ?>);
 
             // Responsive orientation adjustment on resize / rotate
             function updateOrientationClass() {
