@@ -331,16 +331,6 @@ class Character extends AdvObject
             return false;
         }
 
-        if ($obj->isLocked()) {
-            $this->display("It's locked.");
-            return false;
-        }
-
-        if ($obj->isOpen()) {
-            $this->display("<b>{$obj->name}</b> is already open.");
-            return false;
-        }
-
         if ($obj->open($this)) {
             $this->display("You opened <b>{$obj->name}</b>.");
             $contents = $obj->getContents(true);

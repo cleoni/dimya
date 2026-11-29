@@ -7158,6 +7158,41 @@ DXW;
                 $bombItem->setProperty('seller', 'auron');
             }
 
+            // 13d. Verify opening locked trapdoor (tr1) in gateroom fires beforeOpen, unlocking and opening with key3 in inventory
+            $roomGate = $uwWorld->getRoom('gateroom');
+            $tr1 = $uwWorld->getLink('tr1');
+            $tr1a = $uwWorld->getLink('tr1a');
+            $key3Item = $uwWorld->getItem('key3');
+            if ($roomGate !== null && $tr1 !== null && $tr1a !== null && $key3Item !== null) {
+                $fsPlayer->move($roomGate, false);
+                $origKey3Cont = $key3Item->container;
+                if ($key3Item->container === $fsPlayer) {
+                    $key3Item->move($roomGate, false);
+                }
+
+                // Attempt to open tr1 without key3 -> beforeOpen runs and reports missing key, stays locked & closed
+                $fsPlayer->drainConsole();
+                $openNoKey = $fsPlayer->actOpen($tr1);
+                $openNoKeyConsole = implode(' ', $fsPlayer->drainConsole());
+                assertTest($openNoKey === false, "actOpen(tr1) without key3 returns false");
+                assertTest($tr1->isLocked() && !$tr1->isOpen(), "tr1 remains locked and closed without key3");
+                assertTest(str_contains($openNoKeyConsole, 'non abbia niente che possa servire'), "beforeOpen displayed missing key message (console: {$openNoKeyConsole})");
+
+                // Put key3 in player inventory and open tr1 -> beforeOpen unlocks tr1 & tr1a, then open() opens both
+                $key3Item->move($fsPlayer, false);
+                $fsPlayer->drainConsole();
+                $openWithKey = $fsPlayer->actOpen($tr1);
+                $openWithKeyConsole = implode(' ', $fsPlayer->drainConsole());
+                assertTest($openWithKey === true, "actOpen(tr1) with key3 in inventory succeeds");
+                assertTest(!$tr1->isLocked() && $tr1->isOpen(), "tr1 is unlocked and open after actOpen with key3");
+                assertTest(!$tr1a->isLocked() && $tr1a->isOpen(), "linked tr1a is also unlocked and open after actOpen with key3");
+                assertTest(str_contains($openWithKeyConsole, 'Fatto! Ho usato'), "beforeOpen displayed key usage confirmation (console: {$openWithKeyConsole})");
+
+                if ($origKey3Cont instanceof \Dimx\AdvObject) {
+                    $key3Item->move($origKey3Cont, false);
+                }
+            }
+
             $uwWorld->removePlayer($fsPlayer);
         }
     }
