@@ -382,6 +382,9 @@ class Player extends Character
      */
     public function display(string $msg): bool
     {
+        if (!$this->listening) {
+            return false;
+        }
         $this->clientConsole[] = $msg;
         return true;
     }
@@ -394,6 +397,9 @@ class Player extends Character
      */
     public function deliverMessage(string $sender, string $text, ?string $id = null, ?string $time = null, ?string $recipient = null): array
     {
+        if (!$this->listening) {
+            return [];
+        }
         // When speaking to a room or world broadcast, a player does not deliver the message to himself
         if ($recipient === null && (
             ($this->name !== '' && strcasecmp($this->name, $sender) === 0) ||

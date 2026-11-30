@@ -486,6 +486,18 @@ assertTest($hiddenCoin->container === $verifyRestoredPlayer, "Hidden item moved 
 assertTest($hiddenCoin->isHidden() === false && $hiddenCoin->hidden === false && $hiddenCoin->getProperty('hidden') === false, "Item hidden property forced to false when moved into player inventory");
 unset($world->items['coins_test'], $world->contents['coins_test']);
 
+// Verify Item::restoreTo() respects container onLooseItem cancellation (e.g. shop items with seller != '')
+$shopBomb = new \Dimx\Item($world, 'bomba', 'shop_bomb_test', 'Shop bomb', 'bomb.gif', 'pickable,type=bomb,seller=auron', 5, 1, 'beach');
+$world->addItem($shopBomb);
+$world->getRoom('beach')?->addObject($shopBomb);
+$looseEv = new \Dimx\Event('beach.onLooseItem', 'EVENT');
+$looseEv->actions = "If \$TARGET.seller <> \"\"\nReturn false\nEnd_If";
+$world->registerEvent($looseEv);
+$restoreShopOk = $shopBomb->restoreTo($verifyRestoredPlayer, $world);
+assertTest($restoreShopOk === false, "Item::restoreTo() returns false when container onLooseItem cancels removal");
+assertTest($shopBomb->container === $world->getRoom('beach'), "Shop item remains in room when onLooseItem cancels restoreTo");
+unset($world->events['beach.onLooseItem'], $world->items['shop_bomb_test'], $world->contents['shop_bomb_test']);
+
 // Step 5g: 'logout' command logs out player
 $resultLogout = $engine->processCommand($botName, 'logout', '', '', $uiJson);
 assertTest(($resultLogout['logged_out'] ?? false) === true, "Logout command sets logged_out = true");
@@ -4144,6 +4156,16 @@ if (shouldRun(66)) {
     assertTest($sharedRoom->getBackgroundMusic() !== null && str_contains($sharedRoom->getBackgroundMusic()['src'], 'room_wide.mp3'), "PlayBackground room sets backgroundMusic on the room");
     assertTest($audioPlayerReloaded->backgroundSound !== null && str_contains($audioPlayerReloaded->backgroundSound, 'room_wide.mp3'), "PlayBackground room queues track for first player in room");
     assertTest($secondPlayer->backgroundSound !== null && str_contains($secondPlayer->backgroundSound, 'room_wide.mp3'), "PlayBackground room queues track for second player in room");
+
+    // 5. PlaySound with undefined object property (e.g. loser.suffersound when suffersound is not set)
+    $audioPlayerReloaded->drainSound();
+    $dummyMonster = new \Dimx\Character($w66Reloaded, 'elementale nero', 'deathelem');
+    $w66Reloaded->addCharacter($dummyMonster);
+    $runner66->run('PlaySound $AGENT.container, deathelem.suffersound');
+    assertTest($audioPlayerReloaded->sound === null, "PlaySound with undefined property (deathelem.suffersound) evaluates to null/empty and does NOT queue literal 'deathelem.suffersound'");
+    $dummyMonster->setProperty('suffersound', 'pig.wav');
+    $runner66->run('PlaySound $AGENT.container, deathelem.suffersound');
+    assertTest($audioPlayerReloaded->sound !== null && str_contains($audioPlayerReloaded->sound, 'pig.wav'), "PlaySound with defined property (deathelem.suffersound = 'pig.wav') queues 'pig.wav'");
 
     // Clean up
     @$pm->resetWorld($sec66WorldId);

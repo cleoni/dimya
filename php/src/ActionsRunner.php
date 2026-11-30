@@ -1921,7 +1921,7 @@ class ActionsRunner
         }
 
         $evalSound = $this->evalValue($rawSound);
-        $soundFile = ($evalSound !== null && $evalSound !== '') ? (string)$evalSound : $rawSound;
+        $soundFile = ($evalSound !== null && $evalSound !== false) ? (string)$evalSound : '';
         if ((str_starts_with($soundFile, '"') && str_ends_with($soundFile, '"')) ||
             (str_starts_with($soundFile, "'") && str_ends_with($soundFile, "'"))) {
             $soundFile = substr($soundFile, 1, -1);
@@ -1949,7 +1949,7 @@ class ActionsRunner
         }
         $rawSound  = (string)$args[0];
         $evalSound = $this->evalValue($rawSound);
-        $soundFile = ($evalSound !== null && $evalSound !== '') ? (string)$evalSound : $rawSound;
+        $soundFile = ($evalSound !== null && $evalSound !== false) ? (string)$evalSound : '';
         if ((str_starts_with($soundFile, '"') && str_ends_with($soundFile, '"')) ||
             (str_starts_with($soundFile, "'") && str_ends_with($soundFile, "'"))) {
             $soundFile = substr($soundFile, 1, -1);
@@ -2005,7 +2005,7 @@ class ActionsRunner
         }
 
         $evalSound = $this->evalValue($rawSound);
-        $soundFile = ($evalSound !== null && $evalSound !== '') ? (string)$evalSound : $rawSound;
+        $soundFile = ($evalSound !== null && $evalSound !== false) ? (string)$evalSound : '';
         if ((str_starts_with($soundFile, '"') && str_ends_with($soundFile, '"')) ||
             (str_starts_with($soundFile, "'") && str_ends_with($soundFile, "'"))) {
             $soundFile = substr($soundFile, 1, -1);
@@ -2040,7 +2040,7 @@ class ActionsRunner
         }
         $rawSound  = (string)$args[0];
         $evalSound = $this->evalValue($rawSound);
-        $soundFile = ($evalSound !== null && $evalSound !== '') ? (string)$evalSound : $rawSound;
+        $soundFile = ($evalSound !== null && $evalSound !== false) ? (string)$evalSound : '';
         if ((str_starts_with($soundFile, '"') && str_ends_with($soundFile, '"')) ||
             (str_starts_with($soundFile, "'") && str_ends_with($soundFile, "'"))) {
             $soundFile = substr($soundFile, 1, -1);
@@ -4325,7 +4325,7 @@ class ActionsRunner
                         if ($pAccount !== null) {
                             $dummyPlayer = new Player($this->world, $uname, $pAccount['name'] ?? $uname);
                             $dummyPlayer->numericId = $pAccount['id'] ?? null;
-                            if ($pm->loadPlayerProfile($this->world, $dummyPlayer)) {
+                            if ($pm->loadPlayerProfile($this->world, $dummyPlayer, false)) {
                                 return $dummyPlayer->properties;
                             }
                         }

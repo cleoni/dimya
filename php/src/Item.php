@@ -81,6 +81,7 @@ class Item extends PeopleContainer
 
     /**
      * Attempts to restore current item to the specified player upon login/restore.
+     * Matches DimensioneX Item.java:restoreTo().
      */
     public function restoreTo(Player $player, ?World $targetWorld = null): bool
     {
@@ -91,13 +92,22 @@ class Item extends PeopleContainer
 
         $w->log("Trying to restore item: {$this->id}");
 
-        // Check if item is already in someone's inventory or locked container
-        if ($this->container instanceof Player && $this->container !== $player) {
-            // Already owned by someone else
+        $cont = $this->container;
+        if ($cont === null || (!$cont->isaRoom() && !($cont->isanItem() && $cont->isOpen()))) {
             return false;
         }
 
-        return $this->move($player);
+        $res = $this->moveTo($player, $player, false, true);
+        if ($res) {
+            $this->hidden = false;
+            $this->setProperty('hidden', false);
+        }
+        // Force result = true for metamorphosis objects (e.g. money packs killed in onReceiveItem)
+        if ($this->world === null || $w->getObjectExt($this->id) === null) {
+            $res = true;
+        }
+
+        return $res;
     }
 
     /**

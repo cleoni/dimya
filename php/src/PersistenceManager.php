@@ -423,12 +423,20 @@ class PersistenceManager
         $itemIds = [];
         foreach ($player->contents as $item) {
             if ($item instanceof Item) {
+                $restoreInfo = null;
+                if ($player->world !== null && $player->world->getEvent('saveInfo') !== null) {
+                    $evRes = $player->world->fireEvent('saveInfo', $item, $player, $player, ['exiting' => false], null);
+                    if ($evRes !== null && $evRes !== false) {
+                        $restoreInfo = (string)$evRes;
+                    }
+                }
                 $itemIds[] = [
-                    'id'         => $item->id,
-                    'type'       => $item->type,
-                    'name'       => $item->name,
-                    'volume'     => $item->volume,
-                    'properties' => $item->getProperties(),
+                    'id'          => $item->id,
+                    'type'        => $item->type,
+                    'name'        => $item->name,
+                    'volume'      => $item->volume,
+                    'properties'  => $item->getProperties(),
+                    'restoreinfo' => $restoreInfo,
                 ];
             }
         }
@@ -553,7 +561,7 @@ class PersistenceManager
      * Restore saved player profile (score, location, properties, inventory) from DB/file
      * into an in-memory Player object.
      */
-    public function loadPlayerProfile(World $world, Player $player): bool
+    public function loadPlayerProfile(World $world, Player $player, bool $restoreInventory = true): bool
     {
         $data = null;
 
@@ -619,32 +627,101 @@ class PersistenceManager
             $player->setAttrList($props);
         }
 
-        $targetRoom = !empty($data['container_id']) ? $world->getRoom($data['container_id']) : null;
-        if ($targetRoom instanceof Room) {
-            $player->move($targetRoom);
-        }
-
-        // Console and chat messages are ephemeral: ensure clean queues upon profile restore
-        $player->clientConsole = [];
-        $player->messagesQueue = [];
-
-        // Auto-restore items
-        foreach ($data['items'] ?? [] as $itemData) {
-            $item = $world->getItem($itemData['id']);
-            if ($item === null) {
-                foreach ($world->items as $candidate) {
-                    if ($candidate->matchesType($itemData['type'] ?? '') && $candidate->container instanceof Room) {
-                        $item = $candidate;
-                        break;
-                    }
-                }
+        if ($restoreInventory) {
+            $targetRoom = !empty($data['container_id']) ? $world->getRoom($data['container_id']) : null;
+            if ($targetRoom instanceof Room) {
+                $player->move($targetRoom);
             }
-            if ($item !== null) {
-                $item->restoreTo($player, $world);
-            }
+
+            // Console and chat messages are ephemeral: ensure clean queues upon profile restore
+            $player->clientConsole = [];
+            $player->messagesQueue = [];
+
+            // Auto-restore items
+            $this->restorePlayerItems($world, $player, $data['items'] ?? []);
         }
 
         return true;
+    }
+
+    /**
+     * Restore a player's saved inventory items following DimensioneX Player.java:restoreContents().
+     *
+     * @param array<int, array<string, mixed>> $items
+     */
+    private function restorePlayerItems(World $world, Player $player, array $items): void
+    {
+        if (empty($items)) {
+            return;
+        }
+
+        $prevListening = $player->listening;
+        $player->listening = false; // Ignore messages resulting from failed restore attempts
+
+        foreach ($items as $itemData) {
+            $oid = (string)($itemData['id'] ?? '');
+            $otype = (string)($itemData['type'] ?? '');
+            $restoreInfo = $itemData['restoreinfo'] ?? null;
+
+            $done = false;
+            $item = $oid !== '' ? $world->getItem($oid) : null;
+            if ($item instanceof Item && ($otype === '' || strcasecmp($item->type, $otype) === 0)) {
+                $done = $item->restoreTo($player, $world);
+            }
+
+            if (!$done) {
+                $world->log("{$oid} doesn't exist anymore");
+                if ($otype !== '') {
+                    $restoreResult = false;
+                    $restoreEvent = $world->getEvent('restore');
+                    if ($restoreEvent !== null) {
+                        $player->listening = true;
+                        $restoreResult = $restoreEvent->fire(
+                            $world,
+                            null,
+                            '',
+                            [
+                                'type'        => $otype,
+                                'restoreinfo' => $restoreInfo,
+                                'player'      => $player,
+                            ],
+                            false,
+                            $world
+                        );
+                        $player->listening = false;
+                    }
+
+                    $isRestoredByScript = ($restoreResult !== null && $restoreResult !== false && $restoreResult !== 0 && $restoreResult !== '0' && $restoreResult !== '');
+                    if (!$isRestoredByScript) {
+                        // Search world for same exact type (reverse order, matching Player.java:351-365)
+                        foreach (array_reverse($world->items, true) as $candidate) {
+                            if ($candidate instanceof Item && strcasecmp($candidate->type, $otype) === 0) {
+                                if ($candidate->restoreTo($player, $world)) {
+                                    $done = true;
+                                    break;
+                                }
+                            }
+                        }
+
+                        // Fallback: search world by main type prefix (matching Player.java:366-381)
+                        if (!$done) {
+                            $dotPos = strpos($otype, '.');
+                            $mainType = ($dotPos !== false && $dotPos > 0) ? substr($otype, 0, $dotPos) : $otype;
+                            foreach (array_reverse($world->items, true) as $candidate) {
+                                if ($candidate instanceof Item && $candidate->matchesType($mainType)) {
+                                    if ($candidate->restoreTo($player, $world)) {
+                                        $done = true;
+                                        break;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        $player->listening = $prevListening;
     }
 
     /**
@@ -720,20 +797,7 @@ class PersistenceManager
         $player->messagesQueue = [];
 
         // Auto-restore items
-        foreach ($data['items'] as $itemData) {
-            $item = $world->getItem($itemData['id']);
-            if ($item === null) {
-                foreach ($world->items as $candidate) {
-                    if ($candidate->matchesType($itemData['type'] ?? '') && $candidate->container instanceof Room) {
-                        $item = $candidate;
-                        break;
-                    }
-                }
-            }
-            if ($item !== null) {
-                $item->restoreTo($player, $world);
-            }
-        }
+        $this->restorePlayerItems($world, $player, $data['items'] ?? []);
 
         return $player;
     }
