@@ -4167,6 +4167,29 @@ if (shouldRun(66)) {
     $runner66->run('PlaySound $AGENT.container, deathelem.suffersound');
     assertTest($audioPlayerReloaded->sound !== null && str_contains($audioPlayerReloaded->sound, 'pig.wav'), "PlaySound with defined property (deathelem.suffersound = 'pig.wav') queues 'pig.wav'");
 
+    // 6. Queued PlaySound & commands delivered via view=msgs poll while player is standing still
+    $audioPlayerReloaded->drainSound();
+    $audioPlayerReloaded->drainConsole();
+    $runner66->run('PlaySound $WORLD, "bomb.wav"');
+    $audioPlayerReloaded->display('BOOOOOOOM!!!!');
+    $audioPlayerReloaded->sendCmd('refresh!scene');
+    $pm->saveWorld($w66Reloaded);
+
+    $msgsPollJson = runMultiplayer([
+        'view'     => 'msgs',
+        'world_id' => $sec66WorldId,
+        'player'   => 'AudioTester',
+    ], $sessionMusicOn, $serverW66);
+    $msgsPollData = json_decode($msgsPollJson, true);
+    assertTest(is_array($msgsPollData) && !empty($msgsPollData['ok']), "view=msgs poll returns valid JSON response");
+    assertTest(!empty($msgsPollData['sound']) && str_contains((string)$msgsPollData['sound'], 'bomb.wav'), "view=msgs poll delivers queued PlaySound ('bomb.wav') to standing player");
+    assertTest(!empty($msgsPollData['commands']) && str_contains((string)$msgsPollData['commands'], 'refresh!scene'), "view=msgs poll delivers queued client commands ('refresh!scene') to standing player");
+
+    $w66AfterMsgs = $engine66->loadOrSeedWorld(false);
+    $audioAfterMsgs = $w66AfterMsgs->getPlayerByName('AudioTester');
+    assertTest($audioAfterMsgs !== null && $audioAfterMsgs->sound === null, "view=msgs poll drains queued sound from player state after delivery");
+    assertTest($audioAfterMsgs !== null && in_array('BOOOOOOOM!!!!', $audioAfterMsgs->clientConsole, true), "view=msgs poll preserves pending console output until next view=scene render");
+
     // Clean up
     @$pm->resetWorld($sec66WorldId);
 }

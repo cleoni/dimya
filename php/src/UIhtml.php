@@ -2631,7 +2631,11 @@ class UIhtml extends UI
                 audio.style.display = 'none';
                 (document.getElementById('msgs') || document.body).appendChild(audio);
               }
+              while (audio.firstChild) {
+                audio.removeChild(audio.firstChild);
+              }
               audio.src = url;
+              try { audio.currentTime = 0; } catch (e) {}
               audio.play().catch(function() {});
             }
 
@@ -2757,14 +2761,8 @@ class UIhtml extends UI
             function clientExecuteCmd(what) {
               what = (what || '').trim();
               if (what === 'refresh!scene' || what === 'refresh #scene' || what === 'refresh!all' || what === 'refresh #all') {
-                if (Date.now() - lastSceneRenderTime < 1500) {
-                  return; // Player just rendered the scene; avoid redundant refresh right after
-                }
                 refreshScene();
               } else if (what === 'refresh!ctrls' || what === 'refresh #ctrls') {
-                if (Date.now() - lastSceneRenderTime < 1500) {
-                  return; // Player just rendered the scene and controls; avoid redundant refresh right after
-                }
                 refreshScene();
               } else if (what === 'silence') {
                 const $bg = $('#bgplayer');
@@ -2801,6 +2799,12 @@ class UIhtml extends UI
                 const resp = await fetch(url, { credentials: 'same-origin', cache: 'no-store' });
                 if (!resp.ok) return;
                 const data = await resp.json();
+                if (data && data.sound) {
+                  playOneShotSound(data.sound);
+                }
+                if (data && data.background_music && data.background_music.src) {
+                  playBackgroundMusic(data.background_music.src, !!data.background_music.loop, true);
+                }
                 if (data && data.commands) {
                   clientExecute(data.commands);
                 }
@@ -2823,7 +2827,7 @@ class UIhtml extends UI
                     box.innerHTML = newHtml;
                     const msgsBox = document.getElementById('msgs');
                     if (msgsBox) msgsBox.scrollTop = msgsBox.scrollHeight;
-                    if (hadNew && SOUNDS_ENABLED && SND_NEW_MSG) {
+                    if (hadNew && SOUNDS_ENABLED && SND_NEW_MSG && !(data && data.sound)) {
                       playOneShotSound(SND_NEW_MSG);
                     }
                   }

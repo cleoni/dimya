@@ -768,8 +768,9 @@ class GameEngine
                     $loggedOut = true;
                 }
 
-                // Drain console output and pending sound/music/message flags for this player
-                $msgs           = $player->drainConsole();
+                // Drain console output (only on non-msgs views) and pending sound/music/message flags for this player
+                $isMsgsView     = (strtolower(trim((string)$view)) === 'msgs');
+                $msgs           = $isMsgsView ? [] : $player->drainConsole();
                 $pendingSound   = $player->drainSound();
                 $pendingBgMusic = $player->drainBackgroundSound();
                 $hasNewMsgs     = $player->drainNewMessages();
@@ -955,7 +956,8 @@ class GameEngine
                 $loggedOut = true;
             }
 
-            $consoleMessages = $player->drainConsole();
+            $isMsgsView      = (strtolower(trim((string)$view)) === 'msgs');
+            $consoleMessages = $isMsgsView ? [] : $player->drainConsole();
             $pendingSound    = $player->drainSound();
             $pendingBgMusic  = $player->drainBackgroundSound();
             $hasNewMsgs      = $player->drainNewMessages();

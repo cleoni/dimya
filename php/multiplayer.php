@@ -328,6 +328,12 @@ if ($view === 'msgs') {
     if (!empty($result['commands'])) {
         $response['commands'] = $result['commands'];
     }
+    if (!empty($result['sound'])) {
+        $response['sound'] = $result['sound'];
+    }
+    if (!empty($result['background_music'])) {
+        $response['background_music'] = $result['background_music'];
+    }
     echo json_encode($response, JSON_UNESCAPED_UNICODE);
     exit;
 }
