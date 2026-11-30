@@ -621,6 +621,18 @@ $loginHtml = ob_get_clean();
 assertTest(str_contains($loginHtml, 'Invalid password. Please try again.'), "UIhtml renders error message");
 assertTest(str_contains($loginHtml, 'value="PlayerOne"'), "UIhtml preserves default username on error");
 
+// Direct UIhtml renderLogin test with frontpagetext defined on World
+$fpWorld = $engine->loadOrSeedWorld();
+$fpDummyPlayer = new Player($fpWorld, 'FpTest', 'fp_test');
+$fpWorld->setProperty('frontpagetext', '5 ore, 30 minuti rimasti prima della caduta del Regno');
+ob_start();
+$htmlUiWithFp = new UIhtml($fpDummyPlayer, $engine);
+$htmlUiWithFp->renderLogin();
+$loginHtmlWithFp = ob_get_clean();
+assertTest(str_contains($loginHtmlWithFp, '<p class="sub">5 ore, 30 minuti rimasti prima della caduta del Regno</p>'), "UIhtml renders world frontpagetext in place of default heading/subtitle when defined");
+assertTest(!str_contains($loginHtmlWithFp, 'Enter the World'), "UIhtml hides default 'Enter the World' heading when frontpagetext is defined");
+$fpWorld->setProperty('frontpagetext', '');
+
 // Direct UIjson renderLogin test
 ob_start();
 $jsonUi = new UIjson();

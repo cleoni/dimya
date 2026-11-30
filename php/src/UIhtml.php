@@ -71,6 +71,7 @@ class UIhtml extends UI
         $worldAuthor  = (string)($world?->getProperty('AUTHOR') ?? $world?->getProperty('author') ?? $world?->author ?? '');
         $worldSite    = (string)($world?->getProperty('SITE') ?? $world?->getProperty('site') ?? $world?->site ?? '');
         $worldLogoSrc = (string)($world?->getProperty('GUI.LOGOSRC') ?? $world?->getProperty('LOGOSRC') ?? $world?->getProperty('logoSrc') ?? $world?->logoSrc ?? '');
+        $frontpageText = (string)($world?->getProperty('frontpagetext') ?? '');
         ?>
         <!DOCTYPE html>
         <html lang="en">
@@ -125,8 +126,12 @@ class UIhtml extends UI
                 <?php endif; ?>
               </div>
               <br>
-              <h2>Enter the World</h2>
-              <p class="sub">Log in with your nickname or create a new account.</p>
+              <?php if ($frontpageText !== ''): ?>
+                <p class="sub"><?= $frontpageText ?></p>
+              <?php else: ?>
+                <h2>Enter the World</h2>
+                <p class="sub">Log in with your nickname or create a new account.</p>
+              <?php endif; ?>
               <?php if (!empty($errorMessage)): ?>
                 <div class="err"><?= htmlspecialchars($errorMessage) ?></div>
               <?php endif; ?>
@@ -170,6 +175,7 @@ class UIhtml extends UI
                 })();
               </script>
               <div class="hint">If the nickname does not exist, an account will be created automatically.</div>
+			  <div class="hint credits">Powered by <a target="_blank" href="https://www.dimensionex.net/news/dimensioney/">DimensioneY</a></div>
             </div>
           </div>
         </body>
