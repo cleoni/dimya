@@ -1885,9 +1885,6 @@ class UIhtml extends UI
                   <input type="hidden" name="arg0" id="arg0Input" value="" />
                   <input type="hidden" name="arg1" id="arg1Input" value="" />
                   <input type="hidden" name="view" id="viewInput" value="scene" />
-                  <?php if ($hasTxtBox): ?>
-                    <div style="font-size:12px;color:#111;margin-bottom:4px;font-weight:600">Write here and hit ENTER to speak</div>
-                  <?php endif; ?>
                   <?php foreach ($activePanels as $idx => $ap): ?>
                     <?php if ($idx > 0): ?><br /><?php endif; ?>
                     <?= $ap->toHtml($skin, $world, $player->container ?? $player, $player) ?>
