@@ -65,6 +65,7 @@ function failRequest(int $statusCode, string $message): never
  */
 function resolveImageUrl(string $rawUrl): string
 {
+	my_logtofile("vic20---",'reqs.log');
     $url = trim($rawUrl);
     if ($url === '') {
         failRequest(400, 'Missing required "image" parameter.');
@@ -111,6 +112,8 @@ function resolveImageUrl(string $rawUrl): string
     if (empty($parts['host'])) {
         failRequest(400, 'Image URL must include a host.');
     }
+	
+	my_logtofile("Requested: $url",'reqs.log');	
 
     return $url;
 }
@@ -681,5 +684,23 @@ $payload = 'V20I'
 
 header('Content-Type: application/octet-stream');
 header('Content-Length: ' . strlen($payload));
-header('Cache-Control: public, max-age=3600');
+header('Cache-Control: no-store');
 echo $payload;
+
+// Writes on logfile. If you don't specify which file, it has a globl default
+function my_logtofile($what,$logfile=NULL) {
+	global $root,$logfile_default;
+	if (!$logfile) $logfile = $root.'/'.$logfile_default;
+
+	// write to log file
+	$fp = fopen($logfile, 'a+'); // append to end of content in log file
+	if ($fp) {
+		//chmod($logfile, 0777); // make sure file is writable
+		$res = fwrite($fp, date('[Y-m-d H:i:s] ') . $what."\n");
+		fclose($fp);
+		return TRUE;
+	} else {
+		//echo "Cannot write on log: $logfile";
+		return FALSE;
+	}
+}
