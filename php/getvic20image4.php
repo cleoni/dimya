@@ -5,7 +5,7 @@ declare(strict_types=1);
  * getvic20image4.php
  *
  * Converts a remote (or same-server) JPG scene image into a Commodore VIC-20
- * Full Multicolor Bitmap (80x192, 4 fixed colors: Red, Blue, Green, Yellow,
+ * Full Multicolor Bitmap (80x192, 4 fixed colors: Blue, Black, Green, White,
  * dithered) suitable for direct display on a 24K-expanded VIC-20 in standard
  * 22-column mode via the DimensioneY VIC-20 Meatloaf client (program2.bas).
  *
@@ -17,18 +17,18 @@ declare(strict_types=1);
  *   Offset  0..3    : 4-byte magic header "V204" (0x56, 0x32, 0x30, 0x34)
  *   Offset  4..3843 : 3,840 bytes Multicolor Bitmap ($1100..$1FFF): 240 cells (20x12) x 16 bytes
  *                     2-bit pixel slots:
- *                       00 = Red    (2, $900F bg = 2 << 4)
- *                       01 = Blue   (6, $900F border = 6, +8 normal -> $900F = 46)
- *                       10 = Green  (5, $9400 fg = $0D / 13)
- *                       11 = Yellow (7, $900E aux = $70 / 112)
+ *                       00 = Blue  (6, $900F bg = 6 << 4)
+ *                       01 = Black (0, $900F border = 0, +8 normal -> $900F = 104)
+ *                       10 = Green (5, $9400 fg = $0D / 13)
+ *                       11 = White (1, $900E aux = $10 / 16)
  */
 
 // Fixed 4-color VIC-20 palette mapped to 2-bit multicolor slots (00, 01, 10, 11)
 const VIC20_4_PALETTE = [
-    0 => [141, 62,  55],  // 00: Red    (VIC color 2)
-    1 => [64,  49,  141], // 01: Blue   (VIC color 6)
-    2 => [85,  160, 73],  // 10: Green  (VIC color 5)
-    3 => [170, 185, 93],  // 11: Yellow (VIC color 7)
+    0 => [64,  49,  141], // 00: Blue  (VIC color 6)
+    1 => [0,   0,   0],   // 01: Black (VIC color 0)
+    2 => [85,  160, 73],  // 10: Green (VIC color 5)
+    3 => [255, 255, 255], // 11: White (VIC color 1)
 ];
 
 /**
