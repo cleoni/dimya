@@ -673,7 +673,8 @@ if (!empty($_GET['preview'])) {
 }
 
 // Default: DimensioneY V20I binary stream (4,086 bytes)
-$reg900F = (($v20['bg'] & 0x0F) << 4) | ($v20['border'] & 0x07);
+// Note: bit 3 (0x08) of $900F MUST be 1 for normal (non-inverted) video on VIC-I!
+$reg900F = (($v20['bg'] & 0x0F) << 4) | 0x08 | ($v20['border'] & 0x07);
 $reg900E = (($v20['aux'] & 0x0F) << 4);
 
 $payload = 'V20I'

@@ -18,7 +18,7 @@ declare(strict_types=1);
  *   Offset  4..3843 : 3,840 bytes Multicolor Bitmap ($1100..$1FFF): 240 cells (20x12) x 16 bytes
  *                     2-bit pixel slots:
  *                       00 = Red    (2, $900F bg = 2 << 4)
- *                       01 = Blue   (6, $900F border = 6 -> $900F = 38)
+ *                       01 = Blue   (6, $900F border = 6, +8 normal -> $900F = 46)
  *                       10 = Green  (5, $9400 fg = $0D / 13)
  *                       11 = Yellow (7, $900E aux = $70 / 112)
  */
