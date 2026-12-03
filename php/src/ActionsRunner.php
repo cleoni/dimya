@@ -325,16 +325,12 @@ class ActionsRunner
     {
         $arr = $this->getVariable($name);
         if (is_array($arr)) {
-            if (array_key_exists(0, $arr)) {
-                $idx0 = max(0, $index - 1);
-                return $arr[$idx0] ?? $arr[$index] ?? null;
-            }
-            if (array_key_exists($index, $arr)) {
-                return $arr[$index];
-            }
             $vals = array_values($arr);
             if ($index >= 1 && $index <= count($vals)) {
                 return $vals[$index - 1];
+            }
+            if (array_key_exists($index, $arr)) {
+                return $arr[$index];
             }
             return null;
         }
@@ -343,23 +339,25 @@ class ActionsRunner
 
     /**
      * Look up an element in a SmallBasic array/set by key or 1-based index.
-     * Supports 0-indexed PHP lists (1-based SmallBasic index), exact/case-insensitive keys,
-     * zero-padded numeric string keys (e.g. '0010' matched by 10), and 1-based positional fallback.
+     * Matches DimensioneX DimxParser: numeric indices perform 1-based positional lookup
+     * (Dict.elementAt(n - 1)), while string indices perform key lookup (Dict.get(key))
+     * with case-insensitive and positional fallback.
      */
     protected function lookupArrayValue(array $arr, mixed $evalKey): mixed
     {
-        $keyStr = (string)$evalKey;
-        $isNumericKey = is_int($evalKey) || ($keyStr !== '' && ctype_digit($keyStr));
-
-        if ($isNumericKey && array_key_exists(0, $arr)) {
+        if (is_int($evalKey) || is_float($evalKey)) {
             $idx = (int)$evalKey;
-            $idx0 = max(0, $idx - 1);
-            return $arr[$idx0] ?? $arr[$idx] ?? null;
+            $vals = array_values($arr);
+            if ($idx >= 1 && $idx <= count($vals)) {
+                return $vals[$idx - 1];
+            }
+            if (array_key_exists($idx, $arr)) {
+                return $arr[$idx];
+            }
+            return null;
         }
 
-        if (is_int($evalKey) && array_key_exists($evalKey, $arr)) {
-            return $arr[$evalKey];
-        }
+        $keyStr = (string)$evalKey;
         if ($keyStr !== '' && array_key_exists($keyStr, $arr)) {
             return $arr[$keyStr];
         }
@@ -369,8 +367,8 @@ class ActionsRunner
             }
         }
 
-        if ($isNumericKey) {
-            $idx = (int)$evalKey;
+        if ($keyStr !== '' && ctype_digit($keyStr)) {
+            $idx = (int)$keyStr;
             foreach ($arr as $k => $v) {
                 $ks = (string)$k;
                 if ($ks !== '' && ctype_digit($ks) && (int)$ks === $idx) {
@@ -2251,52 +2249,19 @@ class ActionsRunner
         $rawKey = $this->evalValue(trim((string)$args[1]));
         $keyStr = ($rawKey instanceof DimxObject) ? (string)$rawKey->id : (string)self::formatValue($rawKey);
 
-        // Determine if $arr is a sequential numeric array (all keys are integers)
-        $isSequentialNumeric = !empty($arr);
-        if ($isSequentialNumeric) {
-            foreach (array_keys($arr) as $k) {
-                if (!is_int($k)) {
-                    $isSequentialNumeric = false;
-                    break;
-                }
-            }
-        }
-
         $found = false;
-        if ($isSequentialNumeric && (is_int($rawKey) || ctype_digit($keyStr))) {
-            $intKey = (int)$keyStr;
-            if (array_key_exists(0, $arr)) {
-                $idx0 = ($intKey >= 1 && array_key_exists($intKey - 1, $arr)) ? ($intKey - 1) : $intKey;
-                if (array_key_exists($idx0, $arr)) {
-                    unset($arr[$idx0]);
-                    $arr = array_values($arr);
+        if (array_key_exists($keyStr, $arr)) {
+            unset($arr[$keyStr]);
+            $found = true;
+        } elseif ((is_int($rawKey) || ($keyStr !== '' && ctype_digit($keyStr))) && array_key_exists((int)$keyStr, $arr)) {
+            unset($arr[(int)$keyStr]);
+            $found = true;
+        } else {
+            foreach (array_keys($arr) as $k) {
+                if (strcasecmp((string)$k, $keyStr) === 0) {
+                    unset($arr[$k]);
                     $found = true;
-                }
-            } else {
-                if (array_key_exists($intKey, $arr)) {
-                    unset($arr[$intKey]);
-                    $reindexed = [];
-                    $idx = 1;
-                    foreach ($arr as $v) {
-                        $reindexed[$idx++] = $v;
-                    }
-                    $arr = $reindexed;
-                    $found = true;
-                }
-            }
-        }
-
-        if (!$found) {
-            if (array_key_exists($keyStr, $arr)) {
-                unset($arr[$keyStr]);
-                $found = true;
-            } else {
-                foreach (array_keys($arr) as $k) {
-                    if (strcasecmp((string)$k, $keyStr) === 0) {
-                        unset($arr[$k]);
-                        $found = true;
-                        break;
-                    }
+                    break;
                 }
             }
         }

@@ -5764,11 +5764,39 @@ if (shouldRun(78)) {
     assertTest(!isset($localSetAfter['a']), "Key 'a' is no longer in localSet");
     assertTest(isset($localSetAfter['b']) && isset($localSetAfter['c']), "Keys 'b' and 'c' remain in localSet");
 
-    // 3. SetRemove on 1-based array (NewArray) shifts sequential elements
-    $runner78->run("Dim localArr = NewArray(\"one, two, three\")\nSetRemove localArr, 2");
+    // 3. SetRemove on 1-based array (NewArray) preserves original keys (DimX Dict semantics) while positional indexing shifts
+    $runner78->run("Dim localArr = NewArray(\"one, two, three\")\nSetRemove localArr, 2\nDim pos1 = localArr(1)\nDim pos2 = localArr(2)\nDim key2 = SetKey(localArr, 2)");
     $localArr = $runner78->getLocalVar('localArr');
     assertTest(is_array($localArr) && count($localArr) === 2, "SetRemove on NewArray reduces length from 3 to 2");
-    assertTest(($localArr[1] ?? '') === 'one' && ($localArr[2] ?? '') === 'three', "SetRemove on NewArray shifts subsequent elements (1=>'one', 2=>'three')");
+    assertTest($runner78->getLocalVar('pos1') === 'one' && $runner78->getLocalVar('pos2') === 'three', "SetRemove on NewArray: positional localArr(1)='one', localArr(2)='three'");
+    assertTest($runner78->getLocalVar('key2') === '3' && array_keys($localArr) === [1, 3], "SetRemove on NewArray preserves original keys (SetKey(localArr, 2) === '3')");
+
+    // 3b. SetBuildIndex-style selection sort preserves all elements (regression for SetSortedByName dropping items)
+    $runner78->run(<<<'SB'
+Dim names = NewArray("spada, chiave lucida, acqua, zaino")
+Dim copyArr = Copy(names)
+Dim sortedKeys = NewSet()
+Dim i
+For i = 1 To SetLen(names)
+    Dim mink = SetKey(copyArr, 1)
+    Dim minv = copyArr(1)
+    Dim j
+    For j = 2 To SetLen(copyArr)
+        If LCase(copyArr(j)) < LCase(minv)
+            mink = SetKey(copyArr, j)
+            minv = copyArr(j)
+        End_If
+    Next
+    sortedKeys(i) = mink
+    SetRemove copyArr, mink
+Next
+SB
+    );
+    $sortedKeys78 = $runner78->getLocalVar('sortedKeys');
+    assertTest(
+        is_array($sortedKeys78) && array_values($sortedKeys78) === ['3', '2', '1', '4'],
+        "Selection sort using SetKey + SetRemove produces exact original key order ['3','2','1','4']"
+    );
 
     // 4. SetAdd and SetRemove on World global set
     $runner78->run("SetAdd global_scores, \"charlie\", 30\nSetRemove global_scores, \"alice\"");
