@@ -61,4 +61,26 @@ php -S localhost:8000
 
 - **Game Client**: `http://localhost:8000/` or `http://localhost:8000/multiplayer.php`
 - **Maintenance Console**: `http://localhost:8000/maint.php`
-- **Configuration**: [`php/config.php`](php/config.php) (template in [`php/config.sample.php`](php/config.sample.php) — configures `db`, `adminPasswd`, `serverType` [`'public'` default or `'local'`], `world_file`, `tickLength` [default `30`s], `msgRefreshRate` [default `5`s for `#msgs` refresh in `UIhtml`], `base_url`, and `testBots`)
+- **Configuration**: [`php/config.php`](php/config.php) (template in [`php/config.sample.php`](php/config.sample.php) — configures `base_url`, `serverType` [`'public'` default or `'local'`], `db`, `adminPasswd`, `world_file`, `tickLength` [default `30`s], `msgRefreshRate` [default `5`s for `#msgs` refresh in `UIhtml`], and `testBots`)
+
+## Quick Guide for Hosting an easy-to-update game server
+
+- Open a shell window and cd to your target domain/folder
+
+git init -b main
+git remote add origin https://github.com/cleoni/dimya
+git sparse-checkout init --cone
+git sparse-checkout set php
+git fetch origin
+git reset --hard origin/main
+git branch -u origin/main main
+
+Verify: Executing "git status", branch will result aligned with origin/main (working tree clean). In your work folder you will see just the contents of php/ (oltre ai file di configurazione presenti nella root).
+
+only once, create a symbolic link so that the game engine will be called under "play":
+ln -s php play
+
+cp config.sample.php config.php, edit it
+
+**To update game engine**
+git pull
