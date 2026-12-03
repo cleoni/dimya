@@ -15,8 +15,8 @@ class UIhtml extends UI
     public function __construct(
         ?Player $player = null,
         ?GameEngine $engine = null,
-        bool $sounds = true,
-        bool $music = true
+        bool $sounds = false,
+        bool $music = false
     ) {
         $this->type = 'html';
         $this->player = $player;
