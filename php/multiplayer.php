@@ -121,6 +121,30 @@ if ($view === 'hof') {
     $ui->renderHof($world, $goals, $format, $skin);
     exit;
 }
+if (isset($_GET['dead']) && $_GET['dead'] === '1') {
+    $deadNotice = $_SESSION['dimx_dead_notice'] ?? null;
+    unset($_SESSION['dimx_dead_notice']);
+    $world      = $engine->loadOrSeedWorld();
+    $deadName   = (is_array($deadNotice) && !empty($deadNotice['player_name'])) ? (string)$deadNotice['player_name'] : ($sessionUser !== '' ? $sessionUser : 'Player');
+    $deadSound  = is_array($deadNotice) ? ($deadNotice['sound'] ?? null) : null;
+    $deadMsgs   = (is_array($deadNotice) && is_array($deadNotice['messages'] ?? null)) ? $deadNotice['messages'] : [];
+    $deadSounds = is_array($deadNotice) && array_key_exists('sounds', $deadNotice) ? (bool)$deadNotice['sounds'] : true;
+    $ghostPlayer = new \Dimx\Player($world, $deadName, 'dead_' . bin2hex(random_bytes(4)));
+    $ghostPlayer->isDead = true;
+    $ghostPlayer->setSounds($deadSounds);
+    $ui->setSounds($deadSounds);
+    $ui->render([
+        'world'      => $world,
+        'player'     => $ghostPlayer,
+        'room'       => null,
+        'messages'   => $deadMsgs,
+        'chat'       => [],
+        'sound'      => $deadSound,
+        'is_dead'    => true,
+        'logged_out' => false,
+    ]);
+    exit;
+}
 
 // 5. Player Authentication & Account Handling
 $sessionUser     = (string)($_SESSION['dimx_player'] ?? '');
@@ -296,8 +320,17 @@ if (!empty($result['player']) && $result['player'] instanceof Dimx\Player) {
     $_SESSION['dimx_engine_player_id'] = $result['player']->id;
 }
 
-// 9. If player logged out or world was reset, clear active session
-if (!empty($result['logged_out']) || !empty($result['reset'])) {
+// 9. If player logged out, died, or world was reset, clear active session
+if (!empty($result['is_dead']) && $view === 'msgs') {
+    $deadPlayerObj = ($result['player'] instanceof Dimx\Player) ? $result['player'] : null;
+    $_SESSION['dimx_dead_notice'] = [
+        'player_name' => $deadPlayerObj ? $deadPlayerObj->name : $activeUsername,
+        'sound'       => $result['sound'] ?? null,
+        'messages'    => is_array($result['messages'] ?? null) ? $result['messages'] : [],
+        'sounds'      => $deadPlayerObj ? (bool)$deadPlayerObj->sounds : true,
+    ];
+}
+if (!empty($result['logged_out']) || !empty($result['is_dead']) || !empty($result['reset'])) {
     unset(
         $_SESSION['dimx_player'],
         $_SESSION['dimx_authenticated'],
@@ -325,6 +358,9 @@ if ($view === 'msgs') {
         'ok'       => true,
         'messages' => $result['chat'] ?? [],
     ];
+    if (!empty($result['is_dead'])) {
+        $response['dead'] = true;
+    }
     if (!empty($result['commands'])) {
         $response['commands'] = $result['commands'];
     }

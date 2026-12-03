@@ -84,6 +84,48 @@ class World extends DimxObject
     /** @var array<string> Runtime debug execution log */
     public array $log = [];
 
+    /**
+     * Transient record of recently killed players (keyed by lowercase player name)
+     * so their next browser request/poll is redirected to the death page with their last sound
+     * instead of re-spawning them in the world.
+     *
+     * @var array<string, array{player_name:string, sound:?string, messages:array, time:int}>
+     */
+    public array $pendingDeaths = [];
+
+    public function recordPlayerDeath(Player $player): void
+    {
+        $now = time();
+        foreach ($this->pendingDeaths as $k => $entry) {
+            if (($now - (int)($entry['time'] ?? 0)) > 300) {
+                unset($this->pendingDeaths[$k]);
+            }
+        }
+        $key = strtolower(trim($player->name));
+        if ($key !== '') {
+            $this->pendingDeaths[$key] = [
+                'player_name' => $player->name,
+                'sound'       => $player->sound,
+                'messages'    => $player->clientConsole,
+                'time'        => $now,
+            ];
+        }
+    }
+
+    public function consumePendingDeath(string $playerName): ?array
+    {
+        $key = strtolower(trim($playerName));
+        if ($key === '' || !isset($this->pendingDeaths[$key])) {
+            return null;
+        }
+        $entry = $this->pendingDeaths[$key];
+        unset($this->pendingDeaths[$key]);
+        if ((time() - (int)($entry['time'] ?? 0)) > 300) {
+            return null;
+        }
+        return $entry;
+    }
+
     public function getSet(string $name): ?array
     {
         return $this->sets[$name] ?? $this->getProperty($name) ?? null;
@@ -551,9 +593,11 @@ class World extends DimxObject
             unset($this->characters[$c->id]);
             unset($this->contents[$c->id]);
             if ($c->isPlayer()) {
-                $message = $altMessage ?? ($c->getName() . " has left us.");
-                $this->speak($message, null);
                 unset($this->players[$c->id]);
+                $message = $altMessage ?? ($c->getName() . " has left us.");
+                foreach ($this->players as $otherPlayer) {
+                    $otherPlayer->hear(null, $message);
+                }
             }
         } else {
             $this->log("Character {$c->id} goes to limbo.");
@@ -920,14 +964,23 @@ class World extends DimxObject
             }
         }
 
-        // Fire Living for all characters
-        foreach ($this->characters as $char) {
+        // Fire Living for all characters (snapshot array since dying characters are removed)
+        foreach (array_values($this->characters) as $char) {
+            if ($char->container === null) {
+                continue;
+            }
             $lives = $this->fireEvent('Living', $char, $char, null, [], true);
             if ($lives === false || $lives === 0 || $lives === '0') {
                 $this->log("{$char->name} dies because EVENT Living returned false:");
-                $this->log("Character {$char->id} definitely dies.");
-                if ($char->container !== null) {
-                    $char->container->removeObject($char);
+                if ($char instanceof Player) {
+                    // Trigger onDie BEFORE removing the player from $this->players so
+                    // PlaySound $WORLD, "..." reaches the dying player as their last sound.
+                    $this->fireEvent('onDie', $char, $char, null, [], false);
+                    $char->isDead = true;
+                    $this->recordPlayerDeath($char);
+                    $this->removePeople($char, false, true, null);
+                } else {
+                    $this->removePeople($char, false, true, null);
                 }
             }
         }

@@ -448,6 +448,63 @@ class UIhtml extends UI
             return;
         }
 
+        // Render player death screen (with embedded last world sound from onDie)
+        if (!empty($context['is_dead'])) {
+            if (!headers_sent()) {
+                header('Content-Type: text/html; charset=utf-8');
+            }
+            $deathSoundsEnabled = ($player instanceof Player) ? (bool)$player->sounds : (bool)$this->sounds;
+            $deathRawSound = $context['sound'] ?? ($player instanceof Player ? $player->drainSound() : null);
+            $deathSoundUrl = ($deathSoundsEnabled && !empty($deathRawSound) && $world instanceof World)
+                ? $world->resolveSoundUrl((string)$deathRawSound)
+                : null;
+            $deathConsole = is_array($context['messages'] ?? null) ? $context['messages'] : [];
+            ?>
+            <!DOCTYPE html>
+            <html lang="en">
+            <head>
+              <meta charset="UTF-8">
+              <meta name="viewport" content="width=device-width, initial-scale=1.0">
+              <title><?= htmlspecialchars($world->name) ?> — You are dead!</title>
+              <style>
+                body{background:#0f172a;color:#f8fafc;font-family:system-ui;display:flex;align-items:center;justify-content:center;height:100vh;margin:0}
+                .box{background:#1e293b;padding:36px 40px;border-radius:12px;border:1px solid #7f1d1d;width:360px;text-align:center;box-shadow:0 10px 25px rgba(0,0,0,0.5)}
+                h2{margin:0 0 16px;color:#f87171}
+                p{font-size:14px;color:#94a3b8;line-height:1.6}
+                .death-msg{font-size:13px;color:#cbd5e1;margin:8px 0}
+                .btn{display:inline-block;margin-top:16px;padding:10px 20px;background:#2563eb;color:#fff;border-radius:4px;text-decoration:none;font-weight:600}
+                .btn:hover{background:#1d4ed8}
+              </style>
+            </head>
+            <body>
+              <div class="box">
+                <h2>You are dead!</h2>
+                <?php foreach ($deathConsole as $dLine): ?>
+                  <?php if (trim((string)$dLine) !== ''): ?>
+                    <div class="death-msg"><?= $dLine ?></div>
+                  <?php endif; ?>
+                <?php endforeach; ?>
+                <p>Your adventure in <b><?= htmlspecialchars($world->name) ?></b> has come to an end.</p>
+                <a href="multiplayer.php" class="btn">Return to Login</a>
+              </div>
+              <?php if (!empty($deathSoundUrl)): ?>
+                <audio id="sndplayer" src="<?= htmlspecialchars($deathSoundUrl) ?>" autoplay hidden style="display:none"><source src="<?= htmlspecialchars($deathSoundUrl) ?>" type="audio/wav"></audio>
+                <script>
+                  (function() {
+                    const audio = document.getElementById('sndplayer');
+                    if (audio && typeof audio.play === 'function') {
+                      const p = audio.play();
+                      if (p && typeof p.catch === 'function') p.catch(function() {});
+                    }
+                  })();
+                </script>
+              <?php endif; ?>
+            </body>
+            </html>
+            <?php
+            return;
+        }
+
         $isInsideVehicle = ($player->container instanceof \Dimx\AdvObject && $player->container->isVehicle());
         $activeContainer = $isInsideVehicle ? $player->container : $currentRoom;
 
@@ -2496,7 +2553,8 @@ class UIhtml extends UI
               const doc = new DOMParser().parseFromString(html, 'text/html');
               const newScene = doc.getElementById('scene');
               if (!newScene) {
-                // Full screen replacement (e.g., logout or session expired login page)
+                // Full screen replacement (e.g., logout, player death, or session expired login page)
+                if (typeof stopChatPolling === 'function') stopChatPolling();
                 document.open();
                 document.write(html);
                 document.close();
@@ -2787,6 +2845,18 @@ class UIhtml extends UI
             }
 
             let chatPollPending = false;
+            let chatPollWorker = null;
+            let chatPollInterval = null;
+            function stopChatPolling() {
+              if (chatPollWorker) {
+                try { chatPollWorker.terminate(); } catch (e) {}
+                chatPollWorker = null;
+              }
+              if (chatPollInterval) {
+                clearInterval(chatPollInterval);
+                chatPollInterval = null;
+              }
+            }
             async function pollChat() {
               if (chatPollPending) return;
               chatPollPending = true;
@@ -2796,6 +2866,11 @@ class UIhtml extends UI
                 const resp = await fetch(url, { credentials: 'same-origin', cache: 'no-store' });
                 if (!resp.ok) return;
                 const data = await resp.json();
+                if (data && data.dead) {
+                  stopChatPolling();
+                  window.location.href = 'multiplayer.php?dead=1';
+                  return;
+                }
                 if (data && data.sound) {
                   playOneShotSound(data.sound);
                 }
@@ -2845,12 +2920,12 @@ class UIhtml extends UI
               if (typeof window.Worker === 'function' && typeof window.Blob === 'function' && window.URL && typeof window.URL.createObjectURL === 'function') {
                 try {
                   const blob = new Blob(['setInterval(function(){postMessage(1);},' + intervalMs + ');'], { type: 'application/javascript' });
-                  const worker = new Worker(window.URL.createObjectURL(blob));
-                  worker.onmessage = pollChat;
+                  chatPollWorker = new Worker(window.URL.createObjectURL(blob));
+                  chatPollWorker.onmessage = pollChat;
                   return;
                 } catch (e) {}
               }
-              setInterval(pollChat, intervalMs);
+              chatPollInterval = setInterval(pollChat, intervalMs);
             })(<?= $msgRefreshRate * 1000 ?>);
 
             // Responsive orientation adjustment on resize / rotate

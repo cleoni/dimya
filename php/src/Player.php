@@ -22,6 +22,7 @@ class Player extends Character
     public ?Panel $panel = null;
     public ?string $prevPanelId = null;
     public bool $listening = true;
+    public bool $isDead = false;
 
     /** @var int Timestamp of the last time an interaction / request was received */
     public int $lastActive = 0;

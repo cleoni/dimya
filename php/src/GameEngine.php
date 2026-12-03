@@ -692,6 +692,7 @@ class GameEngine
         $hasNewMsgs      = false;
         $lockError       = false;
         $loggedOut       = in_array($cmd, ['logout'], true);
+        $isDead          = false;
         $wasReset        = false;
 
         // Concurrency-controlled execution via WorldLock (MySQL GET_LOCK)
@@ -741,6 +742,37 @@ class GameEngine
                     }
                 }
 
+                if ($isNewLogin) {
+                    $world->consumePendingDeath($playerName);
+                } else {
+                    $pendingDeath = $world->consumePendingDeath($playerName);
+                    if ($pendingDeath !== null) {
+                        $this->pm->saveWorld($world);
+                        $ghostPlayer = new Player($world, $playerName, $existingEngineId ?? ('dead_' . bin2hex(random_bytes(4))));
+                        $ghostPlayer->isDead = true;
+                        $ghostPlayer->numericId = $numericId;
+                        $ghostPlayer->isBot = $isBot;
+                        if ($sounds !== null) {
+                            $ghostPlayer->setSounds($sounds);
+                        }
+                        if ($music !== null) {
+                            $ghostPlayer->setMusic($music);
+                        }
+                        return [
+                            'world'            => $world,
+                            'player'           => $ghostPlayer,
+                            'msgs'             => is_array($pendingDeath['messages'] ?? null) ? $pendingDeath['messages'] : [],
+                            'sound'            => $pendingDeath['sound'] ?? null,
+                            'background_music' => null,
+                            'new_messages'     => false,
+                            'commands'         => '',
+                            'logged_out'       => false,
+                            'is_dead'          => true,
+                            'reset'            => false,
+                        ];
+                    }
+                }
+
                 $player = $this->ensurePlayer($world, $playerName, $ui, $numericId, $isBot, $isNewLogin, $existingEngineId, $skinId, $sounds, $music);
 
                 $userStr    = $playerName . ' (' . $player->id . ')';
@@ -761,6 +793,11 @@ class GameEngine
                 // Advance world clock tick
                 $world->tick();
 
+                $isDead = !empty($player->isDead);
+                if ($isDead) {
+                    $world->consumePendingDeath($player->name);
+                }
+
                 $wasReset = false;
                 if (!empty($world->reset)) {
                     $world = $this->resetWorld();
@@ -768,9 +805,9 @@ class GameEngine
                     $loggedOut = true;
                 }
 
-                // Drain console output (only on non-msgs views) and pending sound/music/message flags for this player
+                // Drain console output (only on non-msgs views, unless player just died) and pending sound/music/message flags for this player
                 $isMsgsView     = (strtolower(trim((string)$view)) === 'msgs');
-                $msgs           = $isMsgsView ? [] : $player->drainConsole();
+                $msgs           = ($isMsgsView && !$isDead) ? [] : $player->drainConsole();
                 $pendingSound   = $player->drainSound();
                 $pendingBgMusic = $player->drainBackgroundSound();
                 $hasNewMsgs     = $player->drainNewMessages();
@@ -803,6 +840,7 @@ class GameEngine
                     'new_messages'     => $hasNewMsgs,
                     'commands'         => $cmdsToDeliver,
                     'logged_out'       => $loggedOut,
+                    'is_dead'          => $isDead,
                     'reset'            => $wasReset,
                 ];
             });
@@ -865,6 +903,7 @@ class GameEngine
                 $hasNewMsgs      = (bool)($result['new_messages'] ?? false);
                 $pendingCommands = (string)($result['commands'] ?? '');
                 $loggedOut       = $result['logged_out'] ?? $loggedOut;
+                $isDead          = (bool)($result['is_dead'] ?? false);
                 $wasReset        = (bool)($result['reset'] ?? false);
             }
         } else {
@@ -930,54 +969,83 @@ class GameEngine
                 }
             }
 
-            $player = $this->ensurePlayer($world, $playerName, $ui, $numericId, $isBot, $isNewLogin, $existingEngineId, $skinId, $sounds, $music);
-
-            $userStr    = $playerName . ' (' . $player->id . ')';
-            $room       = $player->getRoom();
-            $roomStr    = ($room !== null) ? ($room->name . ' (' . $room->id . ')') : '';
-            $status     = ($player !== null && !$loggedOut) ? 'CONNECTED' : 'DISCONNECTED';
-            $commandStr = $cmd . '(' . $arg0 . ',' . $arg1 . ')';
-            $dateStr    = date('Y-m-d H:i:s');
-            $this->log("{$dateStr} USER: {$userStr} | COMMAND: {$commandStr} | VIEW: {$view} | ROOM: {$roomStr} | STATUS: {$status}");
-
-            $hookResult = $this->dispatchHookCommand($world, $player, $cmd, $rawInput);
-            if ($hookResult !== null) {
-                return $hookResult;
+            if ($isNewLogin) {
+                $world->consumePendingDeath($playerName);
+            } else {
+                $pendingDeath = $world->consumePendingDeath($playerName);
+                if ($pendingDeath !== null) {
+                    $this->pm->saveWorld($world);
+                    $player = new Player($world, $playerName, $existingEngineId ?? ('dead_' . bin2hex(random_bytes(4))));
+                    $player->isDead = true;
+                    $player->numericId = $numericId;
+                    $player->isBot = $isBot;
+                    if ($sounds !== null) {
+                        $player->setSounds($sounds);
+                    }
+                    if ($music !== null) {
+                        $player->setMusic($music);
+                    }
+                    $consoleMessages = is_array($pendingDeath['messages'] ?? null) ? $pendingDeath['messages'] : [];
+                    $pendingSound    = $pendingDeath['sound'] ?? null;
+                    $isDead          = true;
+                }
             }
 
-            $this->executeCommandAction($world, $player, $cmd, $arg0, $arg1, $view, $rawInput);
+            if (!$isDead) {
+                $player = $this->ensurePlayer($world, $playerName, $ui, $numericId, $isBot, $isNewLogin, $existingEngineId, $skinId, $sounds, $music);
 
-            $world->tick();
+                $userStr    = $playerName . ' (' . $player->id . ')';
+                $room       = $player->getRoom();
+                $roomStr    = ($room !== null) ? ($room->name . ' (' . $room->id . ')') : '';
+                $status     = ($player !== null && !$loggedOut) ? 'CONNECTED' : 'DISCONNECTED';
+                $commandStr = $cmd . '(' . $arg0 . ',' . $arg1 . ')';
+                $dateStr    = date('Y-m-d H:i:s');
+                $this->log("{$dateStr} USER: {$userStr} | COMMAND: {$commandStr} | VIEW: {$view} | ROOM: {$roomStr} | STATUS: {$status}");
 
-            $wasReset = false;
-            if (!empty($world->reset)) {
-                $world = $this->resetWorld();
-                $wasReset = true;
-                $loggedOut = true;
-            }
-
-            $isMsgsView      = (strtolower(trim((string)$view)) === 'msgs');
-            $consoleMessages = $isMsgsView ? [] : $player->drainConsole();
-            $pendingSound    = $player->drainSound();
-            $pendingBgMusic  = $player->drainBackgroundSound();
-            $hasNewMsgs      = $player->drainNewMessages();
-            $rawMem  = $player->drainCommands();
-            $rawPm   = $this->pm->drainCommands($this->worldId, $player->name);
-            $rawAll  = array_filter(array_merge(explode(';', $rawMem), explode(';', $rawPm)));
-            $cmdList = array_filter($rawAll, function ($c) use ($view) {
-                $t = strtolower(trim($c));
-                if ($t === '') {
-                    return false;
+                $hookResult = $this->dispatchHookCommand($world, $player, $cmd, $rawInput);
+                if ($hookResult !== null) {
+                    return $hookResult;
                 }
-                if (($t === 'refresh!scene' || $t === 'refresh #scene') && strtolower(trim((string)$view)) === 'scene') {
-                    return false;
-                }
-                return true;
-            });
-            $pendingCommands = !empty($cmdList) ? implode(';', array_unique($cmdList)) . ';' : '';
 
-            if (!$wasReset) {
-                $this->pm->saveWorld($world);
+                $this->executeCommandAction($world, $player, $cmd, $arg0, $arg1, $view, $rawInput);
+
+                $world->tick();
+
+                $isDead = !empty($player->isDead);
+                if ($isDead) {
+                    $world->consumePendingDeath($player->name);
+                }
+
+                $wasReset = false;
+                if (!empty($world->reset)) {
+                    $world = $this->resetWorld();
+                    $wasReset = true;
+                    $loggedOut = true;
+                }
+
+                $isMsgsView      = (strtolower(trim((string)$view)) === 'msgs');
+                $consoleMessages = ($isMsgsView && !$isDead) ? [] : $player->drainConsole();
+                $pendingSound    = $player->drainSound();
+                $pendingBgMusic  = $player->drainBackgroundSound();
+                $hasNewMsgs      = $player->drainNewMessages();
+                $rawMem  = $player->drainCommands();
+                $rawPm   = $this->pm->drainCommands($this->worldId, $player->name);
+                $rawAll  = array_filter(array_merge(explode(';', $rawMem), explode(';', $rawPm)));
+                $cmdList = array_filter($rawAll, function ($c) use ($view) {
+                    $t = strtolower(trim($c));
+                    if ($t === '') {
+                        return false;
+                    }
+                    if (($t === 'refresh!scene' || $t === 'refresh #scene') && strtolower(trim((string)$view)) === 'scene') {
+                        return false;
+                    }
+                    return true;
+                });
+                $pendingCommands = !empty($cmdList) ? implode(';', array_unique($cmdList)) . ';' : '';
+
+                if (!$wasReset) {
+                    $this->pm->saveWorld($world);
+                }
             }
         }
 
@@ -1013,6 +1081,7 @@ class GameEngine
             'worldId'          => $this->worldId,
             'msgRefreshRate'   => $msgRefreshRate,
             'logged_out'       => $loggedOut,
+            'is_dead'          => $isDead,
             'reset'            => $wasReset,
         ];
     }

@@ -7441,6 +7441,95 @@ DXW;
     }
     assertTest($threwTrailing, "Trailing unexpected token 'a b' throws RuntimeException instead of returning literal string");
 
+    // 15. Player death flow: Living returns false -> onDie fires -> PlaySound $WORLD reaches dying player -> player removed from world -> death page renders
+    $dieWorld = new \Dimx\World('die_test', 'DeathTestWorld');
+    $dieWorld->audioFolder = '/dimx/audio/';
+    $dieRoom = new \Dimx\Room($dieWorld, 'Dungeon', 'die_r1');
+    $dieWorld->addRoom($dieRoom);
+
+    $diePlayer = new \Dimx\Player($dieWorld, 'DoomedHero', 'p_die_1');
+    $diePlayer->setSounds(true);
+    $diePlayer->setProperty('Salute', -1);
+    $diePlayer->move($dieRoom, false);
+    $dieWorld->addPlayer($diePlayer);
+
+    $dieSword = new \Dimx\Item($dieWorld, 'spada', 'die_sword');
+    $dieSword->move($diePlayer, false);
+    $dieWorld->addItem($dieSword);
+
+    $dieLivingEv = new \Dimx\Event('Living', 'EVENT');
+    $dieLivingEv->actions = "Dim person = getObject(\$OWNER)\nDim survives = (person.Salute > 0)\nReturn survives";
+    $dieWorld->events['Living'] = $dieLivingEv;
+
+    $dieOnDieEv = new \Dimx\Event('onDie', 'EVENT');
+    $dieOnDieEv->actions = "\$WORLD.onDieFired = \$OWNER.name\nPlaySound \$WORLD, \"monster_death.wav\"";
+    $dieWorld->events['onDie'] = $dieOnDieEv;
+
+    $dieWorld->tick(true);
+
+    assertTest(
+        $dieWorld->getProperty('onDieFired') === 'DoomedHero',
+        "onDie fires with \$OWNER = dying player before player is removed from world"
+    );
+    assertTest(
+        $diePlayer->isDead === true,
+        "Dying player is flagged isDead = true"
+    );
+    assertTest(
+        !isset($dieWorld->players[$diePlayer->id]) && !isset($dieWorld->characters[$diePlayer->id]) && $diePlayer->container === null,
+        "Dead player is completely removed from world->players, world->characters, and room contents"
+    );
+    assertTest(
+        $dieSword->container === $dieRoom,
+        "Dead player's carried items are dropped into the room on death"
+    );
+    assertTest(
+        $diePlayer->sound === 'monster_death.wav',
+        "PlaySound \$WORLD, 'monster_death.wav' inside onDie reaches the dying player before removal"
+    );
+
+    $pendingDeath = $dieWorld->consumePendingDeath('DoomedHero');
+    assertTest(
+        is_array($pendingDeath) && ($pendingDeath['sound'] ?? null) === 'monster_death.wav',
+        "World::consumePendingDeath() preserves the dying player's last world sound ('monster_death.wav')"
+    );
+    assertTest(
+        $dieWorld->consumePendingDeath('DoomedHero') === null,
+        "World::consumePendingDeath() is one-shot and clears after consumption"
+    );
+
+    // Verify UIhtml renders standalone death page with 'You are dead!' and embedded world audio
+    $dieUi = new \Dimx\UIhtml($diePlayer);
+    $dieUi->setSounds(true);
+    ob_start();
+    $dieUi->render([
+        'world'      => $dieWorld,
+        'player'     => $diePlayer,
+        'room'       => null,
+        'messages'   => ['Mi sento così debole...'],
+        'chat'       => [],
+        'sound'      => $pendingDeath['sound'] ?? null,
+        'is_dead'    => true,
+        'logged_out' => false,
+    ]);
+    $deathHtml = ob_get_clean();
+    assertTest(
+        str_contains($deathHtml, '<h2>You are dead!</h2>'),
+        "Death page renders 'You are dead!' heading"
+    );
+    assertTest(
+        !str_contains($deathHtml, 'id="scene"') && !str_contains($deathHtml, 'id="ctrls"'),
+        "Death page is a standalone screen without #scene or #ctrls"
+    );
+    assertTest(
+        str_contains($deathHtml, '<audio id="sndplayer"') && str_contains($deathHtml, 'monster_death.wav'),
+        "Death page embeds world audio element playing monster_death.wav"
+    );
+    assertTest(
+        str_contains($deathHtml, 'Return to Login'),
+        "Death page provides Return to Login link"
+    );
+
     @unlink($tmpDir . '/loop_test.dxw');
     @unlink($tmpDir . '/test_panels.dxl');
     @unlink($tmpDir . '/test_scripts.dxl');
