@@ -645,7 +645,11 @@ class PersistenceManager
     }
 
     /**
-     * Restore a player's saved inventory items following DimensioneX Player.java:restoreContents().
+     * Restore a player's saved inventory items following DimensioneX Player.java:restoreContents()
+     * and World.java:recordLogin().
+     * When an item is reconstructed by the world's SmallBasic `restore` script, its `restoreinfo`
+     * is cleared and written back to persistence so it cannot be re-minted on subsequent logins
+     * without saving.
      *
      * @param array<int, array<string, mixed>> $items
      */
@@ -658,7 +662,11 @@ class PersistenceManager
         $prevListening = $player->listening;
         $player->listening = false; // Ignore messages resulting from failed restore attempts
 
+        $updatedItems = [];
+        $itemsModified = false;
+
         foreach ($items as $itemData) {
+            $updatedEntry = $itemData;
             $oid = (string)($itemData['id'] ?? '');
             $otype = (string)($itemData['type'] ?? '');
             $restoreInfo = $itemData['restoreinfo'] ?? null;
@@ -692,10 +700,21 @@ class PersistenceManager
                     }
 
                     $isRestoredByScript = ($restoreResult !== null && $restoreResult !== false && $restoreResult !== 0 && $restoreResult !== '0' && $restoreResult !== '');
-                    if (!$isRestoredByScript) {
+                    if ($isRestoredByScript) {
+                        // Item was reconstructed by the world's `restore` script: clear restoreinfo
+                        // so subsequent logins without saving cannot duplicate it (Player.java:338).
+                        if (array_key_exists('restoreinfo', $updatedEntry) && $updatedEntry['restoreinfo'] !== null) {
+                            $updatedEntry['restoreinfo'] = null;
+                            $itemsModified = true;
+                        }
+                    } elseif ($world->disableAutoRestore) {
+                        $world->log("AutoRestore is disabled");
+                    } else {
+                        $triedIds = [];
                         // Search world for same exact type (reverse order, matching Player.java:351-365)
                         foreach (array_reverse($world->items, true) as $candidate) {
                             if ($candidate instanceof Item && strcasecmp($candidate->type, $otype) === 0) {
+                                $triedIds[$candidate->id] = true;
                                 if ($candidate->restoreTo($player, $world)) {
                                     $done = true;
                                     break;
@@ -704,11 +723,11 @@ class PersistenceManager
                         }
 
                         // Fallback: search world by main type prefix (matching Player.java:366-381)
-                        if (!$done) {
-                            $dotPos = strpos($otype, '.');
-                            $mainType = ($dotPos !== false && $dotPos > 0) ? substr($otype, 0, $dotPos) : $otype;
+                        $dotPos = strpos($otype, '.');
+                        if (!$done && $dotPos !== false && $dotPos > 0) {
+                            $mainType = substr($otype, 0, $dotPos);
                             foreach (array_reverse($world->items, true) as $candidate) {
-                                if ($candidate instanceof Item && $candidate->matchesType($mainType)) {
+                                if ($candidate instanceof Item && !isset($triedIds[$candidate->id]) && $candidate->matchesType($mainType)) {
                                     if ($candidate->restoreTo($player, $world)) {
                                         $done = true;
                                         break;
@@ -719,9 +738,62 @@ class PersistenceManager
                     }
                 }
             }
+
+            $updatedItems[] = $updatedEntry;
         }
 
         $player->listening = $prevListening;
+
+        if ($itemsModified) {
+            $this->updatePlayerItems($world->id, $player, $updatedItems);
+        }
+    }
+
+    /**
+     * Persist updated saved items list for a player after login restoration
+     * (matches DimensioneX World.java:recordLogin saving post-restore items list).
+     *
+     * @param array<int, array<string, mixed>> $items
+     */
+    private function updatePlayerItems(string $worldId, Player $player, array $items): bool
+    {
+        $itemsJson = json_encode($items);
+
+        if ($this->isConnected()) {
+            try {
+                if ($player->numericId !== null && (int)$player->numericId > 0) {
+                    $stmt = $this->pdo->prepare("UPDATE dimx_players SET items_json = :items WHERE id = :id");
+                    return $stmt->execute([
+                        ':items' => $itemsJson,
+                        ':id'    => (int)$player->numericId,
+                    ]);
+                }
+
+                $stmt = $this->pdo->prepare("UPDATE dimx_players SET items_json = :items WHERE world_id = :wid AND LOWER(name) = :name");
+                return $stmt->execute([
+                    ':items' => $itemsJson,
+                    ':wid'   => $worldId,
+                    ':name'  => strtolower($player->name),
+                ]);
+            } catch (PDOException $e) {
+                error_log("PersistenceManager::updatePlayerItems DB error: " . $e->getMessage());
+            }
+        }
+
+        // File-based fallback
+        $file = "{$this->storageDir}/player_{$worldId}_{$player->name}.json";
+        if (!file_exists($file)) {
+            $file = "{$this->storageDir}/player_{$worldId}_{$player->id}.json";
+        }
+        if (file_exists($file)) {
+            $existing = json_decode((string)file_get_contents($file), true);
+            if (is_array($existing)) {
+                $existing['items'] = $items;
+                return file_put_contents($file, json_encode($existing, JSON_PRETTY_PRINT)) !== false;
+            }
+        }
+
+        return false;
     }
 
     /**

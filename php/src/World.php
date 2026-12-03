@@ -24,6 +24,7 @@ class World extends DimxObject
     public int $lastTick = 0; // Timestamp of last executed clock tick
     public mixed $mode = 0; // 0 = stopped / lobby / won (Goal), 1 = adventure running, or string like "pre", "play"
     public int $savegamePersistence = 2; // 0=restart only, 1=version only, 2=permanent
+    public bool $disableAutoRestore = false; // Is AutoRestore feature disabled? Default=false (World.java)
     public bool $reset = false;
     public mixed $logger = null;
     public int $dynObjCount = 0; // Counter for dynamically generated object IDs (_obj0, _obj1...)
@@ -1033,13 +1034,9 @@ class World extends DimxObject
     public function playBackground(string $soundfile, bool $loop = false): bool
     {
         $soundfile = trim($soundfile);
-        $resolved  = ($soundfile !== '') ? $this->resolveSoundUrl($soundfile) : '';
 
-        $this->backgroundMusic = ($resolved !== '') ? $resolved : null;
-        $this->backgroundMusicLoop = $loop;
-        $this->setProperty('backgroundMusic', $this->backgroundMusic);
-        $this->setProperty('backgroundMusicLoop', $loop);
-
+        // Matches DimensioneX World.java:1839-1854: broadcast background sound to currently
+        // connected players without persisting it as a permanent world property.
         $this->log("Playing background sound: {$soundfile} in the whole world");
         foreach ($this->players as $player) {
             $player->playBackground($soundfile, $loop);

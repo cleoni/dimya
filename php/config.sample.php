@@ -87,6 +87,14 @@ return [
     'msgRefreshRate' => 5,
 
     // -------------------------------------------------------------------------
+    // Disable AutoRestore on Login (optional)
+    // -------------------------------------------------------------------------
+    // When true, disables automatic world-wide scavenging of same-type items
+    // upon player login when a saved item no longer exists and the world's
+    // `restore` script returns false. Matches DimensioneX `disableAutoRestore`.
+    'disableAutoRestore' => false,
+
+    // -------------------------------------------------------------------------
     // Base URL
     // -------------------------------------------------------------------------
     // Base URL for web resources, client scripts, and media assets

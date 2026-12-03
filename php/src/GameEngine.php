@@ -290,6 +290,9 @@ class GameEngine
             if (isset($this->config['tickLength']) && is_numeric($this->config['tickLength'])) {
                 $world->tickLength = max(1, (int)$this->config['tickLength']);
             }
+            if (array_key_exists('disableAutoRestore', $this->config)) {
+                $world->disableAutoRestore = (bool)$this->config['disableAutoRestore'];
+            }
             $world->playerTimeout = $this->playerTimeout;
             if ($pruneStale) {
                 $this->pruneStalePlayers($world);
@@ -344,6 +347,9 @@ class GameEngine
 
         if (isset($this->config['tickLength']) && is_numeric($this->config['tickLength'])) {
             $world->tickLength = max(1, (int)$this->config['tickLength']);
+        }
+        if (array_key_exists('disableAutoRestore', $this->config)) {
+            $world->disableAutoRestore = (bool)$this->config['disableAutoRestore'];
         }
 
         // Trigger onStart event at world initialization (as in DimensioneX World.start())

@@ -484,6 +484,7 @@ assertTest($hiddenCoin->isHidden() === true, "Hidden item is hidden while in roo
 $hiddenCoin->restoreTo($verifyRestoredPlayer, $world);
 assertTest($hiddenCoin->container === $verifyRestoredPlayer, "Hidden item moved into player inventory");
 assertTest($hiddenCoin->isHidden() === false && $hiddenCoin->hidden === false && $hiddenCoin->getProperty('hidden') === false, "Item hidden property forced to false when moved into player inventory");
+$verifyRestoredPlayer->removeObject($hiddenCoin);
 unset($world->items['coins_test'], $world->contents['coins_test']);
 
 // Verify Item::restoreTo() respects container onLooseItem cancellation (e.g. shop items with seller != '')
@@ -497,6 +498,76 @@ $restoreShopOk = $shopBomb->restoreTo($verifyRestoredPlayer, $world);
 assertTest($restoreShopOk === false, "Item::restoreTo() returns false when container onLooseItem cancels removal");
 assertTest($shopBomb->container === $world->getRoom('beach'), "Shop item remains in room when onLooseItem cancels restoreTo");
 unset($world->events['beach.onLooseItem'], $world->items['shop_bomb_test'], $world->contents['shop_bomb_test']);
+
+// Verify restoreinfo is consumed & persisted on login so reconstructed items (e.g. money) cannot be duplicated across logins without saving
+$dupCoins = new \Dimx\Item($world, '2 monete', 'dup_coins_test', 'Coins', 'money.gif', 'pickable,Monete=2,volume=0,type=money', 5, 0, '');
+$world->addItem($dupCoins);
+$verifyRestoredPlayer->addObject($dupCoins);
+$saveInfoEv = new \Dimx\Event('saveInfo', 'FUNCTION', function ($owner, $agent, $target, $input) {
+    return ($owner instanceof \Dimx\Item && $owner->type === 'money') ? (string)$owner->getProperty('Monete') : null;
+});
+$world->registerEvent($saveInfoEv);
+$engine->pm->savePlayer($verifyRestoredPlayer);
+
+// Simulate original money item destroyed (e.g. given to banker)
+$dupCoins->die();
+unset($world->items['dup_coins_test'], $world->contents['dup_coins_test']);
+
+$restoreCalls = [];
+$restoreEv = new \Dimx\Event('restore', 'SUB', function ($owner, $agent, $target, $input) use (&$restoreCalls, $world) {
+    $rType = $input['type'] ?? '';
+    $rInfo = $input['restoreinfo'] ?? null;
+    $rPlayer = $input['player'] ?? null;
+    $restoreCalls[] = ['type' => $rType, 'restoreinfo' => $rInfo];
+    if ($rType === 'money' && (int)$rInfo > 0 && $rPlayer instanceof \Dimx\Player) {
+        $minted = new \Dimx\Item($world, $rInfo . ' monete', 'minted_' . count($restoreCalls), 'Coins', 'money.gif', 'pickable,Monete=' . (int)$rInfo . ',volume=0,type=money', 5, 0, '');
+        $world->addItem($minted);
+        $rPlayer->addObject($minted);
+        return true;
+    }
+    return false;
+});
+$world->registerEvent($restoreEv);
+
+// Login #1: restore reconstructs the 2 coins and clears restoreinfo in persistence
+$relogin1 = new \Dimx\Player($world, $botName, 'p_relogin1_' . bin2hex(random_bytes(4)));
+$engine->pm->loadPlayerProfile($world, $relogin1);
+assertTest(count($restoreCalls) === 1 && $restoreCalls[0]['restoreinfo'] === '2', "First login invokes restore with saved restoreinfo='2'");
+assertTest(isset($relogin1->contents['minted_1']), "First login reconstructs money item via restore script");
+
+// Player deposits/destroys the reconstructed money and logs out WITHOUT saving
+$relogin1->contents['minted_1']->die();
+unset($world->items['minted_1'], $world->contents['minted_1']);
+
+// Login #2: restoreinfo must now be null, so no duplicate money is minted
+$relogin2 = new \Dimx\Player($world, $botName, 'p_relogin2_' . bin2hex(random_bytes(4)));
+$engine->pm->loadPlayerProfile($world, $relogin2);
+assertTest(count($restoreCalls) === 2 && $restoreCalls[1]['restoreinfo'] === null, "Second login without save receives restoreinfo=null (already consumed on first login)");
+assertTest(!isset($relogin2->contents['minted_2']), "Second login does NOT duplicate money from consumed restoreinfo");
+
+// Verify disableAutoRestore prevents scavenging same-type items from rooms when restore returns false
+$roomCoins = new \Dimx\Item($world, 'monete', 'room_coins_test', 'Treasure coins', 'money.gif', 'hidden,pickable,Monete=7,volume=0,type=money', 5, 0, 'beach');
+$world->addItem($roomCoins);
+$world->getRoom('beach')?->addObject($roomCoins);
+$world->disableAutoRestore = true;
+$reloginNoAuto = new \Dimx\Player($world, $botName, 'p_noauto_' . bin2hex(random_bytes(4)));
+$engine->pm->loadPlayerProfile($world, $reloginNoAuto);
+assertTest($roomCoins->container === $world->getRoom('beach'), "disableAutoRestore=true leaves same-type room item untouched when restore returns false");
+assertTest(!isset($reloginNoAuto->contents['room_coins_test']), "disableAutoRestore=true does NOT auto-restore same-type item into inventory");
+
+// Verify AutoRestore does not trigger a failing/respawning item twice when type has no subtype dot
+$world->disableAutoRestore = false;
+$pickCount = 0;
+$world->registerEvent(new \Dimx\Event('room_coins_test.whenPicked', 'EVENT', function ($owner, $agent, $target, $input) use (&$pickCount, $world) {
+    $pickCount++;
+    $owner->move($world->getRoom('beach'));
+    return false;
+}));
+$reloginOnce = new \Dimx\Player($world, $botName, 'p_once_' . bin2hex(random_bytes(4)));
+$engine->pm->loadPlayerProfile($world, $reloginOnce);
+assertTest($pickCount === 1, "AutoRestore attempts same-type item without subtype dot only once (not duplicated by Pass 2)");
+unset($world->events['room_coins_test.whenPicked'], $world->items['room_coins_test'], $world->contents['room_coins_test']);
+unset($world->events['saveInfo'], $world->events['restore']);
 
 // Step 5g: 'logout' command logs out player
 $resultLogout = $engine->processCommand($botName, 'logout', '', '', $uiJson);
@@ -4233,6 +4304,25 @@ if (shouldRun(66)) {
     assertTest($sharedRoom->getBackgroundMusic() !== null && str_contains($sharedRoom->getBackgroundMusic()['src'], 'room_wide.mp3'), "PlayBackground room sets backgroundMusic on the room");
     assertTest($audioPlayerReloaded->backgroundSound !== null && str_contains($audioPlayerReloaded->backgroundSound, 'room_wide.mp3'), "PlayBackground room queues track for first player in room");
     assertTest($secondPlayer->backgroundSound !== null && str_contains($secondPlayer->backgroundSound, 'room_wide.mp3'), "PlayBackground room queues track for second player in room");
+
+    // 4b. PlayBackground $WORLD broadcasts to connected players without persisting on $WORLD (DimX World.java:1839-1854)
+    $audioPlayerReloaded->drainBackgroundSound();
+    $secondPlayer->drainBackgroundSound();
+    $w66Reloaded->backgroundMusic = null;
+    $w66Reloaded->setProperty('backgroundMusic', null);
+    $runner66->run('PlayBackground $WORLD, "takeachance.mp3", false');
+    assertTest(
+        $audioPlayerReloaded->backgroundSound !== null && str_contains($audioPlayerReloaded->backgroundSound, 'takeachance.mp3') && $audioPlayerReloaded->backgroundSoundLoop === false,
+        "PlayBackground \$WORLD queues takeachance.mp3 with loop=false for connected player"
+    );
+    assertTest(
+        $secondPlayer->backgroundSound !== null && str_contains($secondPlayer->backgroundSound, 'takeachance.mp3') && $secondPlayer->backgroundSoundLoop === false,
+        "PlayBackground \$WORLD queues takeachance.mp3 with loop=false for all connected players"
+    );
+    assertTest(
+        $w66Reloaded->getBackgroundMusic() === null,
+        "PlayBackground \$WORLD does NOT persist backgroundMusic on World (new/re-entering players will not replay it)"
+    );
 
     // 5. PlaySound with undefined object property (e.g. loser.suffersound when suffersound is not set)
     $audioPlayerReloaded->drainSound();

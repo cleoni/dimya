@@ -2714,8 +2714,14 @@ class UIhtml extends UI
 
               const isSame = (currentAttr === src) || (currentProp === fullTargetUrl) || (currentProp === src);
 
-              if (isSame && !forceRestart && !player.paused) {
-                return;
+              if (isSame && !forceRestart) {
+                if (!player.paused) {
+                  return;
+                }
+                // Non-looping track already finished playing: do not restart it on subsequent commands
+                if (player.ended && !loop) {
+                  return;
+                }
               }
 
               if (!isSame || forceRestart) {
