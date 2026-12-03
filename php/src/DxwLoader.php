@@ -1200,6 +1200,73 @@ class DxwLoader
     }
 
     /**
+     * Parses SmallBasic script definitions (EVENT, SUB, FUNCTION blocks) and registers them
+     * into an existing running World, replacing any existing handler with the same name.
+     * Mirrors DimensioneX Java ViewAdmin.addCode() / SmallBasicLoader.load(systemDir, true).
+     *
+     * @return array<int, string> List of registered event/sub/function IDs
+     */
+    public function loadScriptCode(World $world, string $code, string $sourceName = 'console'): array
+    {
+        $cleanLines = [];
+        $cleanLineNumbers = [];
+        $cleanLineSources = [];
+        $inScripts = true;
+        $visited = [];
+
+        $this->tokenizeSource(
+            $code,
+            $sourceName,
+            $inScripts,
+            $cleanLines,
+            $cleanLineNumbers,
+            $cleanLineSources,
+            $visited
+        );
+
+        $total = count($cleanLines);
+        $i = 0;
+        $loaded = [];
+
+        while ($i < $total) {
+            $line = $cleanLines[$i];
+            $tokens = preg_split('/\s+/', $line);
+            $directive = strtoupper($tokens[0] ?? '');
+            $nextToken = strtoupper($tokens[1] ?? '');
+
+            if ($directive === 'EVENT' || $directive === 'SUB' || $directive === 'FUNCTION') {
+                $rawSig = trim(substr($line, strlen($tokens[0])));
+                $eventQual = $tokens[1] ?? '';
+                if (preg_match('/^([A-Za-z0-9_.]+)(?:\s*\(.*\))?$/s', $rawSig, $sigMatch)) {
+                    $eventQual = trim($sigMatch[1]);
+                }
+                if ($eventQual === '') {
+                    $lineNo = $cleanLineNumbers[$i] ?? ($i + 1);
+                    throw new \RuntimeException("Missing name for {$directive} near line {$lineNo} in {$sourceName}");
+                }
+                // Replace any existing case-insensitive duplicate handler cleanly
+                foreach (array_keys($world->events) as $existingKey) {
+                    if (strcasecmp($existingKey, $eventQual) === 0 && $existingKey !== $eventQual) {
+                        unset($world->events[$existingKey]);
+                    }
+                }
+                $this->parseScriptBlock($directive, $line, $tokens, $cleanLines, $cleanLineNumbers, $cleanLineSources, $total, $i, $sourceName, $world);
+                $loaded[] = $eventQual;
+            } elseif (
+                in_array($directive, ['EVENTS', 'SCRIPTS', 'END_EVENTS', 'END_SCRIPTS'], true) ||
+                ($directive === 'END' && in_array($nextToken, ['EVENTS', 'SCRIPTS'], true))
+            ) {
+                $i++;
+            } else {
+                $lineNo = $cleanLineNumbers[$i] ?? ($i + 1);
+                throw new \RuntimeException("Unknown scripting object: {$tokens[0]} near line {$lineNo} in {$sourceName}");
+            }
+        }
+
+        return $loaded;
+    }
+
+    /**
      * Resolves the skin folder URL for a given skin ID based on IMAGESFOLDER and baseUrl.
      *
      * In DimensioneX / DimensioneY:

@@ -27,6 +27,21 @@ $inputPasswd     = (string)($_POST['adminPasswd'] ?? $_GET['adminPasswd'] ?? $_S
 $isAuthenticated = ($adminPasswd !== '' && hash_equals($adminPasswd, $inputPasswd));
 $message         = '';
 $messageType     = 'alert';
+$scriptCode      = (string)($_POST['textarea'] ?? $_POST['code'] ?? '');
+
+$createEngine = function () use ($pm, $config): \Dimx\GameEngine {
+    $worldId   = trim((string)($_SERVER['DIMX_WORLD_ID'] ?? $_POST['world_id'] ?? $_GET['world_id'] ?? ($config['world_id'] ?? 'main')));
+    $worldFile = $_SERVER['DIMX_WORLD_FILE'] ?? $_ENV['DIMX_WORLD_FILE'] ?? ($config['world_file'] ?? $config['default_world'] ?? null);
+    if (empty($worldFile) || !file_exists($worldFile)) {
+        if (file_exists(__DIR__ . '/world3net.dxw')) {
+            $worldFile = __DIR__ . '/world3net.dxw';
+        } elseif (file_exists(__DIR__ . '/../docs/dxw-examples/world3net.dxw')) {
+            $worldFile = __DIR__ . '/../docs/dxw-examples/world3net.dxw';
+        }
+    }
+    $baseUrl = $config['base_url'] ?? '';
+    return new \Dimx\GameEngine($pm, $worldId, $worldFile, $baseUrl, $config);
+};
 
 if (!empty($action) && (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' || $action === 'snapshot')) {
     if (!$isAuthenticated) {
@@ -36,18 +51,8 @@ if (!empty($action) && (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' || $action
         $_SESSION['adminPasswd'] = $inputPasswd;
         switch ($action) {
             case 'snapshot':
-                $worldId   = trim((string)($_SERVER['DIMX_WORLD_ID'] ?? $_POST['world_id'] ?? $_GET['world_id'] ?? ($config['world_id'] ?? 'main')));
-                $worldFile = $_SERVER['DIMX_WORLD_FILE'] ?? $_ENV['DIMX_WORLD_FILE'] ?? ($config['world_file'] ?? $config['default_world'] ?? null);
-                if (empty($worldFile) || !file_exists($worldFile)) {
-                    if (file_exists(__DIR__ . '/world3net.dxw')) {
-                        $worldFile = __DIR__ . '/world3net.dxw';
-                    } elseif (file_exists(__DIR__ . '/../docs/dxw-examples/world3net.dxw')) {
-                        $worldFile = __DIR__ . '/../docs/dxw-examples/world3net.dxw';
-                    }
-                }
-                $baseUrl = $config['base_url'] ?? '';
-                $engine  = new \Dimx\GameEngine($pm, $worldId, $worldFile, $baseUrl, $config);
-                $world   = $engine->loadOrSeedWorld();
+                $engine = $createEngine();
+                $world  = $engine->loadOrSeedWorld();
 
                 if (!headers_sent()) {
                     header('Content-Type: text/html; charset=UTF-8');
@@ -140,6 +145,67 @@ if (!empty($action) && (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' || $action
                     $file = __DIR__ . "/data/chat_{$worldId}.jsonl";
                     if (file_exists($file)) { @unlink($file); }
                     $message = "Local chat history cleared.";
+                }
+                break;
+
+            case '_addcode':
+                if (trim($scriptCode) === '') {
+                    $message     = "Please enter SmallBasic script definitions (Event/Sub/Function) before submitting.";
+                    $messageType = 'err';
+                    break;
+                }
+                try {
+                    $engine = $createEngine();
+                    $runAddCode = function () use ($engine, $pm, $scriptCode): array {
+                        $world  = $engine->loadOrSeedWorld(false);
+                        $loader = new \Dimx\DxwLoader($engine->baseUrl, $engine->serverType);
+                        $loaded = $loader->loadScriptCode($world, $scriptCode, 'console');
+                        $pm->saveWorld($world);
+                        return $loaded;
+                    };
+                    $loaded = ($engine->pdo !== null && $engine->lock !== null)
+                        ? $engine->lock->executeAtomic($engine->worldId, fn() => $runAddCode())
+                        : $runAddCode();
+                    if (empty($loaded)) {
+                        $message     = "No Event, Sub, or Function blocks were found in the submitted script.";
+                        $messageType = 'err';
+                    } else {
+                        $message = "Script code loaded into running world (" . count($loaded) . " block(s): " . implode(', ', $loaded) . ").";
+                    }
+                } catch (\Throwable $e) {
+                    $message     = "Error loading script: " . $e->getMessage();
+                    $messageType = 'err';
+                }
+                break;
+
+            case '_execute':
+                if (trim($scriptCode) === '') {
+                    $message     = "Please enter SmallBasic instructions to execute.";
+                    $messageType = 'err';
+                    break;
+                }
+                try {
+                    $engine = $createEngine();
+                    $runExecute = function () use ($engine, $pm, $scriptCode): string {
+                        $world   = $engine->loadOrSeedWorld(false);
+                        $wrapped = "Sub __ConsoleCommand\n" . $scriptCode . "\nEnd_Sub";
+                        $loader  = new \Dimx\DxwLoader($engine->baseUrl, $engine->serverType);
+                        $loader->loadScriptCode($world, $wrapped, 'console');
+                        try {
+                            $result = $world->fireEvent('__ConsoleCommand', $world, null, null, [], true);
+                        } finally {
+                            unset($world->events['__ConsoleCommand']);
+                        }
+                        $pm->saveWorld($world);
+                        return \Dimx\Event::formatVarspaceValue($result, $world);
+                    };
+                    $resultStr = ($engine->pdo !== null && $engine->lock !== null)
+                        ? $engine->lock->executeAtomic($engine->worldId, fn() => $runExecute())
+                        : $runExecute();
+                    $message = "SmallBasic instructions executed against running world. Result: " . $resultStr;
+                } catch (\Throwable $e) {
+                    $message     = "Error executing instructions: " . $e->getMessage();
+                    $messageType = 'err';
                 }
                 break;
         }
@@ -252,6 +318,20 @@ if ($pm->isConnected()) {
       <input type="hidden" name="action" value="snapshot" />
       <input type="hidden" name="adminPasswd" class="form-admin-passwd" value="<?= htmlspecialchars($inputPasswd) ?>" />
       <button type="submit" class="btn">📸 Generate System Snapshot</button>
+    </form>
+  </div>
+
+  <!-- SmallBasic Console (_execute / _addcode) -->
+  <div class="maint-card">
+    <h3>💻 SmallBasic Console</h3>
+    <p style="font-size:13px;color:#94a3b8">Run SmallBasic instructions directly against the running world (<code>_execute</code>, wrapped in a temporary <code>Sub __ConsoleCommand</code>) or load/replace <code>Event</code>/<code>Sub</code>/<code>Function</code> definitions (<code>_addcode</code>). Changes are persisted immediately.</p>
+    <form method="POST" onsubmit="return syncPasswd(this)">
+      <input type="hidden" name="adminPasswd" class="form-admin-passwd" value="<?= htmlspecialchars($inputPasswd) ?>" />
+      <textarea name="textarea" rows="8" placeholder="Example (_execute):&#10;apple.Value = 42&#10;Return apple.Value&#10;&#10;Example (_addcode):&#10;Sub myHelper&#10;  $WORLD.debugFlag = 1&#10;End_Sub" style="width:100%;box-sizing:border-box;background:#0f172a;border:1px solid #475569;border-radius:4px;color:#f8fafc;padding:10px;font-family:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;font-size:13px;line-height:1.45;resize:vertical;margin-bottom:10px"><?= htmlspecialchars($scriptCode, ENT_QUOTES, 'UTF-8') ?></textarea>
+      <div style="display:flex;gap:10px;flex-wrap:wrap">
+        <button type="submit" name="action" value="_execute" class="btn">▶ Execute Instructions (_execute)</button>
+        <button type="submit" name="action" value="_addcode" class="btn" style="background:#475569">📥 Enter Script (_addcode)</button>
+      </div>
     </form>
   </div>
 

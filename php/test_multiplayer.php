@@ -1272,6 +1272,83 @@ include __DIR__ . '/maint.php';
 $maintSuccess = ob_get_clean();
 assertTest(str_contains($maintSuccess, 'The game world has been reset'), "maint.php authorizes action with correct adminPasswd");
 assertTest(!file_exists($testDebugLog), "maint.php deletes debug.log before world reset");
+assertTest(str_contains($maintSuccess, 'name="textarea"') && str_contains($maintSuccess, 'value="_execute"') && str_contains($maintSuccess, 'value="_addcode"'), "maint.php renders SmallBasic Console textarea and _execute/_addcode buttons");
+
+// Test maint.php SmallBasic Console (_execute and _addcode) on an isolated test world
+$maintTestWorldId = 'maint_script_test';
+$pm->resetWorld($maintTestWorldId, false);
+$savedSessionPass = $_SESSION['adminPasswd'] ?? null;
+unset($_SESSION['adminPasswd']);
+
+$_SERVER['REQUEST_METHOD'] = 'POST';
+$_POST = [
+    'action'      => '_execute',
+    'world_id'    => $maintTestWorldId,
+    'textarea'    => "\$WORLD.maintTestProp = 777\nReturn \$WORLD.maintTestProp",
+    'adminPasswd' => 'wrongPass',
+];
+ob_start();
+include __DIR__ . '/maint.php';
+$execDenied = ob_get_clean();
+assertTest(str_contains($execDenied, 'Access denied'), "maint.php denies _execute with incorrect adminPasswd");
+
+$_POST = [
+    'action'      => '_execute',
+    'world_id'    => $maintTestWorldId,
+    'textarea'    => "\$WORLD.maintTestProp = 777\nReturn \$WORLD.maintTestProp",
+    'adminPasswd' => $cfg['adminPasswd'],
+];
+ob_start();
+include __DIR__ . '/maint.php';
+$execOut = ob_get_clean();
+assertTest(str_contains($execOut, 'SmallBasic instructions executed against running world. Result: 777'), "maint.php _execute runs SmallBasic instructions and reports return value");
+
+$reloadedMaintWorld = $pm->loadWorld($maintTestWorldId);
+assertTest($reloadedMaintWorld !== null && (int)$reloadedMaintWorld->getProperty('maintTestProp') === 777, "maint.php _execute persists runtime world property changes");
+assertTest($reloadedMaintWorld !== null && !isset($reloadedMaintWorld->events['__ConsoleCommand']), "maint.php _execute cleans up temporary __ConsoleCommand after execution");
+
+// Test _addcode loading a Function and calling it via _execute
+$_POST = [
+    'action'      => '_addcode',
+    'world_id'    => $maintTestWorldId,
+    'textarea'    => "Function maintDouble(x)\n    Return x * 2\nEnd_Function",
+    'adminPasswd' => $cfg['adminPasswd'],
+];
+ob_start();
+include __DIR__ . '/maint.php';
+$addCodeOut = ob_get_clean();
+assertTest(str_contains($addCodeOut, 'Script code loaded into running world (1 block(s): maintDouble)'), "maint.php _addcode loads Function definition into running world");
+
+$_POST = [
+    'action'      => '_execute',
+    'world_id'    => $maintTestWorldId,
+    'textarea'    => "Return maintDouble(21)",
+    'adminPasswd' => $cfg['adminPasswd'],
+];
+ob_start();
+include __DIR__ . '/maint.php';
+$callAddedOut = ob_get_clean();
+assertTest(str_contains($callAddedOut, 'Result: 42'), "maint.php _execute can invoke Function previously loaded via _addcode");
+
+// Test _addcode rejecting raw instructions
+$_POST = [
+    'action'      => '_addcode',
+    'world_id'    => $maintTestWorldId,
+    'textarea'    => "badInstruction = 123",
+    'adminPasswd' => $cfg['adminPasswd'],
+];
+ob_start();
+include __DIR__ . '/maint.php';
+$addCodeErr = ob_get_clean();
+assertTest(str_contains($addCodeErr, 'Error loading script: Unknown scripting object'), "maint.php _addcode rejects non-Event/Sub/Function top-level code");
+
+$pm->resetWorld($maintTestWorldId, false);
+$_POST = [];
+if ($savedSessionPass !== null) {
+    $_SESSION['adminPasswd'] = $savedSessionPass;
+} else {
+    unset($_SESSION['adminPasswd']);
+}
 }
 
 // -------------------------------------------------------------
