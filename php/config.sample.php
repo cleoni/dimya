@@ -11,6 +11,28 @@ declare(strict_types=1);
 
 return [
     // -------------------------------------------------------------------------
+    // Base URL
+    // -------------------------------------------------------------------------
+    // Base URL for web resources, client scripts, and media assets
+    // when media directives (e.g. IMAGESFOLDER, sounds) use relative paths.
+    'base_url' => 'http://localhost',
+
+    // -------------------------------------------------------------------------
+    // Server Type ("public" or "local")
+    // -------------------------------------------------------------------------
+    // Determines whether the game engine runs in production ("public", default)
+    // or development ("local") mode. Maps to GameEngine::$serverType and selects
+    // between IMAGESFOLDER_PUBLIC and IMAGESFOLDER_LOCAL when loading a .dxw world.
+    'serverType' => 'public',
+
+    // -------------------------------------------------------------------------
+    // Debug Output Destination ("none" or "file")
+    // -------------------------------------------------------------------------
+    // Sets destination for game engine debug logging ("none" by default, or "file").
+    // Maps to GameEngine::$debugTo.
+    'debugTo' => 'none',
+
+    // -------------------------------------------------------------------------
     // Database Connection Settings
     // -------------------------------------------------------------------------
     // Configure your MySQL / MariaDB connection credentials here.
@@ -30,21 +52,6 @@ return [
     // Required to authenticate maintenance, world re-seeding, and reset
     // operations via the web maintenance console (`php/maint.php`).
     'adminPasswd' => 'admin',
-
-    // -------------------------------------------------------------------------
-    // Server Type ("public" or "local")
-    // -------------------------------------------------------------------------
-    // Determines whether the game engine runs in production ("public", default)
-    // or development ("local") mode. Maps to GameEngine::$serverType and selects
-    // between IMAGESFOLDER_PUBLIC and IMAGESFOLDER_LOCAL when loading a .dxw world.
-    'serverType' => 'public',
-
-    // -------------------------------------------------------------------------
-    // Debug Output Destination ("none" or "file")
-    // -------------------------------------------------------------------------
-    // Sets destination for game engine debug logging ("none" by default, or "file").
-    // Maps to GameEngine::$debugTo.
-    'debugTo' => 'none',
 
     // -------------------------------------------------------------------------
     // Journal Output File (optional)
@@ -93,13 +100,6 @@ return [
     // upon player login when a saved item no longer exists and the world's
     // `restore` script returns false. Matches DimensioneX `disableAutoRestore`.
     'disableAutoRestore' => false,
-
-    // -------------------------------------------------------------------------
-    // Base URL
-    // -------------------------------------------------------------------------
-    // Base URL for web resources, client scripts, and media assets
-    // when media directives (e.g. IMAGESFOLDER, sounds) use relative paths.
-    'base_url' => 'http://localhost',
 
     // -------------------------------------------------------------------------
     // Test Bots (UIjson vs UIbot)
