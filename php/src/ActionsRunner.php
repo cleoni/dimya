@@ -3082,62 +3082,6 @@ class ActionsRunner
      */
     protected function evalCondition(string $expr): mixed
     {
-        $expr = trim($expr);
-
-        // Unwrap outer parentheses if fully enclosed: (expr)
-        while (str_starts_with($expr, '(') && str_ends_with($expr, ')') && self::isFullyEnclosedInParens($expr)) {
-            $expr = trim(substr($expr, 1, -1));
-        }
-
-        // Logical OR (lowest precedence)
-        if ($parts = $this->splitTopLevelLogical($expr, 'OR')) {
-            return (bool)$this->evalCondition(trim($parts[0])) || (bool)$this->evalCondition(trim($parts[1]));
-        }
-
-        // Logical AND
-        if ($parts = $this->splitTopLevelLogical($expr, 'AND')) {
-            return (bool)$this->evalCondition(trim($parts[0])) && (bool)$this->evalCondition(trim($parts[1]));
-        }
-
-        // Logical NOT: Not expr or Not(expr)
-        if (preg_match('/^NOT\b\s*(.*)$/i', $expr, $nm)) {
-            $inner = trim($nm[1]);
-            return !$this->evalCondition($inner);
-        }
-
-        // Check operators: <>, ><, <=, >=, =, <, >
-        $operators = ['<>', '><', '<=', '>=', '=', '<', '>'];
-        if ($parts = $this->splitTopLevelBinary($expr, $operators)) {
-            $left  = $this->evalValue(trim($parts[0]));
-            $op    = $parts[1];
-            $right = $this->evalValue(trim($parts[2]));
-
-            if ($op === '=' || $op === '<>' || $op === '><') {
-                $isEqual = self::compareEquality($left, $right);
-                return ($op === '=') ? $isEqual : !$isEqual;
-            }
-
-            if ($left instanceof DimxObject) {
-                $left = $left->id;
-            }
-            if ($right instanceof DimxObject) {
-                $right = $right->id;
-            }
-            if ($left === null && is_numeric($right)) {
-                $left = 0;
-            } elseif ($right === null && is_numeric($left)) {
-                $right = 0;
-            }
-
-            return match ($op) {
-                '<=' => ($left <= $right),
-                '>=' => ($left >= $right),
-                '<'  => ($left < $right),
-                '>'  => ($left > $right),
-                default => false,
-            };
-        }
-
         return $this->evalValue($expr);
     }
 
@@ -3473,37 +3417,16 @@ class ActionsRunner
      */
     public function evalValue(string $val): mixed
     {
-        $val = trim($val);
+        return ExpressionParser::evaluate($this, $val);
+    }
 
-        if ($this->hasUnbalancedParens($val)) {
-            throw new \RuntimeException("Syntax error: unbalanced parentheses in expression '{$val}'");
-        }
-
-        // Unwrap outer parentheses if fully enclosed: (expr)
-        while (str_starts_with($val, '(') && str_ends_with($val, ')') && self::isFullyEnclosedInParens($val)) {
-            $val = trim(substr($val, 1, -1));
-        }
-
-        if (self::isSingleQuotedString($val)) {
-            return substr($val, 1, -1);
-        }
-
-        if (is_numeric($val)) {
-            return str_contains($val, '.') ? (float)$val : (int)$val;
-        }
-
-        $upper = strtoupper($val);
-        if ($upper === 'TRUE') {
-            return true;
-        }
-        if ($upper === 'FALSE') {
-            return false;
-        }
-        if ($upper === 'NULL') {
-            return null;
-        }
-
-        // Special system variables: $WORLD, $OWNER, $AGENT, $TARGET
+    /**
+     * Resolve a bare identifier (special system var, local/world variable, or world object).
+     * Undefined identifiers evaluate to null (matching DimxParser.java:929-938).
+     */
+    public function resolveIdentifier(string $name): mixed
+    {
+        $upper = strtoupper($name);
         if ($upper === '$WORLD') {
             return $this->world;
         }
@@ -3517,102 +3440,27 @@ class ActionsRunner
             return $this->target;
         }
 
-        // Top-level logical OR / AND outside parentheses and quotes (for expressions and assignments: res = res Or ...)
-        if ($parts = $this->splitTopLevelLogical($val, 'OR')) {
-            return (bool)$this->evalCondition(trim($parts[0])) || (bool)$this->evalCondition(trim($parts[1]));
-        }
-        if ($parts = $this->splitTopLevelLogical($val, 'AND')) {
-            return (bool)$this->evalCondition(trim($parts[0])) && (bool)$this->evalCondition(trim($parts[1]));
+        if ($this->hasVariable($name)) {
+            return $this->getVariable($name);
         }
 
-        // Top-level string concatenation operator '&' outside quotes/parentheses
-        if ($binAmp = $this->splitTopLevelBinary($val, ['&'])) {
-            $leftStr = self::formatValue($this->evalValue($binAmp[0]));
-            $rightStr = self::formatValue($this->evalValue($binAmp[2]));
-            return $leftStr . $rightStr;
-        }
-
-        // Top-level additive & '+' string concatenation outside quotes/parentheses (lower precedence than *, /)
-        // Split rightmost so left-associative chains like a - b - c or a - b + c evaluate as (a - b) - c
-        if ($bin = $this->splitTopLevelBinary($val, ['+', '-'], true)) {
-            $left = $this->evalValue($bin[0]);
-            $op = $bin[1];
-            $right = $this->evalValue($bin[2]);
-            $isCanonicalNum = static fn(mixed $v): bool => is_int($v) || is_float($v)
-                || (is_string($v) && is_numeric($v) && (string)(0 + $v) === $v);
-            $leftFromStringConcat = is_string($left)
-                && $this->splitTopLevelBinary(trim($bin[0]), ['+', '-', '&']) !== null;
-            if ($op === '-') {
-                $toNum = static function (mixed $v): int|float {
-                    if (is_int($v) || is_float($v)) {
-                        return $v;
-                    }
-                    if (is_bool($v)) {
-                        return $v ? 1 : 0;
-                    }
-                    if (is_numeric($v)) {
-                        return str_contains((string)$v, '.') ? (float)$v : (int)$v;
-                    }
-                    return 0;
-                };
-                return $toNum($left) - $toNum($right);
-            }
-            if (!$leftFromStringConcat && $isCanonicalNum($left) && is_numeric($right)) {
-                return $left + $right;
-            }
-            $leftStr = self::formatValue($left);
-            $rightStr = self::formatValue($right);
-            return $leftStr . $rightStr;
-        }
-
-        // Top-level multiplicative (*, /, Mod, ^) outside quotes/parentheses (higher precedence than +, -)
-        // Split rightmost so left-associative chains like a / b * c evaluate as (a / b) * c
-        if ($bin = $this->splitTopLevelBinary($val, ['*', '/', 'Mod', '^'], true)) {
-            $left = $this->evalValue($bin[0]);
-            $op = $bin[1];
-            $right = $this->evalValue($bin[2]);
-            $toNum = static function (mixed $v): int|float {
-                if (is_int($v) || is_float($v)) {
-                    return $v;
-                }
-                if (is_bool($v)) {
-                    return $v ? 1 : 0;
-                }
-                if (is_numeric($v)) {
-                    return str_contains((string)$v, '.') ? (float)$v : (int)$v;
-                }
-                return 0;
-            };
-            $lNum = $toNum($left);
-            $rNum = $toNum($right);
-            return match ($op) {
-                '*' => $lNum * $rNum,
-                '/' => $rNum != 0 ? $lNum / $rNum : 0,
-                'MOD' => $rNum != 0 ? ((is_int($lNum) && is_int($rNum)) ? ($lNum % $rNum) : fmod((float)$lNum, (float)$rNum)) : 0,
-                '^' => pow($lNum, $rNum),
-                default => 0,
-            };
-        }
-
-        // Unary minus: -expr (e.g. -hits, -5, -(a+b))
-        if (str_starts_with($val, '-') && strlen($val) > 1) {
-            $inner = trim(substr($val, 1));
-            $numVal = $this->evalValue($inner);
-            if (is_numeric($numVal)) {
-                return -$numVal;
-            }
-            if (is_bool($numVal)) {
-                return $numVal ? -1 : 0;
-            }
-            if ($numVal === null || $numVal === '') {
-                return 0;
+        if (!str_starts_with($name, '$') && $this->world !== null) {
+            $obj = $this->world->getObjectExt($name);
+            if ($obj !== null) {
+                return $obj;
             }
         }
 
-        // Function call or array indexing: func(...) or array(...)
-        if (preg_match('/^([A-Za-z0-9_]+)\s*(\(.*\))$/s', $val, $fm) && self::isFullyEnclosedInParens($fm[2])) {
-            $fn = $fm[1];
-            $argStr = trim(substr($fm[2], 1, -1));
+        return null;
+    }
+
+    /**
+     * Evaluate a built-in function, local/world array indexing, or custom SmallBasic Function/Sub call.
+     */
+    public function evalFunctionOrArrayCall(string $fn, string $argStr): mixed
+    {
+        $argStr = trim($argStr);
+        {
 
             // Built-in NOT( expr )
             if (strcasecmp($fn, 'NOT') === 0) {
@@ -4706,123 +4554,120 @@ class ActionsRunner
             // Unknown function or array error: throw exception so it is NOT treated as a literal
             throw new \RuntimeException("Unknown Function or Array: {$fn}");
         }
+    }
 
-        // Property access e.g. "$WORLD.mode", "$OWNER.Health", "box.open", "x.name", "players(nowplays).name", "a.b.c"
-        if (preg_match('/^(\$?[A-Za-z0-9_.]+(?:\([^\)]*\))?)\.([A-Za-z0-9_]+)$/', $val, $m)) {
-            $targetExpr = $m[1];
-            $prop = $m[2];
-            $obj = $this->resolveObject($targetExpr);
-            if ($obj === null) {
-                $evalTarget = $this->evalValue($targetExpr);
-                if ($evalTarget instanceof ManageableObject) {
-                    $obj = $evalTarget;
-                } elseif (is_string($evalTarget) && $evalTarget !== '') {
-                    $obj = $this->world?->getObjectExt($evalTarget);
+    /**
+     * Resolve an evaluated target expression to a ManageableObject (if possible).
+     */
+    private function resolveTargetObject(mixed $target): ?ManageableObject
+    {
+        if ($target instanceof ManageableObject) {
+            return $target;
+        }
+        if (is_string($target) && $target !== '' && $this->world !== null) {
+            return $this->world->getObjectExt($target);
+        }
+        return null;
+    }
+
+    /**
+     * Evaluate member property access: target.prop
+     */
+    public function evalMemberProperty(mixed $target, string $prop): mixed
+    {
+        $obj = $this->resolveTargetObject($target);
+        if ($obj === null) {
+            return null;
+        }
+        if (strcasecmp($prop, 'image') === 0 && property_exists($obj, 'images')) {
+            $img = method_exists($obj, 'getImageForFacing')
+                ? $obj->getImageForFacing($obj->facing ?? 'N')
+                : ($obj->images['N'] ?? reset($obj->images) ?: null);
+            if ($img instanceof Image) {
+                return $img;
+            }
+            if (property_exists($obj, 'image') && $obj->image instanceof Image) {
+                return $obj->image;
+            }
+            return null;
+        }
+        return $obj->getProperty($prop);
+    }
+
+    /**
+     * Evaluate member method call or indexed property access: target.prop(argStr)
+     */
+    public function evalMemberCall(mixed $target, string $prop, string $argStr): mixed
+    {
+        $obj = $this->resolveTargetObject($target);
+        if ($obj === null) {
+            return null;
+        }
+        $keyExpr = trim($argStr);
+
+        if ($obj instanceof Image && strcasecmp($prop, 'html') === 0) {
+            $mArgs = ($keyExpr !== '') ? $this->parseArguments($keyExpr) : [];
+            $title = isset($mArgs[0]) ? self::formatValue($this->evalValue($mArgs[0])) : null;
+            $playerArg = null;
+            if (isset($mArgs[1])) {
+                $pVal = $this->evalValue($mArgs[1]);
+                if ($pVal instanceof Player) {
+                    $playerArg = $pVal;
+                } elseif (is_string($pVal) && $pVal !== '') {
+                    $pObj = $this->world?->getObjectExt($pVal);
+                    if ($pObj instanceof Player) {
+                        $playerArg = $pObj;
+                    }
                 }
             }
-            if ($obj !== null) {
-                if (strcasecmp($prop, 'image') === 0 && property_exists($obj, 'images')) {
-                    $img = method_exists($obj, 'getImageForFacing')
-                        ? $obj->getImageForFacing($obj->facing ?? 'N')
-                        : ($obj->images['N'] ?? reset($obj->images) ?: null);
-                    if ($img instanceof Image) {
-                        return $img;
-                    }
-                    if (property_exists($obj, 'image') && $obj->image instanceof Image) {
-                        return $obj->image;
-                    }
-                    return null;
-                }
-                return $obj->getProperty($prop);
+            return $obj->html($title, $playerArg, $this->world?->imagesFolder);
+        }
+
+        if (strcasecmp($prop, 'getProperty') === 0) {
+            $propKey = (string)$this->evalValue($keyExpr);
+            return $obj->getProperty($propKey);
+        }
+
+        if (strcasecmp($prop, 'setProperty') === 0) {
+            $mArgs = $this->parseArguments($keyExpr);
+            if (count($mArgs) >= 2) {
+                $propKey = (string)$this->evalValue($mArgs[0]);
+                $propNewVal = $this->evalValue($mArgs[1]);
+                $obj->setProperty($propKey, $propNewVal);
+                return $propNewVal;
             }
             return null;
         }
 
-        // Indexed property / method access e.g. "garumir.accounts($AGENT.name)", "NewImage(\"heart.png\",20,20).html()", "pathgate.image('E')"
-        if (preg_match('/^(\$?[A-Za-z0-9_.]+(?:\([^\)]*\))?)\.([A-Za-z0-9_]+)\s*\((.*)\)$/s', $val, $m)) {
-            $targetExpr = $m[1];
-            $prop = $m[2];
-            $keyExpr = trim($m[3]);
-            $obj = $this->resolveObject($targetExpr);
-            if ($obj === null) {
-                $evalTarget = $this->evalValue($targetExpr);
-                if ($evalTarget instanceof ManageableObject) {
-                    $obj = $evalTarget;
-                } elseif (is_string($evalTarget) && $evalTarget !== '') {
-                    $obj = $this->world?->getObjectExt($evalTarget);
-                }
+        $evalKey = $this->evalValue($keyExpr);
+        if (strcasecmp($prop, 'image') === 0 && property_exists($obj, 'images') && is_array($obj->images)) {
+            $facingKey = (string)$evalKey;
+            if (isset($obj->images[$facingKey])) {
+                return $obj->images[$facingKey];
             }
-            if ($obj === null) {
-                return null;
-            }
-            if ($obj instanceof Image && strcasecmp($prop, 'html') === 0) {
-                $mArgs = ($keyExpr !== '') ? $this->parseArguments($keyExpr) : [];
-                $title = isset($mArgs[0]) ? self::formatValue($this->evalValue($mArgs[0])) : null;
-                $playerArg = null;
-                if (isset($mArgs[1])) {
-                    $pVal = $this->evalValue($mArgs[1]);
-                    if ($pVal instanceof Player) {
-                        $playerArg = $pVal;
-                    } elseif (is_string($pVal) && $pVal !== '') {
-                        $pObj = $this->world?->getObjectExt($pVal);
-                        if ($pObj instanceof Player) {
-                            $playerArg = $pObj;
-                        }
-                    }
-                }
-                return $obj->html($title, $playerArg, $this->world?->imagesFolder);
-            }
-            if (strcasecmp($prop, 'getProperty') === 0) {
-                $propKey = (string)$this->evalValue($keyExpr);
-                return $obj->getProperty($propKey);
-            }
-            if (strcasecmp($prop, 'setProperty') === 0) {
-                $mArgs = $this->parseArguments($keyExpr);
-                if (count($mArgs) >= 2) {
-                    $propKey = (string)$this->evalValue($mArgs[0]);
-                    $propNewVal = $this->evalValue($mArgs[1]);
-                    $obj->setProperty($propKey, $propNewVal);
-                    return $propNewVal;
-                }
-                return null;
-            }
-            $evalKey = $this->evalValue($keyExpr);
-            if (strcasecmp($prop, 'image') === 0 && property_exists($obj, 'images') && is_array($obj->images)) {
-                $facingKey = (string)$evalKey;
-                if (isset($obj->images[$facingKey])) {
-                    return $obj->images[$facingKey];
-                }
-                foreach ($obj->images as $k => $v) {
-                    if (strcasecmp((string)$k, $facingKey) === 0) {
-                        return $v;
-                    }
-                }
-                return null;
-            }
-            $propVal = $obj->getProperty($prop);
-            if (!is_array($propVal)) {
-                return null;
-            }
-            return $this->lookupArrayValue($propVal, $evalKey);
-        }
-
-        // Variable lookup in local variables or world properties
-        if ($this->hasVariable($val)) {
-            return $this->getVariable($val);
-        }
-
-        // World object lookup & undefined identifier handling (DimxParser.java:929-938):
-        // Undefined identifiers evaluate to null (not to their own literal name string).
-        if (preg_match('/^\$?[A-Za-z_][A-Za-z0-9_]*$/', $val)) {
-            if (!str_starts_with($val, '$') && $this->world !== null) {
-                $obj = $this->world->getObjectExt($val);
-                if ($obj !== null) {
-                    return $obj;
+            foreach ($obj->images as $k => $v) {
+                if (strcasecmp((string)$k, $facingKey) === 0) {
+                    return $v;
                 }
             }
             return null;
         }
 
-        return $val;
+        $propVal = $obj->getProperty($prop);
+        if (!is_array($propVal)) {
+            return null;
+        }
+        return $this->lookupArrayValue($propVal, $evalKey);
+    }
+
+    /**
+     * Evaluate postfix array/set indexing on an arbitrary expression: expr(key)
+     */
+    public function evalIndexLookup(mixed $target, mixed $key): mixed
+    {
+        if (!is_array($target)) {
+            return null;
+        }
+        return $this->lookupArrayValue($target, $key);
     }
 }

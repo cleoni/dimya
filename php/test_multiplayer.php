@@ -7356,6 +7356,91 @@ DXW;
         }
     }
 
+    // 14. Unified ExpressionParser: comparisons in value contexts, Living survival, NOT, short-circuiting, chaining, syntax errors
+    $epWorld = new \Dimx\World('ep_test', 'ExprTest');
+    $epRoom = new \Dimx\Room($epWorld, 'Arena', 'ep_r1');
+    $epWorld->addRoom($epRoom);
+    $epMonster = new \Dimx\Character($epWorld, 'Orco', 'ep_m1');
+    $epMonster->setProperty('Salute', -2);
+    $epMonster->move($epRoom, false);
+    $epWorld->addCharacter($epMonster);
+
+    $epLivingEv = new \Dimx\Event('Living', 'EVENT');
+    $epLivingEv->actions = "Dim person = getObject(\$OWNER)\nDim survives = (person.Salute > 0)\nReturn survives";
+    $epWorld->events['Living'] = $epLivingEv;
+
+    $epRunner = new \Dimx\ActionsRunner($epWorld, $epMonster, $epMonster);
+    $epRet = $epRunner->run("Dim person = getObject(\$OWNER)\nDim survives = (person.Salute > 0)\nReturn survives");
+    assertTest(
+        $epRet === false,
+        "Dim survives = (person.Salute > 0) returns boolean false when Salute=-2 (not literal string)"
+    );
+
+    // World::tick() fires Living and removes character from room when survives is false
+    $epWorld->tick(true);
+    assertTest(
+        $epMonster->container === null,
+        "World::tick() kills monster when EVENT Living returns survives=(person.Salute > 0) with Salute=-2"
+    );
+
+    // Alive monster stays in room when Salute > 0
+    $epMonster2 = new \Dimx\Character($epWorld, 'Goblin', 'ep_m2');
+    $epMonster2->setProperty('Salute', 5);
+    $epMonster2->move($epRoom, false);
+    $epWorld->addCharacter($epMonster2);
+    $epWorld->tick(true);
+    assertTest(
+        $epMonster2->container === $epRoom,
+        "World::tick() keeps monster alive when EVENT Living returns survives=(person.Salute > 0) with Salute=5"
+    );
+
+    // Comparisons, prefix Not, short-circuit AND/OR, and chaining in evalValue()
+    $epRunner2 = new \Dimx\ActionsRunner($epWorld, $epMonster2, $epMonster2);
+    assertTest(
+        $epRunner2->evalValue('5 > 3') === true
+            && $epRunner2->evalValue('5 < 3') === false
+            && $epRunner2->evalValue('5 = 5') === true
+            && $epRunner2->evalValue('5 <> 4') === true
+            && $epRunner2->evalValue('5 >< 5') === false
+            && $epRunner2->evalValue('5 >= 5') === true
+            && $epRunner2->evalValue('4 <= 3') === false,
+        "evalValue() evaluates all comparison operators (=, <>, ><, <, >, <=, >=)"
+    );
+    assertTest(
+        $epRunner2->evalValue('Not false') === true
+            && $epRunner2->evalValue('Not true') === false
+            && !$epRunner2->evalValue('Not (5 > 3)')
+            && $epRunner2->evalValue('Not(0)') === 1
+            && $epRunner2->evalValue('Not(1)') === 0,
+        "evalValue() evaluates prefix Not and Not(expr) in value contexts"
+    );
+    assertTest(
+        $epRunner2->evalValue('false And unknownShortCircuitFn()') === false
+            && $epRunner2->evalValue('true Or unknownShortCircuitFn()') === true,
+        "evalValue() short-circuits AND and OR without evaluating unreachable RHS"
+    );
+    assertTest(
+        $epRunner2->evalValue('$OWNER.container.name') === 'Arena',
+        "evalValue() supports multi-level postfix property chaining (\$OWNER.container.name)"
+    );
+
+    // Malformed expressions throw RuntimeException instead of silently returning literal strings
+    $threwMalformed = false;
+    try {
+        $epRunner2->evalValue('1 + * 2');
+    } catch (\RuntimeException $ex) {
+        $threwMalformed = true;
+    }
+    assertTest($threwMalformed, "Malformed expression '1 + * 2' throws RuntimeException instead of returning literal string");
+
+    $threwTrailing = false;
+    try {
+        $epRunner2->evalValue('a b');
+    } catch (\RuntimeException $ex) {
+        $threwTrailing = true;
+    }
+    assertTest($threwTrailing, "Trailing unexpected token 'a b' throws RuntimeException instead of returning literal string");
+
     @unlink($tmpDir . '/loop_test.dxw');
     @unlink($tmpDir . '/test_panels.dxl');
     @unlink($tmpDir . '/test_scripts.dxl');
