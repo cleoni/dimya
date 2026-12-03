@@ -87,7 +87,9 @@ cp config.sample.php config.php
 ```
 edit config.php then access:
 
-https://yousite.com/play/multiplayer.php
+```
+https://yourdomain.com/play/multiplayer.php
+```
 
 **To update game engine**
 ```
