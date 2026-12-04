@@ -2147,7 +2147,12 @@ class ActionsRunner
             }
         }
 
-        if ($o === null || !($o instanceof AdvObject)) {
+        if (
+            $o === null
+            || !($o instanceof AdvObject)
+            || $o->world === null
+            || ($this->world !== null && $this->world->getObjectExt($o->id) !== $o)
+        ) {
             $label = $whoExpr !== '' ? $whoExpr : 'null';
             $this->world?->log("You tried to Kill a NULL object: {$label}");
             return true;
@@ -3857,17 +3862,28 @@ class ActionsRunner
                 return $res;
             }
 
-            // Built-in Exists
+            // Built-in Exists (matches DimxParser.funExists: world.getObjectExt(p1) -> o != null && o.world != null)
             if (strcasecmp($fn, 'Exists') === 0) {
                 $targetObj = $this->evalValue($argStr);
                 if ($targetObj === null || $targetObj === '' || $targetObj === '(empty)') {
                     return false;
                 }
+                if ($targetObj instanceof World) {
+                    return ($this->world === null || $targetObj === $this->world);
+                }
                 if ($targetObj instanceof DimxObject) {
+                    if ($targetObj->world === null) {
+                        return false;
+                    }
+                    if ($this->world !== null) {
+                        return ($targetObj->world === $this->world
+                            && $this->world->getObjectExt($targetObj->id) === $targetObj);
+                    }
                     return true;
                 }
                 if (is_string($targetObj)) {
-                    return ($this->world->getObjectExt($targetObj) !== null);
+                    $resolved = $this->world?->getObjectExt($targetObj);
+                    return ($resolved !== null && $resolved->world !== null);
                 }
                 return false;
             }

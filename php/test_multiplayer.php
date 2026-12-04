@@ -5965,6 +5965,20 @@ if (shouldRun(80, ['not', 'isitem', 'urlencode', 'test_not_isitem_urlencode.dxw'
     $runner80->run('Dim t_not_missing_exists = NOT(Exists("phantom_obj"))');
     assertTest((int)$runner80->getLocalVar('t_not_missing_exists') === 1, "NOT(Exists('phantom_obj')) returns 1");
 
+    // Test Exists( objRef ) before and after Kill (e.g. activeBomb holding a killed Item reference)
+    $bombItem80 = new \Dimx\Item($sec80World, 'bomba', 'i_bomb80');
+    $sec80World->addItem($bombItem80);
+    $rVault->addObject($bombItem80);
+    $sec80World->setProperty('activeBomb', $bombItem80);
+    $runner80->run('Dim t_exists_bomb_before = Exists(activeBomb)');
+    assertTest((int)$runner80->getLocalVar('t_exists_bomb_before') === 1, "Exists(activeBomb) returns 1 while bomb is in world");
+    $runner80->run('Kill activeBomb');
+    assertTest($bombItem80->world === null, "Kill clears killed item's world reference (matching DimX removeObject)");
+    $runner80->run('Dim t_exists_bomb_after = Exists(activeBomb)');
+    assertTest((int)$runner80->getLocalVar('t_exists_bomb_after') === 0, "Exists(activeBomb) returns 0 after Kill even when variable still holds dead Item reference");
+    $runner80->run('Dim t_exists_world = Exists($WORLD)');
+    assertTest((int)$runner80->getLocalVar('t_exists_world') === 1, 'Exists($WORLD) returns 1');
+
     // Test IsItem( object )
     $runner80->run('Dim t_isitem_sword = IsItem(i_sword)');
     assertTest((int)$runner80->getLocalVar('t_isitem_sword') === 1, "IsItem(i_sword) returns 1");
