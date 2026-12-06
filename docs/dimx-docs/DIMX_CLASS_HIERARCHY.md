@@ -1,7 +1,7 @@
 # Class Hierarchy of DimensioneX (`cleoni.adv`) - Original Java Project
 
 > [!IMPORTANT]
-> This document describes the **original DimensioneX (Java)** project, not the PHP port. For the DimensioneY (PHP) hierarchy see [CLASS_HIERARCHY.md](CLASS_HIERARCHY.md).
+> This document describes the **original DimensioneX (Java)** project, not the PHP port. For the DimensioneY (PHP) hierarchy see [CLASS_HIERARCHY.md](../CLASS_HIERARCHY.md).
 
 > [!NOTE]
 > **Project Summary**: The attached codebase is **DimensioneX** (DimX, version 7.1.8), a Java-based multiplayer virtual world and interactive adventure game engine developed by Cristiano Leoni. All source files reside in the package `cleoni.adv` within [WEB-INF/classes/cleoni/adv](file:///c:/Users/gluci/Documents/Antigravity/Dimy/WEB-INF/classes/cleoni/adv). There are **46 classes** across **45 source files**.
@@ -404,5 +404,5 @@ classDiagram
 ---
 
 ## 5. Additional Documentation Files in `docs/`
-- [**uml_specifications.puml**](file:///c:/Users/gluci/Documents/Antigravity/Dimy/docs/uml_specifications.puml) — Complete PlantUML source code for rendering in PlantUML or IDE plugins.
-- [**uml_explorer.html**](file:///c:/Users/gluci/Documents/Antigravity/Dimy/docs/uml_explorer.html) — Self-contained interactive HTML class explorer with subsystem filters and field/method inspector.
+- [**uml_specifications.puml**](uml_specifications.puml) — Complete PlantUML source code for rendering in PlantUML or IDE plugins.
+- [**uml_explorer.html**](uml_explorer.html) — Self-contained interactive HTML class explorer with subsystem filters and field/method inspector.

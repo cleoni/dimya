@@ -31,9 +31,9 @@ Comprehensive technical documentation and formal specifications reside in the [`
 
 > **These files describe the original DimensioneX (Java) project, NOT DimensioneY.** They are kept as historical reference for behaviour and class mapping. What they describe may be unimplemented, implemented differently, or intentionally dropped in DimensioneY (e.g. `Cluster`, `Dict`/`DictSorted`). For the PHP implementation see [`docs/CLASS_HIERARCHY.md`](docs/CLASS_HIERARCHY.md).
 
-- [**docs/DIMX_CLASS_HIERARCHY.md**](docs/DIMX_CLASS_HIERARCHY.md) — Class hierarchy of the **original DimensioneX (Java)** project: mapping, Mermaid diagrams, subsystem breakdowns, and catalog of all 46 core engine classes.
-- [**docs/uml_explorer.html**](docs/uml_explorer.html) — Standalone, interactive HTML UML explorer with dynamic search, subsystem filters, and class inspector.
-- [**docs/uml_specifications.puml**](docs/uml_specifications.puml) — Full PlantUML source code for rendering in PlantUML or IDE UML tools.
+- [**docs/dimx-docs/DIMX_CLASS_HIERARCHY.md**](docs/dimx-docs/DIMX_CLASS_HIERARCHY.md) — Class hierarchy of the **original DimensioneX (Java)** project: mapping, Mermaid diagrams, subsystem breakdowns, and catalog of all 46 core engine classes.
+- [**docs/dimx-docs/uml_explorer.html**](docs/dimx-docs/uml_explorer.html) — Standalone, interactive HTML UML explorer with dynamic search, subsystem filters, and class inspector.
+- [**docs/dimx-docs/uml_specifications.puml**](docs/dimx-docs/uml_specifications.puml) — Full PlantUML source code for rendering in PlantUML or IDE UML tools.
 
 ---
 

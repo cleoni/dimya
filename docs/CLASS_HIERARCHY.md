@@ -1,7 +1,7 @@
 # Class Hierarchy of DimensioneY (`Dimx\` namespace, PHP)
 
 > [!NOTE]
-> **Project Summary**: This document describes the **DimensioneY** PHP implementation (`php/src/`, namespace `Dimx\`, PSR-4 autoloaded by [autoload.php](file:///c:/xampp/htdocs/dimya/php/autoload.php)). It is a port of the Java engine DimensioneX. For the original Java hierarchy, see [**DIMX_CLASS_HIERARCHY.md**](DIMX_CLASS_HIERARCHY.md). Both documents use the same structure so they can be compared section by section. There are **26 classes** (25 concrete + 1 abstract) across **26 source files**, plus 7 entry-point scripts.
+> **Project Summary**: This document describes the **DimensioneY** PHP implementation (`php/src/`, namespace `Dimx\`, PSR-4 autoloaded by [autoload.php](file:///c:/xampp/htdocs/dimya/php/autoload.php)). It is a port of the Java engine DimensioneX. For the original Java hierarchy, see [**DIMX_CLASS_HIERARCHY.md**](dimx-docs/DIMX_CLASS_HIERARCHY.md). Both documents use the same structure so they can be compared section by section. There are **26 classes** (25 concrete + 1 abstract) across **26 source files**, plus 7 entry-point scripts.
 
 ---
 
@@ -100,7 +100,7 @@ flowchart LR
 
 ## 2. Complete Class Catalog
 
-All classes belong to namespace `Dimx`, located in [`php/src/`](file:///c:/xampp/htdocs/dimya/php/src/). "DimX equivalent" shows the Java counterpart in [DIMX_CLASS_HIERARCHY.md](DIMX_CLASS_HIERARCHY.md).
+All classes belong to namespace `Dimx`, located in [`php/src/`](file:///c:/xampp/htdocs/dimya/php/src/). "DimX equivalent" shows the Java counterpart in [DIMX_CLASS_HIERARCHY.md](dimx-docs/DIMX_CLASS_HIERARCHY.md).
 
 | Class | Superclass | DimX equivalent | Source File | Description / Architectural Role |
 | :--- | :--- | :--- | :--- | :--- |
@@ -504,9 +504,9 @@ classDiagram
 ---
 
 ## 5. Additional Documentation Files in `docs/`
-- [**DIMX_CLASS_HIERARCHY.md**](DIMX_CLASS_HIERARCHY.md) — Class hierarchy of the original DimensioneX (Java) project, for comparison.
+- [**DIMX_CLASS_HIERARCHY.md**](dimx-docs/DIMX_CLASS_HIERARCHY.md) — Class hierarchy of the original DimensioneX (Java) project, for comparison.
 - [**COMMANDS.md**](COMMANDS.md) — Game engine commands reference.
 - [**SMALLBASIC.md**](SMALLBASIC.md) — SmallBasic language reference.
 - [**SKINS.md**](SKINS.md) — Skins and `.dxs` specification.
 - [**DXW_SPECIFICATION.md**](DXW_SPECIFICATION.md) — `.dxw` world file specification.
-- [**uml_specifications.puml**](uml_specifications.puml) and [**uml_explorer.html**](uml_explorer.html) — PlantUML source and interactive explorer (they depict the original DimensioneX classes).
+- [**uml_specifications.puml**](dimx-docs/uml_specifications.puml) and [**uml_explorer.html**](dimx-docs/uml_explorer.html) — PlantUML source and interactive explorer (they depict the original DimensioneX classes).

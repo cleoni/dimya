@@ -3,25 +3,7 @@
 This document is the definitive reference specification for user interface skins and `.dxs` theme definition files in the **DimensioneY** game engine (verified against [`Skin.php`](../php/src/Skin.php), [`DxwLoader.php`](../php/src/DxwLoader.php), and [`UIhtml.php`](../php/src/UIhtml.php)).
 
 > [!NOTE]
-> Features that are not yet implemented or only partially implemented are tagged inline with **unimplemented - available in DimensioneX only** or **partly implemented - fully available in DimensioneX**. Behavioral differences from DimensioneX are noted in **Difference with DimensioneX** boxes to help developers migrating existing worlds.
-
-### Implementation Status Summary
-
-| Area | Status |
-|---|---|
-| `SKINS` directive in `.dxw` | Implemented — each listed skin (`default`, `<file>.dxs`, or direct `http(s)://` `.dxs` URL) is loaded into `World::$skins`; players can select their preferred skin in the login connect form (`Player::$skin`), while `World::$defaultSkin` remains `default` |
-| `SKIN <id>` / `END_SKIN` block, `ID` | Implemented — `SKIN <id>` and `ID <id>` set `Skin::$id` (fallback: descriptor filename stripped of `_net.dxs` / `.dxs`) |
-| `NAME`, `SKINFOLDER` / `IMAGESFOLDER` | Implemented — uses `SKINFOLDER` / `IMAGESFOLDER` if defined in `.dxs`; otherwise defaults to `<worldImagesParent>/skins/<skinId>/` |
-| `PICPLAYER`, `PICSPACER`, `PICFADER`, `ICOPLAYER`, `ICOCHARACTER`, `ICOITEM`, `ICOWAY*`, `ICOROT*`, `ICOREV`, `SNDNEWMSG` | Implemented (omitted directives fall back to built-in default filenames inside `Skin::$skinFolder`) |
-| `BODYBGCOLOR`, `BODYSTYLE`, `PANELBGCOLOR`, `PANELBACKGROUND`, `PANELSTYLE`, `BUTTONSTYLE`, `TITLESTYLE`, `LIST1BGCOLOR`, `LIST2BGCOLOR`, `LISTSTYLE` | Implemented |
-| `STYLESHEET` | **partly implemented - fully available in DimensioneX** (parsed into `Skin::$stylesheet`, not yet linked in HTML) |
-| `BODYBACKGROUND` | Deprecated — ignored if encountered by the skin loader |
-| `SYSMSGSTYLE`, `LINKSTYLE`, `ALINKSTYLE`, `ICONLABELSTYLE` | **unimplemented - available in DimensioneX only** (ignored / not parsed) |
-| `$SKINFOLDER` / `$IMAGESFOLDER` | Implemented in `TITLESTYLE` |
-| `$SKINICON` | Implemented in `BUTTONSTYLE` (replaced with `url(<SKINFOLDER>pan<cmdId>.gif)`) |
-| `$ICON` | **unimplemented - available in DimensioneX only** |
-| `_net` skins | Implemented (via `SKINFOLDER` in `.dxs` and/or direct `http(s)://` `.dxs` URL in `SKINS`) |
-| `.txt` descriptor fallback | **unimplemented - available in DimensioneX only** |
+> Migrating legacy DimensioneX `.dxs` skins? See [**DIMX-DIMY-MIGRATION.md**](DIMX-DIMY-MIGRATION.md) for DimensioneX parity notes, default value differences, and unimplemented directives.
 
 ---
 
@@ -75,7 +57,7 @@ END_GUI
 ## 3. Placement & Directory Structure
 
 A skin is composed of:
-1. **One definition file**: A text file named `<skinId>.dxs` (or `<skinId>.txt` if restricted by server mime types — **unimplemented - available in DimensioneX only**; DimensioneY only looks up `.dxs`). The `default` skin does not require a `.dxs` file.
+1. **One definition file**: A text file named `<skinId>.dxs`. The `default` skin does not require a `.dxs` file.
 2. **A folder of media assets (`SKINFOLDER`)**: Image files (`.gif`, `.jpg`, `.png`), optional CSS stylesheets, and audio clips (`.wav`).
 
 ### Default `SKINFOLDER` Calculation Rule
@@ -202,10 +184,6 @@ END_SKIN
 | **`BODYBGCOLOR`** | No | `#000040` | Background color applied to the `UIhtml` `<body>` background property. |
 | **`BODYBACKGROUND`** | No | `""` *(none)* | **Deprecated.** Background image texture for the main browser window; ignored if encountered by the skin loader. |
 | **`BODYSTYLE`** | No | `{font-size:10pt;font-family:Tahoma;color:#00FFFF;margin:0;}` | CSS style applied to all text inside `body` and `td` tags (`body, td`). |
-| **`SYSMSGSTYLE`** | No | `{font-size:10pt;font-family:Tahoma;color:#FF1111;}` | CSS style for system notices and engine error messages. **unimplemented - available in DimensioneX only** (directive is not parsed). |
-| **`LINKSTYLE`** | No | `{font-family:Tahoma;color:#EE30EE;}` | CSS style for hypertext links (`<a>`). **unimplemented - available in DimensioneX only** (directive is not parsed). |
-| **`ALINKSTYLE`** | No | `{font-family:Tahoma;color:#EE30EE;}` | CSS style for active / hovered hyperlinks. **unimplemented - available in DimensioneX only** (directive is not parsed). |
-| **`ICONLABELSTYLE`** | No | `{font-size:10pt;font-family:Tahoma;color:#DDDDDD;}` | CSS style for caption text displayed underneath on-screen icons. **unimplemented - available in DimensioneX only** (directive is not parsed). |
 | **`PANELBGCOLOR`** | No | `SILVER` | Background color for command button panels (`#ctrls` and `#navpad`). |
 | **`PANELBACKGROUND`** | No | `""` *(none)* | Background wallpaper image for the command panel bar (`#ctrls`), resolved against `SKINFOLDER`. |
 | **`PANELSTYLE`** | No | `{font-size:10pt;font-family:Tahoma;color:#600000;}` | CSS style in `{ }` applied to controls and buttons inside `#ctrls` (`#ctrls .dimx-btn`). |
@@ -214,10 +192,7 @@ END_SKIN
 | **`LIST1BGCOLOR`** | No | `#101040` | Background color for odd-numbered rows in the chat / messages frame (`#msgs`). |
 | **`LIST2BGCOLOR`** | No | `#313161` | Background color for even-numbered rows in the chat / messages frame (`#msgs`). |
 | **`LISTSTYLE`** | No | `{font-size:8pt;font-family:Tahoma;color:#A0B0C0;}` | Typography style between `{ }` applied to `#chatBox` inside `#msgs`. |
-| **`STYLESHEET`** | No | `""` *(none)* | Filename of an external CSS stylesheet residing inside the skin folder. **partly implemented - fully available in DimensioneX** (parsed into `Skin::$stylesheet`, not yet linked in HTML). |
-
-> [!NOTE]
-> **Difference with DimensioneX**: Several built-in default filenames and colors differ from DimensioneX (`player.gif` → `uomo.gif`, `fader.gif` → `fadewhite.gif`, `character.gif` → `icouser.gif`, `item.gif` → `icoitem.gif`, `way.gif` → `icoway.gif`, `north.gif`/`south.gif`/`east.gif`/`west.gif`/`up.gif`/`down.gif` → `icowayn.gif`/`icoways.gif`/`icowaye.gif`/`icowayw.gif`/`icowayu.gif`/`icowayd.gif`, `left.gif`/`right.gif` → `icorotl.gif`/`icorotr.gif`, `LIST1BGCOLOR` `#000000` → `#101040`, `LIST2BGCOLOR` `#414141` → `#313161`). Also, `#` comments are supported alongside `'` in `.dxs` files.
+| **`STYLESHEET`** | No | `""` *(none)* | Filename of an external CSS stylesheet residing inside the skin folder (parsed into `Skin::$stylesheet`; currently DimensioneY emits built-in CSS via `Skin::getCss()` and `UIhtml.php`). |
 
 ---
 
@@ -234,14 +209,12 @@ In `BUTTONSTYLE` and `TITLESTYLE`, the engine performs automatic token substitut
 2. **`$SKINICON`**:
    - In `BUTTONSTYLE`, replaced with `url(<SKINFOLDER>pan<cmdId>.gif)` when rendering each command button in `#ctrls`.
    - Allows skin creators to supply customized icon textures for standard commands (e.g., `panlook.gif`, `pango.gif`, `pansay.gif`).
-3. **`$ICON`**: **unimplemented - available in DimensioneX only**
-   - In DimensioneX `BUTTONSTYLE`, replaced by the button's individual icon URL if defined in the panel definition.
 
 ---
 
 ## 7. CSS Integration & Custom Classes
 
-When a `STYLESHEET` is declared, it is parsed into `Skin::$stylesheet` (**partly implemented - fully available in DimensioneX**: the engine currently emits built-in CSS via `Skin::getCss()` and `UIhtml.php` without linking the external stylesheet). Standard DimensioneY interface selectors include:
+DimensioneY emits built-in CSS via `Skin::getCss()` and `UIhtml.php` (if `STYLESHEET` is declared, it is parsed into `Skin::$stylesheet`). Standard DimensioneY interface selectors include:
 
 | Selector | Type | Purpose |
 |---|:---:|---|
@@ -273,5 +246,5 @@ Skins with names ending in `_net` (e.g. `aqua_net.dxs` at `https://www.dimension
 
 ### Troubleshooting
 - **Missing Images**: Verify that `skins/<skinId>/` exists and is parallel to `IMAGESFOLDER` (or that `SKINFOLDER` is explicitly defined in `.dxs`).
-- **MIME Types**: Renaming the descriptor to `.txt` (e.g. `forest.txt`) is **unimplemented - available in DimensioneX only**; DimensioneY requires the `.dxs` extension.
+- **MIME Types**: Ensure the web server serves `.dxs` files as plain text (DimensioneY requires the `.dxs` extension).
 - **Malformed Paths**: Any manually specified `SKINFOLDER` is normalized with a trailing slash `/` (`Skin::setSkinFolder`).

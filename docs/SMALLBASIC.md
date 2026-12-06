@@ -1,31 +1,11 @@
 # DimensioneY SmallBasic Language Reference Manual
 
 > This specification is the authoritative reference for all SmallBasic language constructs, instructions, functions, types, and event scripts in the **DimensioneY** game engine (verified against [`ActionsRunner.php`](../php/src/ActionsRunner.php), [`Event.php`](../php/src/Event.php), [`World.php`](../php/src/World.php), and [`DxwLoader.php`](../php/src/DxwLoader.php)).
+>
+> The DimensioneY interpreter ([`ActionsRunner.php`](../php/src/ActionsRunner.php)) is line-based: unknown statements are silently ignored.
 
 > [!NOTE]
-> The DimensioneY interpreter ([`ActionsRunner.php`](../php/src/ActionsRunner.php)) is line-based: unknown statements are silently ignored. Items that are not yet implemented or only partially implemented are tagged inline with **unimplemented - available in DimensioneX only** or **partly implemented - fully available in DimensioneX**. Behavioral differences from DimensioneX are highlighted in **Difference with DimensioneX** boxes to help developers migrating existing worlds.
-
-### Implementation Status Summary
-
-| Area | Item | Status |
-|---|---|---|
-| Directive | `Include` | Implemented (loads external `.dxl` library files with independent line numbering) |
-| Structure | `Sub` / `Function` | Implemented: formal parameter binding, custom functions in expressions, return values, and recursive calls |
-| Structure | `input()` set | Implemented: passed to the runner and accessible in scripts via `input("key")` (e.g. `input("arg0")`, `input("cmd")`, `input("txtBox")`, form controls) |
-| Structure | `HOOKS` | Implemented: parsed from `GUI` / `WORLD` and dispatched via `GameEngine::dispatchHookCommand()` when an external `cmd=<hook>` HTTP request arrives |
-| Types | Image / Set / Array objects in scripts | Implemented (`NewImage`, `Image.html()`, `Image.url`/`width`/`height`, `NewSet`, `NewArray`, `Split`, `SET` declarations, indexed reading/writing) |
-| Operators | `+ - * / Mod ^ &`, unary `-`, `><`, arithmetic precedence | Implemented (`&` string concatenation, `+ - * / Mod ^` with `* / Mod ^` before `+ -` and left-associativity, unary `-`, `<>` and `><`) |
-| Operators | `AND`, `OR`, `Not` | **partly implemented - fully available in DimensioneX** (`AND`/`OR` split at first top-level keyword; `Not(expr)` built-in function and prefix `Not expr` in conditions) |
-| Variables | Script variables (global/local), `Dim` | Implemented (`Dim` procedure-local variables including multi-variable declarations, global `$WORLD` variables, `object.property`, `object.getProperty()`/`setProperty()`, and `object.property(key)`) |
-| Flow control | `For ... Next`, `For Each ... Next`, `If / Else / End_If` | Implemented (`For ... To ... [Step ...]`, `For Each ... In ...`, nested `If / Else / End_If`, plus preemptive timeout & recursion depth guards) |
-| Statements | `AttachEvent`, `Call`, `Debug`, `Dim`, `Display`, `DropItems`, `Goal`, `Journal`, `Kill`, `PlaySound`, `PlayBackground`, `BroadcastSound`, `BroadcastBackground`, `Print`, `RefreshView`, `Reset`, `Return`, `SaveSetting`, `SendCmd`, `SetAdd`, `SetRemove`, `Speak` | Implemented |
-| Statements | `Move`, `PrintRight`, `SetPanel` | **partly implemented - fully available in DimensioneX** (`Move` requires 2 arguments `Move what, where`; `PrintRight` falls back to `display()` when `displayRight()` is unavailable; `SetPanel` works for `$WORLD`, `PeopleContainer`, and players) |
-| Statements | `NewRoom` | Implemented as built-in function `NewRoom(name)` returning the generated room ID (see **Difference with DimensioneX** in §3.9.15) |
-| Statements | `Ban`, `SendPage` (`UseView`) | **unimplemented - available in DimensioneX only** (silently ignored) |
-| Statements | `MoveOutside` | Dropped (Cluster feature removed; see **Difference with DimensioneX** in §3.9.14) |
-| Functions | All 55 built-in functions (§3.10.1 – §3.10.55) | Implemented |
-| Dropped | `Cluster`, `Dict` / `DictSorted` | Dropped (native PHP arrays are used instead; see **Difference with DimensioneX** in §3.5.2) |
-| Extras | `Broadcast`, `Open`, `Close`, `Search`, `Give` statements | DimensioneY built-in statement shorthands |
+> Migrating legacy DimensioneX scripts? See [**DIMX-DIMY-MIGRATION.md**](DIMX-DIMY-MIGRATION.md) for dropped features, behavioral differences (`NewRoom(name)`, `SET`/`ARRAY`, etc.), and unimplemented or partly implemented DimensioneX constructs.
 
 ---
 
@@ -59,7 +39,6 @@
   - [3.8.4 For Each ... In ... Next](#384-for-each--in--next)
 - [3.9 Instructions (Statements / Actions)](#39-instructions-statements--actions)
   - [3.9.1 AttachEvent](#391-attachevent)
-  - [3.9.2 Ban](#392-ban)
   - [3.9.3 Call](#393-call)
   - [3.9.4 Dim](#394-dim)
   - [3.9.5 Debug](#395-debug)
@@ -71,7 +50,6 @@
   - [3.9.11 Journal](#3911-journal)
   - [3.9.12 Kill](#3912-kill)
   - [3.9.13 Move](#3913-move)
-  - [3.9.14 MoveOutside](#3914-moveoutside)
   - [3.9.15 NewRoom](#3915-newroom)
   - [3.9.16 PlaySound](#3916-playsound)
   - [3.9.17 PlayBackground](#3917-playbackground)
@@ -85,7 +63,6 @@
   - [3.9.25 SetAdd](#3925-setadd)
   - [3.9.26 SetPanel](#3926-setpanel)
   - [3.9.27 SetRemove](#3927-setremove)
-  - [3.9.28 SendPage (formerly UseView)](#3928-sendpage-formerly-useview)
   - [3.9.29 Speak](#3929-speak)
 - [3.10 Functions](#310-functions)
   - Catalog of 55 Built-in Functions (Abs to UCase)
@@ -257,9 +234,6 @@ SmallBasic is dynamically typed. An expression can be treated as a number, strin
 - **Set**: Key-value dictionary / collection (created via `NewSet()`, `SET` declarations, or functions like `getItemsIn()`).
 - **Array**: Sequential indexed collection (created via `NewArray()`, `Split()`, or `ARRAY` declarations).
 
-> [!NOTE]
-> **Difference with DimensioneX**: `Dict` / `DictSorted` have been replaced by native PHP arrays (`SET` / `ARRAY`).
-
 ---
 
 ## 3.6 Operators
@@ -290,8 +264,6 @@ Binary comparison operators returning boolean (`1` or `0`):
 - `<>` or `><` : Not equal to
 
 ### 3.6.4 Logical
-
-> **partly implemented - fully available in DimensioneX**: `AND`/`OR` are split at the first top-level keyword; `Not` is supported as a built-in function `Not(expr)` or prefix `Not expr` in conditions.
 
 - `AND` : Logical conjunction (`expr1 AND expr2`).
 - `OR` : Logical disjunction (`expr1 OR expr2`).
@@ -349,9 +321,6 @@ Special read-only variables automatically managed by the engine:
 | **`$WORLD`** | The global world aggregate object. |
 | **`True`** | Boolean constant `1`. |
 | **`False`** | Boolean constant `0`. |
-
-> [!IMPORTANT]
-> **partly implemented - fully available in DimensioneX**: In DimensioneY, unresolved / `NULL` objects are silently skipped rather than logging warnings or raising runtime errors on property read/write.
 
 ---
 
@@ -456,21 +425,6 @@ AttachEvent dest, "eventID", "attachedEventID"
   ' Cancel the event handler:
   AttachEvent person, "onEnter", ""
   ```
-
----
-
-### 3.9.2 Ban
-
-> **unimplemented - available in DimensioneX only**: Statement is silently ignored (IP/session banning is handled via web server or maintenance scripts).
-
-Bans the specified player from the game.
-
-```basic
-Ban player
-```
-
-- **Parameters**:
-  - `player` *(Required)*: ID of the player to be banned.
 
 ---
 
@@ -589,9 +543,6 @@ Goal [message]
   6. Logs `Action: GOAL` to `debug.log` when debugging is enabled (`debugTo=file`).
 - **Tip**: Testing `$WORLD.mode` is a standard way to verify whether an adventure is actively running (`mode = 1`) or in lobby/stopped state (`mode = 0`).
 
-> [!NOTE]
-> **Difference with DimensioneX**: Goal completions are recorded in the `dimx_goals` database table (or JSONL fallback when offline) rather than a `.hof` (Hall of Fame) text file.
-
 ---
 
 ### 3.9.11 Journal
@@ -635,9 +586,7 @@ Kill [victim]
 
 ### 3.9.13 Move
 
-> **partly implemented - fully available in DimensioneX**: Both arguments (`what, where`) are required (the one-argument form defaulting `what` to `$AGENT` is not implemented). Only `AdvObject` instances can be moved.
-
-Moves an object (character or item) to a new destination room or container.
+Moves an `AdvObject` (character or item) to a new destination room or container.
 
 ```basic
 Move what, where
@@ -654,23 +603,6 @@ Move what, where
 
 ---
 
-### 3.9.14 MoveOutside
-
-> [!NOTE]
-> **Difference with DimensioneX**: `MoveOutside` (and multi-world clusters) have been dropped in DimensioneY. The statement is silently ignored; combine clustered worlds into a single `.dxw` file.
-
-Moves an object to another virtual world within a multi-world cluster (not used in DimensioneY).
-
-```basic
-MoveOutside what, areaid
-```
-
-- **Parameters**:
-  - `what` *(Required)*: Object to move.
-  - `areaid` *(Required)*: World ID of the destination area within the cluster.
-
----
-
 ### 3.9.15 NewRoom
 
 Dynamically instantiates a new room in the world with the specified display name and returns the system-generated unique room ID.
@@ -683,9 +615,6 @@ battleroomid.description = "Control room"
 - **Parameters**:
   - `name` *(Required)*: Display name of the new room.
 - **Returns**: System-generated unique ID string of the newly created room.
-
-> [!NOTE]
-> **Difference with DimensioneX**: In DimensioneX, `NewRoom` was a statement (`NewRoom id`) taking an explicit ID. In DimensioneY, `NewRoom(name)` is a built-in function that generates and returns the room ID automatically. (Similarly, `NewItem`, `NewCharacter`, and `NewLink` work both as functions and statements.)
 
 ---
 
@@ -739,9 +668,7 @@ Print [dest,] message [, message2, ...]
 
 ### 3.9.19 PrintRight
 
-> **partly implemented - fully available in DimensioneX**: Routed to `displayRight()` only when the destination object provides it; otherwise falls back to `display()`.
-
-Identical to `Print`, but routes message display into the right-side layout column (`#right_column`).
+Identical to `Print`, but routes message display into the right-side layout column (`#right_column`) when the destination object provides `displayRight()` (otherwise falls back to `display()`).
 
 ```basic
 PrintRight [dest,] message [, message2, ...]
@@ -847,9 +774,7 @@ SetAdd set, key, value
 
 ### 3.9.26 SetPanel
 
-> **partly implemented - fully available in DimensioneX**: Works for `$WORLD`, rooms/containers (`PeopleContainer`), and players; other destination types return `false`.
-
-Sets the active command control panel for a player, a room, or globally for `$WORLD`.
+Sets the active command control panel for a player, a room/container (`PeopleContainer`), or globally for `$WORLD`.
 
 ```basic
 SetPanel [destination,] panelId
@@ -875,23 +800,6 @@ SetRemove set, key
 - **Parameters**:
   - `set` *(Required)*: Collection to modify.
   - `key` *(Required)*: Key name (if set) or index position (if array) to remove.
-
----
-
-### 3.9.28 SendPage (formerly UseView)
-
-> **unimplemented - available in DimensioneX only**: Statement is silently ignored (`PAGE` definitions in `GUI` and `SendPage` are not implemented).
-
-Assigns an alternative graphical view (declared as a `PAGE` in `GUI`) to a player or globally to `$WORLD`.
-
-```basic
-SendPage destination, pageid, interval
-```
-
-- **Parameters**:
-  - `destination` *(Required)*: Target player or `$WORLD`.
-  - `pageid` *(Required)*: Identifier of the `PAGE` defined in the `GUI` section.
-  - `interval` *(Required)*: Duration in seconds before reverting to standard view (e.g. `1.5`). If `0`, the view remains active indefinitely until replaced.
 
 ---
 
@@ -1369,7 +1277,7 @@ Instantiates an `Image` object with explicit dimensions. The `url` is stored as 
 - **Properties & Methods**:
   - `img.url` (or `img.src`): Image URL string.
   - `img.width`, `img.height`: Image dimensions in pixels.
-  - `img.html( [title [, player]] )`: Returns an HTML `<img ...>` tag string for the image (resolving relative URLs against `IMAGESFOLDER`), with optional `title` for `alt`/`title` attributes. *(Note: client `factorx` scaling via the optional `player` argument is **unimplemented - available in DimensioneX only**.)*
+  - `img.html( [title] )`: Returns an HTML `<img ...>` tag string for the image (resolving relative URLs against `IMAGESFOLDER`), with optional `title` for `alt`/`title` attributes.
 - **Example**:
   ```basic
   Print NewImage("hero.gif", 64, 100)
@@ -1393,7 +1301,7 @@ Dynamically creates a navigational exit link between two rooms.
 
 ### 3.10.37b NewRoom( name )
 
-Dynamically creates a new room with the specified display name and a system-generated unique ID (see **Difference with DimensioneX** in §3.9.15).
+Dynamically creates a new room with the specified display name and a system-generated unique ID (see §3.9.15).
 
 - **Syntax**: `Dim roomId = NewRoom( name )`
 - **Parameters**:

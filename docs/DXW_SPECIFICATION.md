@@ -1,30 +1,9 @@
 # DimensioneY World Definition (.DXW) Language Specification
 
-> This specification is the authoritative reference for `.dxw` world definition files in the **DimensioneY** game engine (verified against [`DxwLoader.php`](../php/src/DxwLoader.php), [`World.php`](../php/src/World.php), [`Room.php`](../php/src/Room.php), [`Item.php`](../php/src/Item.php), [`Link.php`](../php/src/Link.php), [`Character.php`](../php/src/Character.php), [`Panel.php`](../php/src/Panel.php), [`Ctrl.php`](../php/src/Ctrl.php), [`Image.php`](../php/src/Image.php), and [`UIhtml.php`](../php/src/UIhtml.php)).
+> This specification is the authoritative reference for `.dxw` world definition files in the **DimensioneY** game engine (verified against [`DxwLoader.php`](../php/src/DxwLoader.php), [`World.php`](../php/src/World.php), [`Room.php`](../php/src/Room.php), [`Item.php`](../php/src/Item.php), [`Link.php`](../php/src/Link.php), [`Character.php`](../php/src/Character.php), [`Image.php`](../php/src/Image.php), and [`UIhtml.php`](../php/src/UIhtml.php)).
 
 > [!NOTE]
-> Features that are not yet implemented or only partially implemented are tagged inline with **unimplemented - available in DimensioneX only** or **partly implemented - fully available in DimensioneX**. Behavioral differences from DimensioneX are highlighted in **Difference with DimensioneX** boxes to help developers migrating existing worlds.
-
-### Implementation Status Summary
-
-| Feature | Status |
-|---|---|
-| `WORLD`: `NAME`, `IMAGESFOLDER`, `IMAGESFOLDER_LOCAL/PUBLIC`, `VERSION`, `AUTHOR`, `SITE`, `BGCOLOR` | Implemented (`NAME`, `VERSION`, `AUTHOR`, `SITE` stored as world properties and rendered on login form; `IMAGESFOLDER_LOCAL` and `IMAGESFOLDER_PUBLIC` selected according to `GameEngine::$serverType` / `config.php` `'serverType'`) |
-| `WORLD`: `ENCODING` | **partly implemented - fully available in DimensioneX** (directive is ignored; encoding is auto-detected and non-UTF-8 input is converted from ISO-8859-1/Windows-1252) |
-| `WORLD`: `AUTHOREMAIL`, `HELP`, `COUNTERHTML`, `SAVEGAME_PERSISTENCE`, `MUTING`, `INTERPHONE` | **unimplemented - available in DimensioneX only** (not parsed; `World::$interphone` keeps its default `1`) |
-| `WORLD`: `CLUSTER` | Dropped (see **Difference with DimensioneX** in Section 3) |
-| `Include` directive (any section) | Implemented (loads `.dxl` / `.dxw` libraries relative to parent file or HTTP URL, with independent parallel line counting per included file) |
-| `GUI`: `SCENE SIZE`, `SCREEN SIZE`, [`SKINS`](SKINS.md), `LOGOSRC`, `HOOKS` | Implemented (`LOGOSRC` stored as `logoSrc`/`GUI.LOGOSRC` and rendered as lowest z-layer background in the login form; `HOOKS` dispatched via `GameEngine::dispatchHookCommand()`) |
-| `GUI`: `SCENE LOOK`, `MAP`, `COMPASS`, `MSGLISTSIZE`, `SHOW PROPERTIES` | **unimplemented - available in DimensioneX only** (parsed and stored as world properties, but not used by the UI/engine) |
-| `GUI`: `PANEL`, `PANEL ... VERSION OF`, controls (`BUTTON`, `CR`, `MAP`, `TEXTBOX`, `LABEL`, `DROPDOWN`, `DELETE`, `CMD`) | **unimplemented - available in DimensioneX only** (not parsed; only the built-in `default`/`chat` panels exist) |
-| `GUI`: `PAGE` templates and placeholders | **unimplemented - available in DimensioneX only** (not parsed) |
-| `ROOMS`: `ROOM`, `DEFAULT`, `NAME`, `DESCRIPTION`, `ATTRLIST`, `IMAGE` (+`SHOWAREA`) | Implemented (`PANEL` is **unimplemented - available in DimensioneX only** — stored as property only) |
-| `LINKS`: `LINK`, `MLINK`, `NAME`, `DESCRIPTION`, `ATTRLIST`, `ICON`, `SHOW`, `IMAGE` | Implemented (`IMAGE` is **partly implemented - fully available in DimensioneX**: no orientation/`SHOWAREA`) |
-| `CHARACTERS`: global `ATTRLIST`, `CHARACTER`, `NAME`, `DESCRIPTION`, `POSITION`, `ATTRLIST`, `ACCEPTS`, `ICON`, `SHOW`, `IMAGE` | Implemented (`IMAGE` is **partly implemented - fully available in DimensioneX**: `N` face only, no orientation/`SHOWAREA`) |
-| `CHARACTERS`: `CAPACITY`, `VOLUME` | **unimplemented - available in DimensioneX only** (not parsed; class defaults 5/10 always used) |
-| `ITEMS`: `ITEM`, `VEHICLE` and all sub-directives | Implemented |
-| `SETS`: `ARRAY`, `SET` | Implemented using native PHP arrays (see **Difference with DimensioneX** in Section 11) |
-| `SCRIPTS`: `EVENT`, `SUB`, `FUNCTION` | Implemented |
+> Migrating legacy DimensioneX `.dxw` worlds? See [**DIMX-DIMY-MIGRATION.md**](DIMX-DIMY-MIGRATION.md) for dropped features, behavioral differences, and unimplemented DimensioneX directives.
 
 ---
 
@@ -36,9 +15,6 @@
 4. [The GUI Section](#4-the-gui-section)
    - [Scene & Display Settings](#41-scene--display-settings)
    - [External Hooks (HOOKS)](#42-external-hooks-hooks)
-   - [Panel Definitions (PANEL)](#43-panel-definitions-panel)
-   - [Controls (BUTTON, CR, MAP, TEXTBOX, LABEL, DROPDOWN, DELETE, CMD)](#44-controls)
-   - [Page Templates (PAGE)](#45-page-templates-page)
 5. [The ROOMS Section](#5-the-rooms-section)
    - [Room Definition & Attributes](#51-room-definition--attributes)
    - [Multi-Directional Imagery & Sky Color](#52-multi-directional-imagery--sky-color)
@@ -142,16 +118,10 @@ WORLD
     IMAGESFOLDER          <url>
     [ IMAGESFOLDER_LOCAL  <local_url> ]
     [ IMAGESFOLDER_PUBLIC <public_url> ]
-    [ ENCODING            UTF-8 | ANSI ]
     [ VERSION             <version_string> ]
     [ AUTHOR              <author_name> ]
-    [ AUTHOREMAIL         <email> ]
     [ SITE                <website_url> ]
-    [ HELP                <help_url> ]
-    [ COUNTERHTML         <html_string> ]
-    [ INTERPHONE          0 | 1 | 2 ]
-    [ SAVEGAME_PERSISTENCE 0 | 1 | 2 ]
-    [ MUTING              0 | 1 | 2 | 3 ]
+    [ BGCOLOR             <color> ]
     [ Include             "library.dxl" ]
     ...
 END_WORLD
@@ -165,20 +135,10 @@ END_WORLD
 | `IMAGESFOLDER` | URL | (none) | Base URL for images and sounds. Must end with a trailing forward slash `/`. Never use Windows backslashes `\`. |
 | `IMAGESFOLDER_LOCAL` | URL | (none) | Asset path prioritized when running in local development mode (`serverType = 'local'` in `config.php` / `GameEngine::$serverType`). |
 | `IMAGESFOLDER_PUBLIC` | URL | (none) | Asset path prioritized when deployed to production (`serverType = 'public'` in `config.php` / `GameEngine::$serverType`, default). |
-| `ENCODING` | Keyword | `UTF-8` | Source file character encoding (`UTF-8` or `ANSI`). **partly implemented - fully available in DimensioneX** (directive is ignored; encoding is auto-detected and non-UTF-8 input is converted from ISO-8859-1/Windows-1252). |
 | `VERSION` | String | `1.0` | World script version (independent of engine version). |
 | `AUTHOR` | String | `""` | Creator name or organization (stored in world property `author` and rendered in the login form). |
-| `AUTHOREMAIL` | String | `""` | Contact email address. **unimplemented - available in DimensioneX only** (not parsed). |
 | `SITE` | URL | `""` | Official website URL for the game world (stored in world property `site` and rendered as a link in the login form). |
-| `HELP` | URL | `""` | Link opened when a player clicks the "Help" command button. **unimplemented - available in DimensioneX only** (not parsed). |
-| `COUNTERHTML` | HTML | `""` | Optional HTML snippet for visitor analytics or counter scripts. **unimplemented - available in DimensioneX only** (not parsed). |
-| `INTERPHONE` | Integer | `1` | Chat broadcast range (`0` = same room only, `1` = world-wide with private enclosed items/vehicles, `2` = global world-wide). **unimplemented - available in DimensioneX only** (not parsed by `DxwLoader`; `World::$interphone` stays at `1` unless set by script). |
-| `SAVEGAME_PERSISTENCE` | Integer | `2` | Profile validity across restarts (`0` = reset on restart, `1` = reset if `VERSION` changes, `2` = permanently preserved). **unimplemented - available in DimensioneX only** (not parsed). |
-| `MUTING` | Integer | `2` | Chat moderation filter (`0` = Off, `1` = Censor, `2` = 1-minute mute, `3` = Cumulative penalty). **unimplemented - available in DimensioneX only** (not parsed). |
 | `BGCOLOR` | Color | `#000040` | Scene background color for transparent scene images (parsed in the `WORLD` section). |
-
-> [!NOTE]
-> **Difference with DimensioneX**: The `CLUSTER` directive (and `MoveOutside` instruction) for multi-area clustered worlds has been dropped in DimensioneY. If migrating a clustered DimensioneX world, combine all game objects and scripts into a single `.dxw` world file.
 
 
 ### Media Resolution & Subfolder Deployment (`base_url` + `IMAGESFOLDER`)
@@ -209,13 +169,8 @@ The `GUI ... END_GUI` block configures the graphical client appearance, screen r
 GUI
     [ SCENE SIZE       350x235 ]
     [ SCREEN SIZE      800x600 ]
-    [ SCENE LOOK       1STPERSON | 3RDPERSON ]
     [ LOGOSRC          gamelogo.jpg ]
-    [ MAP              gamemap.jpg ]
-    [ COMPASS          true | false ]
-    [ MSGLISTSIZE      3 ]
     [ SKINS            skin1.dxs,skin2.dxs,default ]
-    [ SHOW PROPERTIES  Health,Strength,Cash ]
     [ HOOKS            cmd1=event1,cmd2=event2 ]
     ...
 END_GUI
@@ -246,15 +201,8 @@ END_GUI
     For a default room scene with dimensions $350 \times 235$ (scaled via $(350-3) \times 1.28$ and $(235+1) \times 1.28 - 1$):
     $$\text{width} = \text{int}(1.28 \times 347) = 444\text{px}$$
     $$\text{height} = \text{int}(1.28 \times 236) - 1 = 301\text{px}$$
-* **`SCENE LOOK <mode>`** **unimplemented - available in DimensioneX only** (parsed and stored as world property `sceneLook`; avatar is never drawn in the scene): 
-  * `1STPERSON` (default): Standard view; avatar is not drawn inside the room scene.
-  * `3RDPERSON`: Avatar is rendered inside the room scene.
 * **`LOGOSRC <filename | URL>`**: Title logo graphic stored as `logoSrc` / `GUI.LOGOSRC` and rendered as the lowest z-layer background on the login form.
-* **`MAP <filename | URL>`**: Default mini-map image (recommended size: `200x200`). **unimplemented - available in DimensioneX only** (parsed and stored as `map`, no mini-map is rendered).
-* **`COMPASS <true | false>`**: If `true`, the navigation compass is permanently shown in the top bar; if `false`, only shown in rooms with multiple view angles. **unimplemented - available in DimensioneX only** (parsed and stored as `compass`; `UIhtml` always uses its own navpad logic).
-* **`MSGLISTSIZE <int>`**: Maximum number of speech/event messages retained in the active console box (default: `3`). **unimplemented - available in DimensioneX only** (parsed and stored as `msgListSize`).
 * **`SKINS <list>`**: Comma-separated list of available skin definition files (`.dxs`), remote `.dxs` URLs, or `default`. See the complete [**Skins & `.dxs` Specification (`docs/SKINS.md`)**](SKINS.md) for skin principles, `SKINFOLDER` resolution rules, and `.dxs` directives.
-* **`SHOW PROPERTIES <list>`**: Explicit list of object properties exposed in the player UI stats panel. (See [Display Rules](#73-display-rules-capital-letter-rule)). **unimplemented - available in DimensioneX only** (parsed and stored as `showproperties`, not consulted by `UIhtml`).
 
 ### 4.2 External Hooks (HOOKS)
 
@@ -271,148 +219,17 @@ END_GUI
 
 ---
 
-### 4.3 Panel Definitions (PANEL)
-
-> **unimplemented - available in DimensioneX only**: `DxwLoader` does not parse `PANEL ... VERSION OF`, nor the control directives below (`BUTTON`, `CR`, `MAP`, `TEXTBOX`, `LABEL`, `DROPDOWN`, `DELETE`, `CMD`, `ICON`, `IMAGE` inside panels). DimensioneY provides built-in `default` and `chat` panels (`Panel::createDefaultPanel()`); `connect`, `connecting`, and `exiting` are handled directly by the UI rather than `Panel` objects. Room/item `PANEL` references are stored as properties only.
-
-Panels define the command buttons, text boxes, and dropdown menus available to players:
-
-```text
-PANEL <panelId> [VERSION OF <parentPanelId>]
-    [control definitions ...]
-```
-
-#### Pre-Defined Panel IDs:
-* **`default`**: Main gameplay panel loaded on world start.
-* **`chat`**: Simplified communication panel (speech box + exits + logout).
-* **`connect`**: Initial connection / character selection screen.
-* **`connecting`**: Password login screen for existing profiles.
-* **`exiting`**: Confirmation screen when issuing `logout`.
-
-#### Panel Inheritance (`VERSION OF`):
-Creates a modified version of an existing panel, inheriting its controls while allowing addition or removal:
-```text
-PANEL custom_beach VERSION OF default
-    DELETE search
-    BUTTON dig, "Dig", "Dig into the sand!", onDig
-END_GUI
-```
-
----
-
-### 4.4 Controls
-
-Controls are declared inside `PANEL` blocks:
-
-#### 1. BUTTON
-```text
-' Syntax #1: Standard text button
-BUTTON id, "Label", "ToolTipText", Event [, EventModel]
-
-' Syntax #2: Icon-enhanced button
-BUTTON id, "BalloonText", "ToolTipText", Event [, EventModel]
-    ICON src
-
-' Syntax #3: Image button
-BUTTON id, "BalloonText", "ToolTipText", Event [, EventModel]
-    IMAGE [widthxheight] src
-
-' Syntax #4: Quick reference to standard default command
-BUTTON id
-    [ICON src]
-```
-
-* **Reserved Built-in Button IDs**: `click`, `go`, `rotate`, `look`, `use`, `use2`, `open`, `close`, `pick`, `drop`, `search`, `hide`, `put`, `give`, `enter`, `exit`, `say`, `save`, `login`, `logout`, `rotr`, `rotl`. See [**COMMANDS.md**](COMMANDS.md) for the full engine command reference and execution semantics.
-* **Event Models**:
-  * `(none)`: No parameters passed.
-  * `O`: 1 object parameter (`$OWNER`).
-  * `OO`: 2 object parameters (`$OWNER`, `$TARGET`).
-  * `T`: 1 text parameter (`$TARGET`).
-  * `TO`: 1 text parameter, 1 object parameter.
-
-#### 2. CR
-Carriage return / line break in the control layout.
-```text
-CR
-```
-
-#### 3. MAP
-Renders the navigation mini-map in the panel.
-```text
-MAP
-```
-
-#### 4. TEXTBOX
-Text entry input field (accessible in scripts via `input("txtBox")` or custom ID):
-```text
-TEXTBOX [id]
-```
-
-#### 5. LABEL
-Displays text or custom inline HTML in the control panel. If the label string begins with `@`, the remainder is evaluated at runtime as a SmallBasic expression or function call (e.g. `LABEL "@privacytext()"`):
-```text
-LABEL "<b>Choose your action:</b>"
-LABEL "@privacytext()"
-```
-
-#### 6. DROPDOWN
-Dynamic dropdown select box:
-```text
-DROPDOWN id, SetExpression, DefaultValue [, WorkingModel]
-```
-* Example: `DROPDOWN choices, "$OWNER.setChoices", 0001`
-
-#### 7. DELETE
-Removes an inherited control from the parent panel:
-```text
-DELETE _sep3
-DELETE search
-```
-
-#### 8. CMD
-Invisible command handler mapped to client interactions without rendering a UI button (e.g. `CMD click`).
-```text
-CMD id
-```
-
----
-
-### 4.5 Page Templates (PAGE)
-
-> **unimplemented - available in DimensioneX only**: `PAGE` directives and the placeholders below are not parsed; a `Page` class exists in `php/src/Page.php` but is not populated from `.dxw` files.
-
-Defines custom full-screen HTML layouts using template placeholders:
-```text
-PAGE <viewId>, <template_path_or_url>
-```
-
-#### Supported Placeholders:
-| Placeholder | Replaced With |
-|---|---|
-| `$scene` | Scene graphic with focus items overlay. |
-| `$icons` | Icons list of objects/characters present in the current room. |
-| `$navpad` | Directional navigation pad (compass buttons). |
-| `$inventory` | Player's inventory list. |
-| `$banner` | Title banner of the focused entity. |
-| `$properties` | List of player's displayed attributes. |
-| `$display` | Player's personal message / narration console. |
-
----
-
 ## 5. The ROOMS Section
 
 The `ROOMS ... END_ROOMS` block defines the geographical spaces in the game world.
 
 ### 5.1 Room Definition & Attributes
 
-> **partly implemented - fully available in DimensioneX**: Room `PANEL` is stored as property `panel` only, and `mapx`/`mapy` exist on `Room`, but custom panels and mini-maps are not rendered.
-
 ```text
 ROOM <id> [DEFAULT]
     NAME         <Display Name>
     [DESCRIPTION <text | @function($AGENT)>]
     [ATTRLIST    <key=value,...>]
-    [PANEL       <panelId>]
     [IMAGE       [orientation] [WxH] [SHOWAREA x1,x2,y] <url>]
     ...
 ```
@@ -633,7 +450,7 @@ LINK  <id> <from_room>-<to_room> [orientation]
     [IMAGE      <image_definition>]
 ```
 
-* **`IMAGE` on Links**: **partly implemented - fully available in DimensioneX** — link `IMAGE` ignores orientation and `SHOWAREA`; the image is stored as the `N` face only.
+* **`IMAGE` on Links**: Stored as the `N` face image (`<url>`).
 * **Orientation**: `N`, `S`, `E`, `W`, `U` (Up), `D` (Down).
 * **Name Wildcard (`*`)**: Using `*` automatically generates the direction name from the orientation (e.g. "North", "Down").
 * **Example**:
@@ -668,14 +485,11 @@ CHARACTER <id> [DEFAULT]
     [ATTRLIST   <attributes>]
     [ACCEPTS    <* | item_ids | type_ids>]
     [ICON       <icon_url>]
-    [CAPACITY   <int>]      ' unimplemented - available in DimensioneX only
-    [VOLUME     <int>]      ' unimplemented - available in DimensioneX only
     [SHOW       <showMode [x,y]>]
     [IMAGE      [dimensions] <url>]
 ```
 
-* **`CAPACITY` / `VOLUME` (characters)**: **unimplemented - available in DimensioneX only** (`DxwLoader` does not read them inside `CHARACTER`; `Character` constructor defaults of capacity 5 and volume 10 always apply).
-* **Character `IMAGE`**: **partly implemented - fully available in DimensioneX** (only a single image on the `N` face with optional `WxH` is supported; no orientation or `SHOWAREA`).
+* **Character `IMAGE`**: Supports a single image on the `N` face with optional `WxH`.
 * **`ACCEPTS`**: Comma-separated list of accepted items or types. Wildcard `*` accepts anything. By default, NPCs accept no items from players.
 * **`DEFAULT`**: Marks this character as the system default announcer voice (`SYS`).
 
@@ -725,10 +539,7 @@ VEHICLE <id>
 
 ## 11. The SETS Section (ARRAY & SET)
 
-Initializes structured collections (`World::$sets` and a world property of the same name) as native PHP arrays:
-
-> [!NOTE]
-> **Difference with DimensioneX**: `Dict` / `DictSorted` have been replaced by native PHP arrays in DimensioneY. Numeric values in `key=value` entries are converted to `int`/`float`; entries without `=` get auto-numbered integer keys (rather than `0001` string keys); `SET` is **not** sorted alphabetically by key; and `(empty)` placeholders are kept as literal strings.
+Initializes structured collections (`World::$sets` and a world property of the same name) as native PHP arrays. Numeric values in `key=value` entries are converted to `int`/`float`; entries without `=` get auto-numbered integer keys; and `(empty)` placeholders are kept as literal strings.
 
 ```text
 SETS
