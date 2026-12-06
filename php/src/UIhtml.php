@@ -1152,7 +1152,7 @@ class UIhtml extends UI
               <div id="scene">
                 <!-- Title bar: room name and player name -->
                 <div id="dimx-title-bar" class="dimx-title-bar" style="<?= htmlspecialchars($titleStyleDecls) ?>">
-                  <span>📍 <b><?= htmlspecialchars($activeContainer->name ?? $currentRoom->name ?? 'Unknown') ?><?= (!$isInsideVehicle && $currentRoom && $currentRoom->hasSeveralFaces()) ? ' - ' . htmlspecialchars(\Dimx\Link::getExtendedDirectionName($player->facing ?? 'N')) . ' view' : '' ?></b> (👤 <b><?= htmlspecialchars($player->name) ?></b>)</span>
+                  <span>📍 <b><?= htmlspecialchars($activeContainer->name ?? $currentRoom->name ?? 'Unknown') ?><?= ' - ' . htmlspecialchars(\Dimx\Link::getExtendedDirectionName($player->facing ?? 'N')) ?></b> (👤 <b><?= htmlspecialchars($player->name) ?></b>)</span>
                   <?php if ($lockError): ?><span style="color:#f87171;font-size:11px">⚠ Lock busy</span><?php endif; ?>
                 </div>
 

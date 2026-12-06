@@ -1,33 +1,31 @@
-# DimensioneX SmallBasic Language Reference Manual
+# DimensioneY SmallBasic Language Reference Manual
 
-> **Reference Source**: DimensioneX Developer's Reference (v7.1.7), Chapter 3 (pp. 71–100).  
-> This specification is the authoritative reference for all SmallBasic language constructs, instructions, functions, types, and event scripts in DimensioneY.
+> This specification is the authoritative reference for all SmallBasic language constructs, instructions, functions, types, and event scripts in the **DimensioneY** game engine (verified against [`ActionsRunner.php`](../php/src/ActionsRunner.php), [`Event.php`](../php/src/Event.php), [`World.php`](../php/src/World.php), and [`DxwLoader.php`](../php/src/DxwLoader.php)).
 
-> [!IMPORTANT]
-> **DimX vs DimY**: this document is the **DimensioneX (Java) SmallBasic language reference**. DimensioneY (PHP) implements only a **subset** of it. Items that DimY does not fully implement are tagged inline with **[DimX only - not yet implemented in DimY]**, **[DimY: partial - ...]** or **[Dropped in DimY]**. Untagged items are implemented in DimY (verified against `php/src/ActionsRunner.php`, `Event.php`, `World.php`, `DxwLoader.php`).
->
-> The DimY interpreter ([ActionsRunner.php](../php/src/ActionsRunner.php)) is line-based: unknown statements are silently ignored (no error).
+> [!NOTE]
+> The DimensioneY interpreter ([`ActionsRunner.php`](../php/src/ActionsRunner.php)) is line-based: unknown statements are silently ignored. Items that are not yet implemented or only partially implemented are tagged inline with **unimplemented - available in DimensioneX only** or **partly implemented - fully available in DimensioneX**. Behavioral differences from DimensioneX are highlighted in **Difference with DimensioneX** boxes to help developers migrating existing worlds.
 
-### DimY implementation status
+### Implementation Status Summary
 
-| Area | Item | DimY status |
+| Area | Item | Status |
 |---|---|---|
-| Directive | `Include` | Implemented (loads external `.dxl` DimensioneX Library files with independent line numbering) |
+| Directive | `Include` | Implemented (loads external `.dxl` library files with independent line numbering) |
 | Structure | `Sub` / `Function` | Implemented: formal parameter binding, custom functions in expressions, return values, and recursive calls |
 | Structure | `input()` set | Implemented: passed to the runner and accessible in scripts via `input("key")` (e.g. `input("arg0")`, `input("cmd")`, `input("txtBox")`, form controls) |
 | Structure | `HOOKS` | Implemented: parsed from `GUI` / `WORLD` and dispatched via `GameEngine::dispatchHookCommand()` when an external `cmd=<hook>` HTTP request arrives |
 | Types | Image / Set / Array objects in scripts | Implemented (`NewImage`, `Image.html()`, `Image.url`/`width`/`height`, `NewSet`, `NewArray`, `Split`, `SET` declarations, indexed reading/writing) |
 | Operators | `+ - * / Mod ^ &`, unary `-`, `><`, arithmetic precedence | Implemented (`&` string concatenation, `+ - * / Mod ^` with `* / Mod ^` before `+ -` and left-associativity, unary `-`, `<>` and `><`) |
-| Operators | `AND`, `OR`, `Not` | Implemented (`OR` < `AND` precedence, `Not(expr)` built-in function and prefix `Not expr` in conditions) |
+| Operators | `AND`, `OR`, `Not` | **partly implemented - fully available in DimensioneX** (`AND`/`OR` split at first top-level keyword; `Not(expr)` built-in function and prefix `Not expr` in conditions) |
 | Variables | Script variables (global/local), `Dim` | Implemented (`Dim` procedure-local variables including multi-variable declarations, global `$WORLD` variables, `object.property`, `object.getProperty()`/`setProperty()`, and `object.property(key)`) |
 | Flow control | `For ... Next`, `For Each ... Next`, `If / Else / End_If` | Implemented (`For ... To ... [Step ...]`, `For Each ... In ...`, nested `If / Else / End_If`, plus preemptive timeout & recursion depth guards) |
-| Statements | `AttachEvent`, `Call`, `Debug`, `Dim`, `Display`, `DropItems`, `Goal`, `Journal`, `Kill`, `Move`, `PlaySound`, `PlayBackground`, `BroadcastSound`, `BroadcastBackground`, `Print`, `PrintRight`, `RefreshView`, `Reset`, `Return`, `SaveSetting`, `SendCmd`, `SetAdd`, `SetPanel`, `SetRemove`, `Speak` | Implemented (`Move` requires 2 arguments `Move what, where`) |
-| Statements | `NewRoom` | Implemented as built-in function `NewRoom(name)` returning the generated room ID (also `NewItem`, `NewCharacter`, `NewLink` work both as functions and statements) |
-| Statements | `Ban`, `SendPage` (`UseView`) | **DimX only - not yet implemented in DimY** (silently ignored) |
-| Statements | `MoveOutside` | **Dropped in DimY** (Cluster) |
-| Functions | All 55 built-in functions (§3.10.1 – §3.10.56) | Implemented |
-| Dropped | `Cluster`, `Dict` / `DictSorted` | **Dropped in DimY** (native PHP arrays are used instead) |
-| DimY extras | `Broadcast`, `Open`, `Close`, `Search`, `Give` statements | DimY-only statement shorthands, not part of the DimX reference below |
+| Statements | `AttachEvent`, `Call`, `Debug`, `Dim`, `Display`, `DropItems`, `Goal`, `Journal`, `Kill`, `PlaySound`, `PlayBackground`, `BroadcastSound`, `BroadcastBackground`, `Print`, `RefreshView`, `Reset`, `Return`, `SaveSetting`, `SendCmd`, `SetAdd`, `SetRemove`, `Speak` | Implemented |
+| Statements | `Move`, `PrintRight`, `SetPanel` | **partly implemented - fully available in DimensioneX** (`Move` requires 2 arguments `Move what, where`; `PrintRight` falls back to `display()` when `displayRight()` is unavailable; `SetPanel` works for `$WORLD`, `PeopleContainer`, and players) |
+| Statements | `NewRoom` | Implemented as built-in function `NewRoom(name)` returning the generated room ID (see **Difference with DimensioneX** in §3.9.15) |
+| Statements | `Ban`, `SendPage` (`UseView`) | **unimplemented - available in DimensioneX only** (silently ignored) |
+| Statements | `MoveOutside` | Dropped (Cluster feature removed; see **Difference with DimensioneX** in §3.9.14) |
+| Functions | All 55 built-in functions (§3.10.1 – §3.10.55) | Implemented |
+| Dropped | `Cluster`, `Dict` / `DictSorted` | Dropped (native PHP arrays are used instead; see **Difference with DimensioneX** in §3.5.2) |
+| Extras | `Broadcast`, `Open`, `Close`, `Search`, `Give` statements | DimensioneY built-in statement shorthands |
 
 ---
 
@@ -96,7 +94,7 @@
 
 ## 3.1 Introduction
 
-SmallBasic is the scripting language used to extend and enhance the DimensioneX game engine's default behaviour.
+SmallBasic is the scripting language used to extend and enhance the DimensioneY game engine's default behaviour.
 Scripts are contained in the `SCRIPTS` section of a game world file (`.dxw`) or in included external script files (`.dxl`).
 
 SmallBasic's syntax is very similar to Microsoft VBScript and Visual Basic, but tailored and optimized for interactive multiplayer adventures:
@@ -118,9 +116,9 @@ SmallBasic's syntax is very similar to Microsoft VBScript and Visual Basic, but 
 
 ## 3.3 Include
 
-> **[DimY: implemented]** `DxwLoader` processes `Include` directives in both `SCRIPTS`/`EVENTS` and other `.dxw` sections, preserving separate source filenames and line numbers for each included `.dxl` (DimensioneX Library) file.
+`DxwLoader` processes `Include` directives in both `SCRIPTS`/`EVENTS` and other `.dxw` sections, preserving separate source filenames and line numbers for each included `.dxl` library file.
 
-The `Include` directive loads definitions or script code from an external DimensioneX Library (`.dxl`) file:
+The `Include` directive loads definitions or script code from an external library (`.dxl`) file:
 
 ```basic
 Include "filename_or_url"
@@ -203,9 +201,9 @@ End_EVENT
 
 ### 3.4.4 Example & HOOKS
 
-> **[DimY: implemented]** `HOOKS` declarations in `GUI` / `WORLD` are parsed into `$world->hooks` and dispatched by `GameEngine::dispatchHookCommand()` when an external HTTP request with `cmd=<hookName>` is received. `getCharactersIn` and `getItemsIn` are implemented.
+`HOOKS` declarations in `GUI` / `WORLD` are parsed into `$world->hooks` and dispatched by `GameEngine::dispatchHookCommand()` when an external HTTP request with `cmd=<hookName>` is received.
 
-DimensioneX supports `HOOKS` to accept external HTTP commands and trigger event handlers:
+DimensioneY supports `HOOKS` to accept external HTTP commands and trigger event handlers:
 
 ```basic
 GUI
@@ -236,7 +234,7 @@ END_SCRIPTS
 ```
 
 - External invocation URL:
-  `http://localhost:8080/dimx/servlet/multiplayer?game=1&cmd=findobj&obj=sword`
+  `http://localhost/dimya/php/multiplayer.php?cmd=findobj&obj=sword`
 
 ---
 
@@ -255,19 +253,18 @@ SmallBasic is dynamically typed. An expression can be treated as a number, strin
 
 ### 3.5.2 Complex Types
 
-> **[DimY: implemented]** `Image` objects (`NewImage`) and collection objects (`NewSet`, `NewArray`, `Split`) are implemented. `Dict`/`DictSorted` were **dropped in DimY** (replaced with native PHP arrays and `SET`/`ARRAY`).
-
 - **Image**: An image object (created via `NewImage(src, width, height)` or defined in `.dxw`).
 - **Set**: Key-value dictionary / collection (created via `NewSet()`, `SET` declarations, or functions like `getItemsIn()`).
 - **Array**: Sequential indexed collection (created via `NewArray()`, `Split()`, or `ARRAY` declarations).
+
+> [!NOTE]
+> **Difference with DimensioneX**: `Dict` / `DictSorted` have been replaced by native PHP arrays (`SET` / `ARRAY`).
 
 ---
 
 ## 3.6 Operators
 
 ### 3.6.1 Arithmetical
-
-> **[DimY: implemented]** `+`, `-`, `*`, `/`, `Mod`, `^` with standard operator precedence (`*`, `/`, `Mod`, `^` before `+`, `-`, left-associative) and unary `-` are implemented.
 
 Binary operators (in descending precedence):
 - `^` : Exponentiation (e.g. `2 ^ 3` = `8`).
@@ -279,14 +276,10 @@ Unary operators:
 
 ### 3.6.2 String
 
-> **[DimY: implemented]** Both `&` (unconditional string concatenation) and `+` (concatenates when an operand is non-numeric) are supported.
-
 - `&` : Concatenates two operands as strings, regardless of their types (e.g. `"Score: " & 100` -> `"Score: 100"`).
-- `+` : When the first operand is a string, `+` performs string concatenation. If the first operand is numeric, `+` performs arithmetical addition.
+- `+` : When an operand is non-numeric, `+` performs string concatenation. If both operands are numeric, `+` performs arithmetical addition.
 
 ### 3.6.3 Comparison
-
-> **[DimY: implemented]** `<>`, `><`, `<`, `>`, `=`, `<=`, `>=` implemented (loose PHP comparison + DimxObject ID/name comparison).
 
 Binary comparison operators returning boolean (`1` or `0`):
 - `<` : Less than
@@ -298,15 +291,13 @@ Binary comparison operators returning boolean (`1` or `0`):
 
 ### 3.6.4 Logical
 
-> **[DimY: partial]** `AND`/`OR` implemented (split at first top-level keyword); `Not` as a built-in function `Not(expr)` or prefix `Not expr` in conditions.
+> **partly implemented - fully available in DimensioneX**: `AND`/`OR` are split at the first top-level keyword; `Not` is supported as a built-in function `Not(expr)` or prefix `Not expr` in conditions.
 
 - `AND` : Logical conjunction (`expr1 AND expr2`).
 - `OR` : Logical disjunction (`expr1 OR expr2`).
 - `Not( expr )` : Logical negation (implemented as a built-in function, and also supported as prefix `Not expr` in conditions).
 
 ### 3.6.5 Operator Precedence
-
-> **[DimY: implemented]** Full precedence hierarchy (`OR` < `AND` < comparison < `+`/`-` < `*`/`/`/`Mod`/`^` < `.` < unary `-`) is implemented.
 
 Precedence hierarchy from lowest (1) to highest (6):
 1. `AND`, `OR` (lowest)
@@ -337,9 +328,7 @@ a = (3 + 2) * 5  ' Evaluates to 25 (parentheses first)
 
 ### 3.7.2 Declaring Variables
 
-> **[DimY: implemented]** `Dim` and procedure-local script variables are implemented in `ActionsRunner`. Global variables are managed via `$WORLD.property`.
-
-- Local variables inside a `Function`, `Sub`, or `EVENT` should be declared with **`Dim`**.
+- Local variables inside a `Function`, `Sub`, or `EVENT` should be declared with **`Dim`** (managed in `ActionsRunner::$localVarsStack`). Global variables are managed via `$WORLD.property`.
 - Local variable scope is restricted to the enclosing block, preventing naming conflicts and protecting recursive calls.
 - Syntax:
   ```basic
@@ -349,8 +338,6 @@ a = (3 + 2) * 5  ' Evaluates to 25 (parentheses first)
   ```
 
 ### 3.7.3 Special Variables
-
-> **[DimY: partial]** `$OWNER`, `$AGENT`, `$TARGET`, `$WORLD`, `True`, `False` implemented. Null-object rules #1/#2 below are **[DimX only - not yet implemented in DimY]** (unresolved objects are silently skipped).
 
 Special read-only variables automatically managed by the engine:
 
@@ -364,8 +351,7 @@ Special read-only variables automatically managed by the engine:
 | **`False`** | Boolean constant `0`. |
 
 > [!IMPORTANT]
-> - **Rule #1**: Reading a property from a `NULL` object returns `NULL` and logs a warning.
-> - **Rule #2**: Attempting to assign to a property of a `NULL` object produces a runtime error.
+> **partly implemented - fully available in DimensioneX**: In DimensioneY, unresolved / `NULL` objects are silently skipped rather than logging warnings or raising runtime errors on property read/write.
 
 ---
 
@@ -373,7 +359,7 @@ Special read-only variables automatically managed by the engine:
 
 ### 3.8.1 Assignment
 
-> **[DimY: implemented]** Both `object.property = expr`, `object.property("key") = expr`, and local variable assignment `variable = expr` (for variables declared in scope via `Dim`) are supported.
+Both `object.property = expr`, `object.property("key") = expr`, and local variable assignment `variable = expr` (for variables declared in scope via `Dim`) are supported.
 
 ```basic
 [object.]property = expression
@@ -452,8 +438,6 @@ Instructions are presented here in numerical order (3.9.1 to 3.9.29):
 
 ### 3.9.1 AttachEvent
 
-> **[DimY: implemented]**
-
 Attaches an event-management script dynamically to an object.
 
 ```basic
@@ -477,7 +461,7 @@ AttachEvent dest, "eventID", "attachedEventID"
 
 ### 3.9.2 Ban
 
-> **[DimX only - not yet implemented in DimY]** Statement is silently ignored (IP/session banning is handled via web server or maintenance scripts).
+> **unimplemented - available in DimensioneX only**: Statement is silently ignored (IP/session banning is handled via web server or maintenance scripts).
 
 Bans the specified player from the game.
 
@@ -507,9 +491,7 @@ Call subroutineName( [parameter1, parameter2, ...] )
 
 ### 3.9.4 Dim
 
-> **[DimY: implemented]** Declares local variables in the current execution scope (`ActionsRunner::$localVarsStack`). Supports initial assignment (e.g. `Dim x = 10, y = "abc"`).
-
-Declares and creates one or more local variables in the local variable space of the current `Function`, `Sub`, or `EVENT`.
+Declares and creates one or more local variables in the local variable space (`ActionsRunner::$localVarsStack`) of the current `Function`, `Sub`, or `EVENT`. Supports initial assignment (e.g. `Dim x = 10, y = "abc"`).
 
 ```basic
 Dim variable
@@ -551,9 +533,7 @@ Display [dest,] message [, message2, ...]
 
 ### 3.9.7 DropItems
 
-> **[DimY: implemented]** Forces the specified character or container object (typically a player or NPC) to drop all carried inventory items onto the floor of their enclosing container/room. Matches DimensioneX Java `ActionsRunner.actDropItems()`.
-
-Forces the specified container object (typically a player or NPC) to drop all carried inventory items onto the floor of their current room.
+Forces the specified character or container object (typically a player or NPC) to drop all carried inventory items onto the floor of their enclosing container/room.
 
 ```basic
 DropItems [victim]
@@ -594,8 +574,6 @@ Next
 
 ### 3.9.10 Goal
 
-> **[DimY: implemented]** Broadcasts the goal message, posts a system chat message, adds 10 to the player's score, sets `$WORLD.mode = 0`, logs `Action: GOAL`, and records the completion event in the database (`dimx_goals` table, replacing DimX's `.hof` text file).
-
 Signals that the game objective has been achieved and the adventure is completed.
 
 ```basic
@@ -607,17 +585,18 @@ Goal [message]
   2. Posts a system chat message announcing completion to all connected players.
   3. Increments the player's score by 10 points.
   4. Sets the global aggregate variable `$WORLD.mode = 0`.
-  5. Records the completion event in the database (`dimx_goals` table; fallback to JSONL when offline). In DimX, this was written to a `.hof` (Hall of Fame) text file.
+  5. Records the completion event in the database (`dimx_goals` table; fallback to JSONL when offline).
   6. Logs `Action: GOAL` to `debug.log` when debugging is enabled (`debugTo=file`).
 - **Tip**: Testing `$WORLD.mode` is a standard way to verify whether an adventure is actively running (`mode = 1`) or in lobby/stopped state (`mode = 0`).
+
+> [!NOTE]
+> **Difference with DimensioneX**: Goal completions are recorded in the `dimx_goals` database table (or JSONL fallback when offline) rather than a `.hof` (Hall of Fame) text file.
 
 ---
 
 ### 3.9.11 Journal
 
-> **[DimY: implemented]** Writes a pipe-delimited entry (`<date>|<title>|<link>|<text>|<categories>`) to the top of the journal file configured via `'journal'` in `config.php`, retaining up to the 20 most recent entries (matching DimensioneX `Journal.newItem()`). If `'journal'` is empty or unconfigured in `config.php`, the instruction is a no-op.
-
-Appends an entry to the top of the game RSS journal file (retaining the 20 most recent entries).
+Appends a pipe-delimited entry (`<date>|<title>|<link>|<text>|<categories>`) to the top of the journal file configured via `'journal'` in `config.php`, retaining up to the 20 most recent entries. If `'journal'` is empty or unconfigured in `config.php`, the instruction is a no-op.
 
 ```basic
 Journal title, link, text, categories
@@ -637,9 +616,7 @@ Journal title, link, text, categories
 
 ### 3.9.12 Kill
 
-> **[DimY: implemented]** Destroys and removes a game object (item, link, room, or NPC character) from the world, or moves a player to limbo, dropping carried items into the enclosing container/room.
-
-Removes or destroys a game object (item, link, room, or character) from the current world.
+Removes or destroys a game object (item, link, room, or NPC character) from the current world, or moves a player to limbo, dropping carried items into the enclosing container/room.
 
 ```basic
 Kill [victim]
@@ -658,16 +635,16 @@ Kill [victim]
 
 ### 3.9.13 Move
 
-> **[DimY: partial]** Both arguments are required (the one-argument form defaulting `what` to `$AGENT` is not implemented). Only `AdvObject` instances can be moved.
+> **partly implemented - fully available in DimensioneX**: Both arguments (`what, where`) are required (the one-argument form defaulting `what` to `$AGENT` is not implemented). Only `AdvObject` instances can be moved.
 
 Moves an object (character or item) to a new destination room or container.
 
 ```basic
-Move [what,] where
+Move what, where
 ```
 
 - **Parameters**:
-  - `what` *(Optional)*: Reference or ID of the object to move. Defaults to `$AGENT` if omitted.
+  - `what` *(Required)*: Reference or ID of the object to move.
   - `where` *(Required)*: Reference or ID of the destination room or item container.
 - **Example**:
   ```basic
@@ -679,9 +656,10 @@ Move [what,] where
 
 ### 3.9.14 MoveOutside
 
-> **[Dropped in DimY]** Depends on multi-world clusters, which were intentionally removed. Statement is silently ignored.
+> [!NOTE]
+> **Difference with DimensioneX**: `MoveOutside` (and multi-world clusters) have been dropped in DimensioneY. The statement is silently ignored; combine clustered worlds into a single `.dxw` file.
 
-Moves an object to another virtual world within the same multi-world cluster.
+Moves an object to another virtual world within a multi-world cluster (not used in DimensioneY).
 
 ```basic
 MoveOutside what, areaid
@@ -695,26 +673,19 @@ MoveOutside what, areaid
 
 ### 3.9.15 NewRoom
 
-> **[DimY: implemented as function `NewRoom(name)`]** In DimensioneY, `NewRoom` is implemented as a built-in function (`Dim roomId = NewRoom(name)`) rather than a statement; the system generates the room ID automatically and returns it.
+Dynamically instantiates a new room in the world with the specified display name and returns the system-generated unique room ID.
 
-Dynamically instantiates a new room in the world.
-
-**DimensioneY (Function syntax):**
 ```basic
 Dim battleroomid = NewRoom("Pannello Master")
 battleroomid.description = "Control room"
 ```
 
-- **Parameters (DimY)**:
+- **Parameters**:
   - `name` *(Required)*: Display name of the new room.
-- **Returns (DimY)**: System-generated unique ID string of the newly created room.
+- **Returns**: System-generated unique ID string of the newly created room.
 
-**Historical DimensioneX (Statement syntax — DimX only):**
-```basic
-NewRoom id
-```
-- **Parameters (DimX)**:
-  - `id` *(Required)*: Unique identifier for the new room. Properties such as `name`, `description`, and `image` are assigned subsequently via property assignments.
+> [!NOTE]
+> **Difference with DimensioneX**: In DimensioneX, `NewRoom` was a statement (`NewRoom id`) taking an explicit ID. In DimensioneY, `NewRoom(name)` is a built-in function that generates and returns the room ID automatically. (Similarly, `NewItem`, `NewCharacter`, and `NewLink` work both as functions and statements.)
 
 ---
 
@@ -749,9 +720,7 @@ PlayBackground [dest,] soundFile [, loop]
 
 ### 3.9.18 Print
 
-> **[DimY: implemented]** Implemented (`Display`/`Print`). Both strings and `NewImage()` image objects are supported (images render to HTML `<img>` tags), as well as cycling through multiple message arguments.
-
-Outputs formatted messages or images directly to player consoles.
+Outputs formatted messages or `NewImage()` image objects (rendered to HTML `<img>` tags) directly to player consoles. When multiple message arguments are provided, they cycle sequentially each time the event executes.
 
 ```basic
 Print [dest,] message [, message2, ...]
@@ -770,7 +739,7 @@ Print [dest,] message [, message2, ...]
 
 ### 3.9.19 PrintRight
 
-> **[DimY: partial]** Routed to `displayRight()` only when the destination object provides it; otherwise falls back to `display()`.
+> **partly implemented - fully available in DimensioneX**: Routed to `displayRight()` only when the destination object provides it; otherwise falls back to `display()`.
 
 Identical to `Print`, but routes message display into the right-side layout column (`#right_column`).
 
@@ -782,9 +751,7 @@ PrintRight [dest,] message [, message2, ...]
 
 ### 3.9.20 Reset
 
-> **[Implemented in DimY]** Sets `$world->reset = true`, logged via `GameEngine::log("Action: RESET")`. When handled in `GameEngine::processCommand()`, triggers `GameEngine::resetWorld()`: the persistent world state and cache are cleared, the world definition is re-seeded fresh, and active player sessions are invalidated via reset token so players re-login.
-
-Restarts/resets the game engine world state, re-seeding the world from definition and re-synchronizing connected players. An optional broadcast message may be passed to notify players before the restart.
+Restarts/resets the game engine world state (`$world->reset = true`, logged via `GameEngine::log("Action: RESET")`), clearing persistent world state and cache, re-seeding the world from definition, and invalidating active player sessions via reset token so players re-login. An optional broadcast message may be passed to notify players before the restart.
 
 ```basic
 Reset
@@ -797,9 +764,7 @@ Reset [broadcastMsg]
 
 ### 3.9.21 RefreshView
 
-> **[DimY: implemented]** Dispatches `refresh!scene` command to the destination target (room, player, or `$WORLD`). On UIhtml, the client polls `multiplayer.php?view=msgs` or receives `data-commands` to trigger `refreshScene()` and update `#scene` without a full page reload.
-
-Forces an immediate client-side UI view refresh.
+Forces an immediate client-side UI view refresh by dispatching a `refresh!scene` command to the destination target (room, player, or `$WORLD`). On `UIhtml`, the client polls `multiplayer.php?view=msgs` or receives `data-commands` to trigger `refreshScene()` and update `#scene` without a full page reload.
 
 ```basic
 RefreshView [dest]
@@ -812,9 +777,7 @@ RefreshView [dest]
 
 ### 3.9.22 Return
 
-> **[DimY: implemented]** `Return [expr]` terminates the current `EVENT`, `Sub`, or `Function` and returns the evaluated value (both to the engine event caller for action cancellation and to calling expressions for custom `Function`s).
-
-Terminates execution of the current procedure or event script and returns a value.
+Terminates execution of the current `EVENT`, `Sub`, or `Function` and returns the evaluated value (both to the engine event caller for action cancellation and to calling expressions for custom `Function`s).
 
 ```basic
 Return [retvalue]
@@ -828,9 +791,7 @@ Return [retvalue]
 
 ### 3.9.23 SaveSetting
 
-> **[DimY: implemented]** Persists a key-value setting (scalar string/number or `SET` collection encoded with `!set!`) into the world's `dimx_settings` persistence store and world properties.
-
-Persists a key-value setting into the global server profile database.
+Persists a key-value setting (scalar string/number or `SET` collection encoded with `!set!`) into the world's `dimx_settings` persistence store and world properties.
 
 ```basic
 SaveSetting key, value
@@ -856,9 +817,7 @@ SaveSetting key, value
 
 ### 3.9.24 SendCmd
 
-> **[DimY: implemented]** Dispatches a client control command to the destination player, room occupants, or `$WORLD`. Handled by client-side `clientExecute` in UIhtml.
-
-Dispatches a low-level engine control command to the player's client interface.
+Dispatches a low-level engine control command to the destination player, room occupants, or `$WORLD` (handled by client-side `clientExecute` in `UIhtml`).
 
 ```basic
 SendCmd [dest,] command
@@ -876,8 +835,6 @@ SendCmd [dest,] command
 
 ### 3.9.25 SetAdd
 
-> **[DimY: implemented]**
-
 Appends or assigns a key-value entry to a `set` collection.
 
 ```basic
@@ -890,7 +847,7 @@ SetAdd set, key, value
 
 ### 3.9.26 SetPanel
 
-> **[DimY: partial]** Works for `$WORLD`, rooms/containers (`PeopleContainer`) and players; other destination types return false.
+> **partly implemented - fully available in DimensioneX**: Works for `$WORLD`, rooms/containers (`PeopleContainer`), and players; other destination types return `false`.
 
 Sets the active command control panel for a player, a room, or globally for `$WORLD`.
 
@@ -909,8 +866,6 @@ SetPanel [destination,] panelId
 
 ### 3.9.27 SetRemove
 
-> **[DimY: implemented]**
-
 Removes an element from the specified `set` or `array`.
 
 ```basic
@@ -925,7 +880,7 @@ SetRemove set, key
 
 ### 3.9.28 SendPage (formerly UseView)
 
-> **[DimX only - not yet implemented in DimY]** Statement is silently ignored (`PAGE` definitions in `GUI` and `SendPage` are not implemented).
+> **unimplemented - available in DimensioneX only**: Statement is silently ignored (`PAGE` definitions in `GUI` and `SendPage` are not implemented).
 
 Assigns an alternative graphical view (declared as a `PAGE` in `GUI`) to a player or globally to `$WORLD`.
 
@@ -987,7 +942,7 @@ Below is the complete catalog of all 55 built-in SmallBasic functions (3.10.1 to
 
 ### 3.10.1 Abs( n )
 
-> **[DimY: implemented]** Returns the absolute value of numeric expression `n`.
+Returns the absolute value of numeric expression `n`.
 
 Returns the absolute value of numeric expression `n`.
 
@@ -999,7 +954,7 @@ Returns the absolute value of numeric expression `n`.
 
 ### 3.10.2 Asc( c )
 
-> **[DimY: implemented]** Returns the ASCII integer code of the first character, or `-1` if the string is empty.
+Returns the ASCII integer code of the first character, or `-1` if the string is empty.
 
 Returns the ASCII code of character `c`. If a string is provided, evaluates the first character.
 
@@ -1011,7 +966,7 @@ Returns the ASCII code of character `c`. If a string is provided, evaluates the 
 
 ### 3.10.3 Chr( n )
 
-> **[DimY: implemented]** Returns the character string corresponding to ASCII code `n`.
+Returns the character string corresponding to ASCII code `n`.
 
 Returns the character corresponding to ASCII code `n` ($0 \le n \le 255$).
 
@@ -1023,7 +978,7 @@ Returns the character corresponding to ASCII code `n` ($0 \le n \le 255$).
 
 ### 3.10.4 Copy( array_or_set )
 
-> **[DimY: implemented]** Produces a deep, independent copy of an `ARRAY` or `SET` collection.
+Produces a deep, independent copy of an `ARRAY` or `SET` collection.
 
 - **Syntax**: `newCollection = Copy( array_or_set )`
 - **Notes**: In SmallBasic, simple assignment `myCopy = myArr` copies the *reference* so mutations affect both. `Copy()` clones the elements individually.
@@ -1032,7 +987,7 @@ Returns the character corresponding to ASCII code `n` ($0 \le n \le 255$).
 
 ### 3.10.5 Exists( objectID )
 
-> **[DimY: implemented]** Checks if an adventure object with the specified identifier exists in the current world. Returns 1 if exists, 0 otherwise.
+Checks if an adventure object with the specified identifier exists in the current world. Returns 1 if exists, 0 otherwise.
 
 Checks if an adventure object with the specified identifier exists in the current world.
 
@@ -1043,7 +998,7 @@ Checks if an adventure object with the specified identifier exists in the curren
 
 ### 3.10.6 ExistScript( scriptID )
 
-> **[DimY: implemented]** Checks if a custom Sub, Function, or EVENT exists with the given name. Returns 1 if defined, 0 otherwise.
+Checks if a custom Sub, Function, or EVENT exists with the given name. Returns 1 if defined, 0 otherwise.
 
 Checks if a custom `Sub`, `Function`, or `EVENT` exists with the given name.
 
@@ -1055,7 +1010,7 @@ Checks if a custom `Sub`, `Function`, or `EVENT` exists with the given name.
 
 ### 3.10.7 Format( number, strFormat )
 
-> **[DimY: implemented]** Formats a number according to a printf-style format pattern string.
+Formats a number according to a printf-style format pattern string.
 
 Formats a number according to a format pattern string (following standard `String.format` / `printf` formatting).
 
@@ -1069,7 +1024,7 @@ Formats a number according to a format pattern string (following standard `Strin
 
 ### 3.10.8 gameInfo( variable )
 
-> **[DimY: implemented]** Returns runtime metadata and paths of the game engine server ("site", "imagesfolder", "navigator", "version", "worldname", "playercount").
+Returns runtime metadata and paths of the game engine server ("site", "imagesfolder", "navigator", "version", "worldname", "playercount").
 
 Returns runtime settings and paths of the game engine server.
 
@@ -1087,7 +1042,7 @@ Returns runtime settings and paths of the game engine server.
 
 ### 3.10.9 getCharactersIn( object )
 
-> **[DimY: implemented]** Returns an associative set of all character objects (NPCs and players) contained inside the specified container/room or world.
+Returns an associative set of all character objects (NPCs and players) contained inside the specified container/room or world.
 
 Returns a `SET` of all `CHARACTER` objects (NPCs and players) contained inside the specified container/room.
 
@@ -1101,7 +1056,7 @@ Returns a `SET` of all `CHARACTER` objects (NPCs and players) contained inside t
 
 ### 3.10.10 getLinksFrom( rooms )
 
-> **[DimY: implemented]** Returns an associative set of all exit links originating from the specified room(s) or world.
+Returns an associative set of all exit links originating from the specified room(s) or world.
 
 Returns a `SET` of all exit links originating from the specified room or collection of rooms.
 
@@ -1131,7 +1086,7 @@ Returns a `SET` of all `ITEM` objects directly contained in the specified contai
 
 ### 3.10.12 getObject( id )
 
-> **[DimY: implemented]** Finds and returns a reference to the game entity with identifier `id`, or `NULL` if not found.
+Finds and returns a reference to the game entity with identifier `id`, or `NULL` if not found.
 
 Finds and returns a reference to the game object with identifier `id`. If `id` is already an object reference, returns it unchanged. Returns `NULL` if not found.
 
@@ -1173,7 +1128,7 @@ Searches for items inside `container` (or within an array/collection of items) b
 
 ### 3.10.15 getPlayerProperties( user_name )
 
-> **[DimY: implemented]** Retrieves persisted or active account properties of the specified user as an associative set.
+Retrieves persisted or active account properties of the specified user as an associative set.
 
 Retrieves the persisted account properties of the specified user from the database.
 
@@ -1184,7 +1139,7 @@ Retrieves the persisted account properties of the specified user from the databa
 
 ### 3.10.16 getPlayersIn( object )
 
-> **[DimY: implemented]** Returns an associative set of connected player characters inside the specified room, container, or world.
+Returns an associative set of connected player characters inside the specified room, container, or world.
 
 Returns a `SET` of connected player characters inside the specified room or vehicle.
 
@@ -1194,7 +1149,7 @@ Returns a `SET` of connected player characters inside the specified room or vehi
 
 ### 3.10.17 getRooms( [setExclusions] )
 
-> **[DimY: implemented]** Returns an associative set containing all `ROOM` objects in the virtual world, optionally omitting rooms specified in `setExclusions`.
+Returns an associative set containing all `ROOM` objects in the virtual world, optionally omitting rooms specified in `setExclusions`.
 
 Returns a `SET` containing all `ROOM` objects in the virtual world, optionally omitting rooms specified in `setExclusions`.
 
@@ -1204,7 +1159,7 @@ Returns a `SET` containing all `ROOM` objects in the virtual world, optionally o
 
 ### 3.10.18 getRoomsFrom( room )
 
-> **[DimY: implemented]** Returns an associative set of all rooms reachable via open exits directly accessible from `room`.
+Returns an associative set of all rooms reachable via open exits directly accessible from `room`.
 
 Returns a `SET` of all rooms reachable via exits directly accessible from `room`.
 
@@ -1214,7 +1169,7 @@ Returns a `SET` of all rooms reachable via exits directly accessible from `room`
 
 ### 3.10.19 getSetting( key [, default] )
 
-> **[DimY: implemented]** Retrieves a persisted key-value setting previously stored by `SaveSetting`, or falls back to `default`.
+Retrieves a persisted key-value setting previously stored by `SaveSetting`, or falls back to `default`.
 
 Retrieves a persisted key-value setting previously stored by `SaveSetting`.
 
@@ -1225,7 +1180,7 @@ Retrieves a persisted key-value setting previously stored by `SaveSetting`.
 
 ### 3.10.20 getTime( format )
 
-> **[DimY: implemented]** Returns the current server date/time formatted according to pattern `format` (e.g. "HH:mm", "yyyy-MM-dd HH:mm:ss").
+Returns the current server date/time formatted according to pattern `format` (e.g. "HH:mm", "yyyy-MM-dd HH:mm:ss").
 
 Returns the current server date/time formatted according to pattern `format`.
 
@@ -1239,7 +1194,7 @@ Returns the current server date/time formatted according to pattern `format`.
 
 ### 3.10.21 HttpFetch( url )
 
-> **[DimY: implemented]** Fetches content from an external HTTP/HTTPS URL and returns the response body as a string.
+Fetches content from an external HTTP/HTTPS URL and returns the response body as a string.
 
 Fetches content from an external HTTP/HTTPS URL and returns the response body as a string.
 
@@ -1249,7 +1204,7 @@ Fetches content from an external HTTP/HTTPS URL and returns the response body as
 
 ### 3.10.22 InStr( haystack, needle [, startpos] )
 
-> **[DimY: implemented]** Searches for substring `needle` within `haystack` (case-insensitive). Returns 1-based index of first occurrence, or `0` if not found.
+Searches for substring `needle` within `haystack` (case-insensitive). Returns 1-based index of first occurrence, or `0` if not found.
 
 Searches for substring `needle` within `haystack`. Case-insensitive.
 
@@ -1260,7 +1215,7 @@ Searches for substring `needle` within `haystack`. Case-insensitive.
 
 ### 3.10.23 InStrCount( haystack, needle )
 
-> **[DimY: implemented]** Counts occurrences of `needle` within `haystack` (case-insensitive, sliding window).
+Counts occurrences of `needle` within `haystack` (case-insensitive, sliding window).
 
 Counts the total number of occurrences of `needle` within `haystack`. Case-insensitive.
 
@@ -1270,7 +1225,7 @@ Counts the total number of occurrences of `needle` within `haystack`. Case-insen
 
 ### 3.10.24 Int( n )
 
-> **[DimY: implemented]** Truncates number `n` to its integer part.
+Truncates number `n` to its integer part.
 
 Truncates number `n` to its integer part (does not round up).
 
@@ -1280,7 +1235,7 @@ Truncates number `n` to its integer part (does not round up).
 
 ### 3.10.25 IsCharacter( object )
 
-> **[DimY: implemented]** Tests whether the object argument is a character entity (NPC or player). Returns 1 or 0.
+Tests whether the object argument is a character entity (NPC or player). Returns 1 or 0.
 
 Tests whether the object argument is a character entity (NPC or player).
 
@@ -1291,7 +1246,7 @@ Tests whether the object argument is a character entity (NPC or player).
 
 ### 3.10.26 IsPlayer( object )
 
-> **[DimY: implemented]** Tests whether the object argument is a connected human player. Returns 1 or 0.
+Tests whether the object argument is a connected human player. Returns 1 or 0.
 
 Tests whether the object argument is a connected human player.
 
@@ -1302,7 +1257,7 @@ Tests whether the object argument is a connected human player.
 
 ### 3.10.27 IsRoom( object )
 
-> **[DimY: implemented]** Tests whether the object argument is a `ROOM`. Returns 1 or 0.
+Tests whether the object argument is a `ROOM`. Returns 1 or 0.
 
 Tests whether the object argument is a `ROOM`.
 
@@ -1313,7 +1268,7 @@ Tests whether the object argument is a `ROOM`.
 
 ### 3.10.27b IsItem( object )
 
-> **[DimY: implemented]** Tests whether the object argument is an `ITEM`. Returns 1 or 0.
+Tests whether the object argument is an `ITEM`. Returns 1 or 0.
 
 Tests whether the object argument is an `ITEM`.
 
@@ -1324,7 +1279,7 @@ Tests whether the object argument is an `ITEM`.
 
 ### 3.10.28 LCase( string )
 
-> **[DimY: implemented]** Converts a string to lowercase.
+Converts a string to lowercase.
 
 Converts a string to lowercase.
 
@@ -1334,7 +1289,7 @@ Converts a string to lowercase.
 
 ### 3.10.29 Left( string, nchars )
 
-> **[DimY: implemented]** Returns the leftmost `nchars` characters of `string`.
+Returns the leftmost `nchars` characters of `string`.
 
 Returns the leftmost `nchars` characters of `string`.
 
@@ -1344,7 +1299,7 @@ Returns the leftmost `nchars` characters of `string`.
 
 ### 3.10.30 Len( string )
 
-> **[DimY: implemented]** Returns the character length of `string`.
+Returns the character length of `string`.
 
 Returns the character length of `string`.
 
@@ -1354,7 +1309,7 @@ Returns the character length of `string`.
 
 ### 3.10.31 Log( number )
 
-> **[DimY: implemented]** Returns the natural logarithm (base $e$) of `number`.
+Returns the natural logarithm (base $e$) of `number`.
 
 Returns the natural logarithm (base $e$) of `number`.
 
@@ -1364,7 +1319,7 @@ Returns the natural logarithm (base $e$) of `number`.
 
 ### 3.10.32 MainType( object )
 
-> **[DimY: implemented]** Returns the primary type prefix of an item's `TYPE` attribute (e.g. for `weapon.knife`, returns `"weapon"`), or the canonical type.
+Returns the primary type prefix of an item's `TYPE` attribute (e.g. for `weapon.knife`, returns `"weapon"`), or the canonical type.
 
 Returns the primary type prefix of an item's `TYPE` attribute (e.g. for `weapon.knife`, returns `"weapon"`).
 
@@ -1374,7 +1329,7 @@ Returns the primary type prefix of an item's `TYPE` attribute (e.g. for `weapon.
 
 ### 3.10.33 Mid( string, start [, nchars] )
 
-> **[DimY: implemented]** Extracts a substring of `nchars` characters starting from 1-based position `start`. If `nchars` is omitted, extracts to the end of string.
+Extracts a substring of `nchars` characters starting from 1-based position `start`. If `nchars` is omitted, extracts to the end of string.
 
 Extracts a substring of `nchars` characters starting from 1-based position `start`.
 
@@ -1384,7 +1339,7 @@ Extracts a substring of `nchars` characters starting from 1-based position `star
 
 ### 3.10.34 NewArray( [string] )
 
-> **[DimY: implemented]** Instantiates a sequential indexed `ARRAY` collection.
+Instantiates a sequential indexed `ARRAY` collection.
 
 Instantiates a sequential indexed `ARRAY` collection.
 
@@ -1394,7 +1349,7 @@ Instantiates a sequential indexed `ARRAY` collection.
 
 ### 3.10.35 NewCharacter( room, name, description, image, attributes )
 
-> **[DimY: implemented]** Dynamically creates an NPC character in the specified room.
+Dynamically creates an NPC character in the specified room.
 
 - **Syntax**: `char = NewCharacter( room, name, description, image, attributes )`
 - **Returns**: ID string of the newly created character.
@@ -1403,7 +1358,7 @@ Instantiates a sequential indexed `ARRAY` collection.
 
 ### 3.10.36 NewImage( url, width, height )
 
-> **[DimY: implemented]** Instantiates an `Image` object with explicit dimensions. The `url` is stored as provided; relative URLs are resolved against the world's `IMAGESFOLDER` at render time (including `.html()`). When passed to `Display`, `Print`, or string concatenation, it renders an HTML `<img>` tag.
+Instantiates an `Image` object with explicit dimensions. The `url` is stored as provided; relative URLs are resolved against the world's `IMAGESFOLDER` at render time (including `.html()`). When passed to `Display`, `Print`, or string concatenation, it renders an HTML `<img>` tag.
 
 - **Syntax**: `img = NewImage( url, width, height )`
 - **Parameters**:
@@ -1414,7 +1369,7 @@ Instantiates a sequential indexed `ARRAY` collection.
 - **Properties & Methods**:
   - `img.url` (or `img.src`): Image URL string.
   - `img.width`, `img.height`: Image dimensions in pixels.
-  - `img.html( [title [, player]] )`: Returns an HTML `<img ...>` tag string for the image (resolving relative URLs against `IMAGESFOLDER`), with optional `title` for `alt`/`title` attributes. *(Note: client `factorx` scaling via the optional `player` argument is DimX only — ignored in DimY.)*
+  - `img.html( [title [, player]] )`: Returns an HTML `<img ...>` tag string for the image (resolving relative URLs against `IMAGESFOLDER`), with optional `title` for `alt`/`title` attributes. *(Note: client `factorx` scaling via the optional `player` argument is **unimplemented - available in DimensioneX only**.)*
 - **Example**:
   ```basic
   Print NewImage("hero.gif", 64, 100)
@@ -1428,7 +1383,7 @@ Instantiates a sequential indexed `ARRAY` collection.
 
 ### 3.10.37 NewLink( from, to, orientation, bidirectional, name, description, image, attributes )
 
-> **[DimY: implemented]** Dynamically creates a navigational exit link between two rooms.
+Dynamically creates a navigational exit link between two rooms.
 
 - **Syntax**: `link = NewLink( from, to, orientation, bidirectional, name, description, image, attributes )`
 - **Orientation**: `"N"`, `"S"`, `"E"`, `"W"`, `"U"`, `"D"`.
@@ -1438,7 +1393,7 @@ Instantiates a sequential indexed `ARRAY` collection.
 
 ### 3.10.37b NewRoom( name )
 
-> **[DimY: implemented]** Dynamically creates a new room with the specified display name and a system-generated unique ID (replaces the historical DimX `NewRoom id` instruction; see §3.9.15).
+Dynamically creates a new room with the specified display name and a system-generated unique ID (see **Difference with DimensioneX** in §3.9.15).
 
 - **Syntax**: `Dim roomId = NewRoom( name )`
 - **Parameters**:
@@ -1454,7 +1409,7 @@ Instantiates a sequential indexed `ARRAY` collection.
 
 ### 3.10.38 NewSet( [string] )
 
-> **[DimY: implemented]** Creates a key-sorted `SET` dictionary.
+Creates a key-sorted `SET` dictionary.
 
 - **Syntax**: `set = NewSet( ["key1=val1, key2=val2"] )`
 - **Escape sequences**: `!1!` for comma (`,`), `!2!` for equals (`=`).
@@ -1474,7 +1429,7 @@ Dynamically creates a new `ITEM` inside `container`.
 
 ### 3.10.40 NOT( expr )
 
-> **[DimY: implemented]** Logical negation of an expression or condition. Returns `1` if falsy (`0`, `""`, `False`, `null`), or `0` if truthy. Can be used in conditions, variable assignments, and expressions.
+Logical negation of an expression or condition. Returns `1` if falsy (`0`, `""`, `False`, `null`), or `0` if truthy. Can be used in conditions, variable assignments, and expressions.
 
 Logical negation of a boolean or numeric expression.
 
@@ -1484,7 +1439,7 @@ Logical negation of a boolean or numeric expression.
 
 ### 3.10.41 PanelHtml( panel )
 
-> **[DimY: implemented]** Renders the specified panel's controls as HTML markup (used for building custom UI layouts and context menus).
+Renders the specified panel's controls as HTML markup (used for building custom UI layouts and context menus).
 
 Renders the specified panel's controls as HTML markup (used for building context menus).
 
@@ -1494,7 +1449,7 @@ Renders the specified panel's controls as HTML markup (used for building context
 
 ### 3.10.42 Replace( haystack, needle, replacement )
 
-> **[DimY: implemented]** Replaces all occurrences of `needle` with `replacement` in `haystack`. Case-insensitive (matching DimX behavior).
+Replaces all occurrences of `needle` with `replacement` in `haystack` (case-insensitive).
 
 Replaces all occurrences of `needle` with `replacement` in `haystack`. Case-insensitive.
 
@@ -1504,7 +1459,7 @@ Replaces all occurrences of `needle` with `replacement` in `haystack`. Case-inse
 
 ### 3.10.43 Right( string, nchars )
 
-> **[DimY: implemented]** Returns the rightmost `nchars` characters of `string`.
+Returns the rightmost `nchars` characters of `string`.
 
 Returns the rightmost `nchars` characters of `string`.
 
@@ -1514,7 +1469,7 @@ Returns the rightmost `nchars` characters of `string`.
 
 ### 3.10.44 RndInt( N )
 
-> **[DimY: implemented]** Both the 1-argument form `RndInt(N)` (returns $1$ to $N$) and the 2-argument form `RndInt(min, max)` (returns $min$ to $max$) are supported.
+Both the 1-argument form `RndInt(N)` (returns $1$ to $N$) and the 2-argument form `RndInt(min, max)` (returns $min$ to $max$) are supported.
 
 Returns a pseudo-random integer between $1$ and $N$ inclusive ($N \ge 1$).
 
@@ -1524,7 +1479,7 @@ Returns a pseudo-random integer between $1$ and $N$ inclusive ($N \ge 1$).
 
 ### 3.10.45 Rnd()
 
-> **[DimY: implemented]** Returns a pseudo-random floating-point number in the range $[0.0, 1.0)$.
+Returns a pseudo-random floating-point number in the range $[0.0, 1.0)$.
 
 Returns a pseudo-random floating-point number in the range $[0.0, 1.0)$.
 
@@ -1534,7 +1489,7 @@ Returns a pseudo-random floating-point number in the range $[0.0, 1.0)$.
 
 ### 3.10.46 RndSet( aSet )
 
-> **[DimY: implemented]** Evaluates `aSet` (local variable, world set, or expression) and returns a randomly selected element value from the `SET` or `ARRAY` (including nested sets/arrays or object references).
+Evaluates `aSet` (local variable, world set, or expression) and returns a randomly selected element value from the `SET` or `ARRAY` (including nested sets/arrays or object references).
 
 Selects and returns a random element from a `SET` or `ARRAY`.
 
@@ -1544,7 +1499,7 @@ Selects and returns a random element from a `SET` or `ARRAY`.
 
 ### 3.10.47 Round( number, decimals )
 
-> **[DimY: implemented]** Rounds `number` to the specified number of decimal digits (defaults to 0 if omitted).
+Rounds `number` to the specified number of decimal digits (defaults to 0 if omitted).
 
 Rounds `number` to the specified number of decimal digits.
 
@@ -1574,7 +1529,7 @@ Checks if `set` (or array/dictionary) contains an entry with key `key` (case-ins
 
 ### 3.10.49 SetIndexOf( setarray, value )
 
-> **[DimY: implemented]** Searches a set or array for `value` (case-insensitive) and returns its 1-based index, or `0` if not found.
+Searches a set or array for `value` (case-insensitive) and returns its 1-based index, or `0` if not found.
 
 - **Syntax**: `idx = SetIndexOf( setarray, value )`
 
@@ -1582,7 +1537,7 @@ Checks if `set` (or array/dictionary) contains an entry with key `key` (case-ins
 
 ### 3.10.50 SetKey( set, n )
 
-> **[DimY: implemented]** Returns the key name at 1-based index position `n` within `set`.
+Returns the key name at 1-based index position `n` within `set`.
 
 - **Syntax**: `keyName = SetKey( set, n )`
 
@@ -1590,7 +1545,7 @@ Checks if `set` (or array/dictionary) contains an entry with key `key` (case-ins
 
 ### 3.10.51 SetKeys( set )
 
-> **[DimY: implemented]** Returns an `ARRAY` containing all the key names in `set`.
+Returns an `ARRAY` containing all the key names in `set`.
 
 - **Syntax**: `keysArr = SetKeys( set )`
 
@@ -1619,7 +1574,7 @@ Splits `valuestring` by delimiter `separatorstring` into an `ARRAY`.
 
 ### 3.10.54 Sqr( x )
 
-> **[DimY: implemented]** Returns the square root of `x` ($\sqrt{x}$).
+Returns the square root of `x` ($\sqrt{x}$).
 
 Returns the square root of `x` ($\sqrt{x}$).
 
@@ -1629,7 +1584,7 @@ Returns the square root of `x` ($\sqrt{x}$).
 
 ### 3.10.55 UCase( string )
 
-> **[DimY: implemented]** Converts a string to uppercase.
+Converts a string to uppercase.
 
 Converts a string to uppercase.
 
@@ -1640,9 +1595,9 @@ Converts a string to uppercase.
 
 ### 3.10.56 Urlencode( string )
 
-> **[DimY: implemented]** URL-encodes a string for safe use in URL parameters (RFC 1738 / application/x-www-form-urlencoded).
+URL-encodes a string for safe use in URL parameters (RFC 1738 / application/x-www-form-urlencoded).
 
-Encodes a string using standard URL encoding (spaces encoded as `+`, non-alphanumeric characters encoded with percent hex). Matches DimensioneX `Utils.encodeURL`.
+Encodes a string using standard URL encoding (spaces encoded as `+`, non-alphanumeric characters encoded with percent hex).
 
 - **Syntax**: `encoded = Urlencode( string )`
 - **Example**: `Urlencode("hello world & co")` -> `"hello+world+%26+co"`
