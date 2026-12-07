@@ -1211,17 +1211,8 @@ class GameEngine
                             }
 
                             if ($targetObj->isanItem() && $targetObj->isOpen() && !$targetObj->isVehicle()) {
-                                $contents = $targetObj->getContents(true);
-                                if (!empty($contents)) {
-                                    $itemLinks = [];
-                                    $skin = $player->skin ?? $world->skins['default'] ?? $world->defaultSkin;
-                                    foreach ($contents as $it) {
-                                        $ico = !empty($it->icon) ? $it->icon : ($skin?->getItemIcon() ?? '');
-                                        $iconImg = !empty($ico)
-                                            ? "<img src=\"" . htmlspecialchars($ico) . "\" alt=\"" . htmlspecialchars($it->name) . "\" style=\"width:20px;height:20px;object-fit:contain;vertical-align:middle;margin-right:4px;border-radius:2px\" />"
-                                            : "📦 ";
-                                        $itemLinks[] = "<a href=\"javascript:void(0)\" class=\"dimx-onscreen-obj\" data-obj-id=\"" . htmlspecialchars($it->id) . "\" data-obj-type=\"i\" data-obj-name=\"" . htmlspecialchars($it->name) . "\" onclick=\"clickObject(this)\" style=\"color:#38bdf8;text-decoration:none;display:inline-flex;align-items:center;cursor:pointer;\">{$iconImg}<b>" . htmlspecialchars($it->name) . "</b></a>";
-                                    }
+                                $itemLinks = $this->formatConsoleItemLinks($world, $player, $targetObj->getContents(true));
+                                if (!empty($itemLinks)) {
                                     $player->display("Containing: " . implode(', ', $itemLinks));
                                 }
                             }
@@ -1263,11 +1254,20 @@ class GameEngine
                                             } else {
                                                 $valDisplay = ActionsRunner::formatValue($propVal);
                                             }
+                                            if ($valDisplay === '') {
+                                                continue;
+                                            }
                                             $propLines[] = htmlspecialchars($propKey) . ': ' . htmlspecialchars($valDisplay);
                                         }
                                     }
                                     if (!empty($propLines)) {
                                         $player->display("Situation\n" . implode("\n", $propLines));
+                                    }
+                                    if ($targetObj->isaCharacter()) {
+                                        $carryingLinks = $this->formatConsoleItemLinks($world, $player, $targetObj->getContents(true), true);
+                                        if (!empty($carryingLinks)) {
+                                            $player->display("Carrying:\n" . implode("\n", $carryingLinks));
+                                        }
                                     }
                                 }
                             }
@@ -1924,6 +1924,29 @@ class GameEngine
     public function actGive(Item $item, Character $recipient, Player $player): bool
     {
         return $player->actGive($item, $recipient);
+    }
+
+    /**
+     * Format a list of contained objects as clickable console links with icons.
+     *
+     * @param array<int|string, AdvObject> $contents
+     * @return array<int, string>
+     */
+    private function formatConsoleItemLinks(World $world, Player $player, array $contents, bool $skipHidden = false): array
+    {
+        $itemLinks = [];
+        $skin = $player->skin ?? $world->skins['default'] ?? $world->defaultSkin;
+        foreach ($contents as $it) {
+            if ($skipHidden && $it->isHidden()) {
+                continue;
+            }
+            $ico = $it->getResolvedIcon($skin?->getItemIcon() ?? '');
+            $iconImg = !empty($ico)
+                ? "<img src=\"" . htmlspecialchars($ico) . "\" alt=\"" . htmlspecialchars($it->name) . "\" style=\"width:20px;height:20px;object-fit:contain;vertical-align:middle;margin-right:4px;border-radius:2px\" />"
+                : "📦 ";
+            $itemLinks[] = "<a href=\"javascript:void(0)\" class=\"dimx-onscreen-obj\" data-obj-id=\"" . htmlspecialchars($it->id) . "\" data-obj-type=\"i\" data-obj-name=\"" . htmlspecialchars($it->name) . "\" onclick=\"clickObject(this)\" style=\"color:#38bdf8;text-decoration:none;display:inline-flex;align-items:center;cursor:pointer;\">{$iconImg}<b>" . htmlspecialchars($it->name) . "</b></a>";
+        }
+        return $itemLinks;
     }
 
     /**

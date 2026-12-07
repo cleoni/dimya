@@ -6445,11 +6445,22 @@ DXW;
         $w13bConsole = implode("\n", $uwPlayer->drainConsole());
         assertTest(!str_contains($w13bConsole, 'is open.'), "Looking at link w13b in room B does NOT display 'is open.'");
 
-        // Verify cmd=look on Character displays capitalized properties and respects __clearinfo
+        // Verify cmd=look on Character displays capitalized properties, omits empty-string attrs, lists Carrying after Situation, and respects __clearinfo
         $npcLook = new \Dimx\Character($uwW, 'Guardiano', 'guard_look_81', 'Un guardiano.');
         $npcLook->showmode = \Dimx\AdvObject::SHOW_ONSCREEN;
         $npcLook->setProperty('Health', 100);
+        $npcLook->setProperty('EmptyAttr', '');
         $npcLook->setProperty('secret', 42);
+        $npcSword = new \Dimx\Item($uwW, 'Spada di ferro', 'npc_sword_81', 'Una spada.', 'sword.gif');
+        $npcShield = new \Dimx\Item($uwW, 'Scudo', 'npc_shield_81', 'Uno scudo.', 'shield.gif');
+        $npcHiddenItem = new \Dimx\Item($uwW, 'Segreto', 'npc_hidden_81', 'Nascosto.');
+        $npcHiddenItem->setProperty('hidden', 1);
+        $uwW->addItem($npcSword);
+        $uwW->addItem($npcShield);
+        $uwW->addItem($npcHiddenItem);
+        $npcSword->move($npcLook);
+        $npcShield->move($npcLook);
+        $npcHiddenItem->move($npcLook);
         $npcLook->move($uwW->getRoom('B'));
         $uwW->addCharacter($npcLook);
         $uwPlayer->clientConsole = [];
@@ -6457,12 +6468,21 @@ DXW;
         $npcConsole = implode("\n", $uwPlayer->drainConsole());
         assertTest(str_contains($npcConsole, '-- Guardiano --'), "Looking at Character displays '-- Guardiano --'");
         assertTest(str_contains($npcConsole, "Situation\nHealth: 100"), "Looking at Character displays Situation and capitalized Health: 100");
+        assertTest(!str_contains($npcConsole, 'EmptyAttr'), "Looking at Character omits empty-string attribute 'EmptyAttr'");
         assertTest(!str_contains($npcConsole, 'secret:'), "Looking at Character omits lowercase property 'secret'");
+        assertTest(str_contains($npcConsole, "Carrying:\n"), "Looking at Character displays 'Carrying:' header");
+        assertTest(str_contains($npcConsole, 'Spada di ferro') && str_contains($npcConsole, 'sword.gif'), "Looking at Character displays carried item 1 with icon");
+        assertTest(str_contains($npcConsole, 'Scudo') && str_contains($npcConsole, 'shield.gif'), "Looking at Character displays carried item 2 with icon");
+        assertTest(!str_contains($npcConsole, 'Segreto'), "Looking at Character omits hidden carried item");
+        $sitPos = strpos($npcConsole, 'Situation');
+        $carPos = strpos($npcConsole, 'Carrying:');
+        assertTest($sitPos !== false && $carPos !== false && $carPos > $sitPos, "Carrying: appears after Situation");
         $npcLook->setProperty('__clearinfo', true);
         $uwPlayer->clientConsole = [];
         $uwEngine->executeCommandAction($uwW, $uwPlayer, 'look', 'guard_look_81', '');
         $npcClearedConsole = implode("\n", $uwPlayer->drainConsole());
         assertTest(!str_contains($npcClearedConsole, 'Situation'), "Looking at Character with __clearinfo=true skips Situation properties");
+        assertTest(!str_contains($npcClearedConsole, 'Carrying:'), "Looking at Character with __clearinfo=true skips Carrying list");
         assertTest(!$npcLook->getProperty('__clearinfo'), "__clearinfo flag is cleared after look");
 
         // Verify all panel BUTTON IDs (including 'dothis' from pjukebox) are in world->getAllPanelCommands()
