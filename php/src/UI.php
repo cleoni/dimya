@@ -154,7 +154,14 @@ abstract class UI
         $ui     = strtolower((string)($_GET['ui']     ?? $_POST['ui']     ?? ''));
         $bot    = $_GET['bot'] ?? $_POST['bot'] ?? null;
         $api    = $_GET['api'] ?? $_POST['api'] ?? null;
+        $accept = (string)($_SERVER['HTTP_ACCEPT'] ?? '');
 
+        if ($format === 'cbm' || $ui === 'cbm' || $format === 'c64' || $ui === 'c64') {
+            return 'c64';
+        }
+        if (stripos($accept, 'application/x-dimy-cbm') !== false) {
+            return 'c64';
+        }
         if ($format === 'json' || $ui === 'json' || $format === 'bot' || $ui === 'bot') {
             return 'json';
         }
@@ -172,7 +179,6 @@ abstract class UI
         }
 
         // 3. HTTP Accept header
-        $accept = (string)($_SERVER['HTTP_ACCEPT'] ?? '');
         if (stripos($accept, 'application/json') !== false && stripos($accept, 'text/html') === false) {
             return 'json';
         }

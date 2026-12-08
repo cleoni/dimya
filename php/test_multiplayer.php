@@ -82,6 +82,7 @@ $sections = [
     79 => ['title' => 'Testing SmallBasic AttachEvent Instruction (Attach, Detach, Player Restrictions, Items/NPCs) & test_attachevent.dxw...', 'keywords' => ['attachevent', 'event', 'detach', 'vampire', 'test_attachevent.dxw']],
     80 => ['title' => 'Testing SmallBasic NOT(), IsItem(), and Urlencode() Functions & test_not_isitem_urlencode.dxw...', 'keywords' => ['not', 'isitem', 'urlencode', 'test_not_isitem_urlencode.dxw']],
     81 => ['title' => 'Testing DxwLoader Include Directive (.dxl DimensioneX Libraries, Parallel Line Counting, Panels & it_underworld.dxw)...', 'keywords' => ['include', 'dxl', 'library', 'it_underworld', 'it_uwpanels', 'it_commons', 'initchoice', 'initial', 'dxwloader']],
+    82 => ['title' => 'Testing UIc64 CBMCOMM v1 Binary Protocol (PRG Header, Offsets, PETSCII/ASCII, Fair-Play, Truncation & Gateway)...', 'keywords' => ['uic64', 'cbmcomm', 'cbm', 'c64', 'petscii', 'binary']],
 ];
 
 // CLI Options parsing
@@ -7687,6 +7688,518 @@ DXW;
     @unlink($tmpDir . '/test_scripts.dxl');
     @unlink($tmpDir . '/main_test.dxw');
     @rmdir($tmpDir);
+}
+
+// =========================================================================
+// 82. UIc64 CBMCOMM v1 Binary Protocol
+// =========================================================================
+if (shouldRun(82)) {
+    echo "\n82. Testing UIc64 CBMCOMM v1 Binary Protocol (PRG Header, Offsets, PETSCII/ASCII, Fair-Play, Truncation & Gateway)...\n";
+
+    // Helper to decode C64 lowercase-mode PETSCII (CHR$(14)) back to ASCII for verification
+    $petsciiToAscii = static function (string $bytes): string {
+        $out = '';
+        $len = strlen($bytes);
+        for ($i = 0; $i < $len; $i++) {
+            $b = ord($bytes[$i]);
+            if ($b === 0x0D) {
+                $out .= "\n";
+            } elseif ($b >= 0xC1 && $b <= 0xDA) {
+                $out .= chr($b - 0x80); // Uppercase A-Z
+            } elseif ($b >= 0x41 && $b <= 0x5A) {
+                $out .= chr($b + 0x20); // Lowercase a-z
+            } else {
+                $out .= chr($b);
+            }
+        }
+        return $out;
+    };
+
+    // Independent CBMCOMM v1 wire packet unpacker
+    $unpackCbm = static function (string $wire) use ($petsciiToAscii): array {
+        assertTest(strlen($wire) >= 34, 'CBMCOMM wire packet is at least 34 bytes (2B PRG + 32B header)');
+        $loadAddr = unpack('vaddr', substr($wire, 0, 2))['addr'];
+        $payload  = substr($wire, 2);
+        $pLen     = strlen($payload);
+
+        $hdr = unpack(
+            'a4magic/Cversion/Cstatus/Cflags/Cfacing/Cmsg_count/Creserved/'
+            . 'vpayload_len/voff_room/voff_console/voff_exits/voff_chars/'
+            . 'voff_items/voff_stats/voff_inv/voff_cmds/a4reserved2',
+            substr($payload, 0, 32)
+        );
+
+        $isAscii = (($hdr['flags'] & \Dimx\UIc64::FLAG_ENC_ASCII) !== 0);
+        $dec = static fn(string $raw): string => $isAscii ? $raw : $petsciiToAscii($raw);
+
+        $readL8 = static function (int &$pos) use ($payload, $dec): string {
+            $len = ord($payload[$pos]);
+            $pos++;
+            $raw = $len > 0 ? substr($payload, $pos, $len) : '';
+            $pos += $len;
+            return $dec($raw);
+        };
+        $readL16 = static function (int &$pos) use ($payload, $dec): string {
+            $len = unpack('vlen', substr($payload, $pos, 2))['len'];
+            $pos += 2;
+            $raw = $len > 0 ? substr($payload, $pos, $len) : '';
+            $pos += $len;
+            return $dec($raw);
+        };
+
+        $res = [
+            'load_addr' => $loadAddr,
+            'actual_payload_len' => $pLen,
+            'header'    => $hdr,
+            'room'      => null,
+            'console'   => null,
+            'exits'     => null,
+            'chars'     => null,
+            'items'     => null,
+            'stats'     => null,
+            'inv'       => null,
+            'cmds'      => null,
+        ];
+
+        if ($hdr['off_room'] > 0) {
+            $p = $hdr['off_room'];
+            $res['room'] = [
+                'id'        => $readL8($p),
+                'name'      => $readL8($p),
+                'image_url' => $readL8($p),
+                'desc'      => $readL16($p),
+            ];
+        }
+        if ($hdr['off_console'] > 0) {
+            $p = $hdr['off_console'];
+            $res['console'] = $readL16($p);
+        }
+        if ($hdr['off_exits'] > 0) {
+            $p = $hdr['off_exits'];
+            $cnt = ord($payload[$p++]);
+            $list = [];
+            for ($i = 0; $i < $cnt; $i++) {
+                $dir = ord($payload[$p++]);
+                $flg = ord($payload[$p++]);
+                $list[] = [
+                    'dir'     => $dir === 0 ? '' : chr($dir),
+                    'flags'   => $flg,
+                    'link_id' => $readL8($p),
+                    'name'    => $readL8($p),
+                ];
+            }
+            $res['exits'] = $list;
+        }
+        if ($hdr['off_chars'] > 0) {
+            $p = $hdr['off_chars'];
+            $cnt = ord($payload[$p++]);
+            $list = [];
+            for ($i = 0; $i < $cnt; $i++) {
+                $flg = ord($payload[$p++]);
+                $list[] = [
+                    'flags' => $flg,
+                    'id'    => $readL8($p),
+                    'name'  => $readL8($p),
+                ];
+            }
+            $res['chars'] = $list;
+        }
+        if ($hdr['off_items'] > 0) {
+            $p = $hdr['off_items'];
+            $cnt = ord($payload[$p++]);
+            $list = [];
+            for ($i = 0; $i < $cnt; $i++) {
+                $flg = ord($payload[$p++]);
+                $list[] = [
+                    'flags' => $flg,
+                    'id'    => $readL8($p),
+                    'name'  => $readL8($p),
+                ];
+            }
+            $res['items'] = $list;
+        }
+        if ($hdr['off_stats'] > 0) {
+            $p = $hdr['off_stats'];
+            $cnt = ord($payload[$p++]);
+            $stats = [];
+            for ($i = 0; $i < $cnt; $i++) {
+                $k = $readL8($p);
+                $v = $readL8($p);
+                $stats[$k] = $v;
+            }
+            $res['stats'] = $stats;
+        }
+        if ($hdr['off_inv'] > 0) {
+            $p = $hdr['off_inv'];
+            $cnt = ord($payload[$p++]);
+            $list = [];
+            for ($i = 0; $i < $cnt; $i++) {
+                $flg = ord($payload[$p++]);
+                $list[] = [
+                    'flags' => $flg,
+                    'id'    => $readL8($p),
+                    'name'  => $readL8($p),
+                ];
+            }
+            $res['inv'] = $list;
+        }
+        if ($hdr['off_cmds'] > 0) {
+            $p = $hdr['off_cmds'];
+            $cnt = ord($payload[$p++]);
+            $list = [];
+            for ($i = 0; $i < $cnt; $i++) {
+                $list[] = $readL8($p);
+            }
+            $res['cmds'] = $list;
+        }
+
+        return $res;
+    };
+
+    // 82a. Client type detection in UI::detectClientType()
+    $savedGet = $_GET;
+    $savedPost = $_POST;
+    $savedServer = $_SERVER;
+
+    $_GET = ['format' => 'cbm'];
+    $_POST = [];
+    unset($_SERVER['HTTP_ACCEPT'], $_SERVER['CONTENT_TYPE']);
+    assertTest(\Dimx\UI::detectClientType() === 'c64', "Detects ?format=cbm as 'c64'");
+
+    $_GET = ['format' => 'c64'];
+    assertTest(\Dimx\UI::detectClientType() === 'c64', "Detects ?format=c64 as 'c64'");
+
+    $_GET = ['ui' => 'cbm'];
+    assertTest(\Dimx\UI::detectClientType() === 'c64', "Detects ?ui=cbm as 'c64'");
+
+    $_GET = ['ui' => 'c64'];
+    assertTest(\Dimx\UI::detectClientType() === 'c64', "Detects ?ui=c64 as 'c64'");
+
+    $_GET = [];
+    $_SERVER['HTTP_ACCEPT'] = 'application/x-dimy-cbm';
+    assertTest(\Dimx\UI::detectClientType() === 'c64', "Detects Accept: application/x-dimy-cbm as 'c64'");
+
+    $_GET = $savedGet;
+    $_POST = $savedPost;
+    $_SERVER = $savedServer;
+
+    // 82b. Exact byte-for-byte match against Worked Binary Example in docs/CBMCOMM.md §7
+    $exWorld = new \Dimx\World('ex_cbm', 'Example World');
+    $exPanel = new \Dimx\Panel('ex_panel');
+    $exPanel->addButton(new \Dimx\Ctrl('go', \Dimx\Ctrl::TYPE_BUTTON, 'Go'));
+    $exPanel->addButton(new \Dimx\Ctrl('look', \Dimx\Ctrl::TYPE_BUTTON, 'Look'));
+    // Note: Panel::getAvailableCommands() always appends go, rotl, rotr, rev; subclass stub for §7's exact 2-cmd example
+    $twoCmdPanel = new class('two_cmd') extends \Dimx\Panel {
+        public function getAvailableCommands(): array
+        {
+            return ['go', 'look'];
+        }
+    };
+    $exWorld->defaultPanel = $twoCmdPanel;
+
+    $exRoom = new \Dimx\Room($exWorld, 'Sandy Beach', 'beach', 'Waves lap the shore.');
+    $exTarget = new \Dimx\Room($exWorld, 'Dunes', 'dunes', 'Sand dunes.');
+    $exWorld->addRoom($exRoom, true);
+    $exWorld->addRoom($exTarget);
+
+    $exLink = new \Dimx\Link($exWorld, 'North Path', 'path1', $exRoom, $exTarget, true, 'N');
+    $exWorld->addLink($exLink);
+
+    $exItem = new \Dimx\Item($exWorld, 'a shell', 'shell', 'Pretty shell.');
+    $exItem->moveTo($exRoom, null, true, true);
+    $exWorld->items['shell'] = $exItem;
+
+    $exPlayer = new \Dimx\Player($exWorld, 'Commodore', 'p_c64');
+    $exPlayer->facing = 'N';
+    $exPlayer->score = 10;
+    $exPlayer->setProperty('Score', 10);
+    $exPlayer->setPanel($twoCmdPanel);
+    $exPlayer->moveTo($exRoom, null, true, true);
+    $exPlayer->deliverMessage('Surfer', 'Hi 1');
+    $exPlayer->deliverMessage('Surfer', 'Hi 2');
+
+    $uiC64 = new \Dimx\UIc64($exPlayer);
+    $uiC64->setEncoding('petscii');
+    $workedWire = $uiC64->buildPacket([
+        'world'    => $exWorld,
+        'player'   => $exPlayer,
+        'room'     => $exRoom,
+        'messages' => ['You arrive.'],
+        'chat'     => $exPlayer->getMessages(),
+    ]);
+
+    $expectedHex = strtolower(str_replace([' ', "\n", "\r"], '',
+        '00 8F '
+        . '43 42 4D 31 01 00 00 4E 02 00 8F 00 20 00 49 00 56 00 6A 00 6B 00 7B 00 85 00 86 00 00 00 00 00 '
+        . '05 42 45 41 43 48 '
+        . '0B D3 41 4E 44 59 20 C2 45 41 43 48 '
+        . '00 '
+        . '14 00 D7 41 56 45 53 20 4C 41 50 20 54 48 45 20 53 48 4F 52 45 2E '
+        . '0B 00 D9 4F 55 20 41 52 52 49 56 45 2E '
+        . '01 4E 01 05 50 41 54 48 31 0A CE 4F 52 54 48 20 D0 41 54 48 '
+        . '00 '
+        . '01 00 05 53 48 45 4C 4C 07 41 20 53 48 45 4C 4C '
+        . '01 05 D3 43 4F 52 45 02 31 30 '
+        . '00 '
+        . '02 02 47 4F 04 4C 4F 4F 4B'
+    ));
+    assertTest(strlen($workedWire) === 145, 'Worked example wire length is exactly 145 bytes (2B PRG + 143B payload)');
+    assertTest(bin2hex($workedWire) === $expectedHex, 'Worked example matches docs/CBMCOMM.md §7 byte-for-byte');
+
+    // 82c. PETSCII & ASCII sanitization, underscores, HTML tags, accented UTF-8, and control-code safety
+    $dirtyText = "<b>Café &amp; Résumé</b><br/>Key: key_brass\x13\x93 — “Hello” `world` {ok}|~\\";
+    $petsciiEncoded = $uiC64->encodePetscii($dirtyText, true);
+    assertTest(
+        !str_contains($petsciiEncoded, "\x13") && !str_contains($petsciiEncoded, "\x93"),
+        'PETSCII encoder strips dangerous C64 cursor/clear-screen control codes (0x13, 0x93)'
+    );
+    assertTest(
+        str_contains($petsciiEncoded, "\x5F"),
+        'PETSCII encoder preserves 0x5F underscore byte for Meatloaf URL/ID round-trip'
+    );
+    $roundTripped = $petsciiToAscii($petsciiEncoded);
+    assertTest(
+        $roundTripped === "Cafe & Resume\nKey: key_brass - \"Hello\" 'world' (ok)/-/",
+        'PETSCII encoder strips HTML, converts <br/> to CR ($0D), transliterates UTF-8, and maps punctuation safely'
+    );
+
+    // 82d. Fair-play parity, openable/container item flags, panoramic room, inventory, and ASCII mode
+    $exWorld->imagesFolder = 'https://server.test/pics';
+    $exRoom->images['N'] = new \Dimx\Image('scene_01.jpg', 320, 200);
+    $exRoom->images['E'] = new \Dimx\Image('https://server.test/pics/scene_east.jpg', 320, 200);
+
+    $chest = new \Dimx\Item($exWorld, 'Wooden Chest', 'chest_1', 'A chest.');
+    $chest->setProperty('open', 1);
+    $chest->moveTo($exRoom, null, true, true);
+    $exWorld->items['chest_1'] = $chest;
+
+    $keyInside = new \Dimx\Item($exWorld, 'a brass key', 'key_brass', 'Shiny.');
+    $keyInside->pickable = true;
+    $keyInside->moveTo($chest, null, true, true);
+    $exWorld->items['key_brass'] = $keyInside;
+
+    $hiddenGem = new \Dimx\Item($exWorld, 'Secret Gem', 'gem_hidden', 'Hidden.');
+    $hiddenGem->hidden = true;
+    $hiddenGem->moveTo($exRoom, null, true, true);
+    $exWorld->items['gem_hidden'] = $hiddenGem;
+
+    $npc = new \Dimx\Character($exWorld, 'the surfer', 'surfer', 'Chill NPC.');
+    $npc->moveTo($exRoom, null, true, true);
+    $exWorld->characters['surfer'] = $npc;
+
+    $otherHuman = new \Dimx\Player($exWorld, 'Alice', 'p_alice');
+    $otherHuman->moveTo($exRoom, null, true, true);
+    $exWorld->players['p_alice'] = $otherHuman;
+
+    $bag = new \Dimx\Item($exWorld, 'Leather Bag', 'bag_inv', 'Bag.');
+    $bag->setProperty('open', 0);
+    $bag->moveTo($exPlayer, null, true, true);
+
+    $exPlayer->setProperty('secretLower', 999);
+    $exPlayer->setProperty('Health', 95);
+
+    $uiC64->setEncoding('ascii');
+    $asciiWire = $uiC64->buildPacket([
+        'world'    => $exWorld,
+        'player'   => $exPlayer,
+        'room'     => $exRoom,
+        'messages' => ['<p>Line one</p>', '<div>Line <b>two</b></div>'],
+        'chat'     => $exPlayer->getMessages(),
+    ]);
+    $unpacked = $unpackCbm($asciiWire);
+
+    assertTest($unpacked['load_addr'] === 0x8F00, 'PRG load header unpacks to $8F00');
+    assertTest($unpacked['header']['magic'] === 'CBM1' && $unpacked['header']['version'] === 1, 'Header magic is CBM1 and version is 1');
+    assertTest($unpacked['header']['payload_len'] === $unpacked['actual_payload_len'], 'Header payload_len matches exact payload byte count');
+    assertTest(($unpacked['header']['flags'] & \Dimx\UIc64::FLAG_ENC_ASCII) !== 0, 'ENC_ASCII flag ($10) is set when enc=ascii');
+    assertTest(($unpacked['header']['flags'] & \Dimx\UIc64::FLAG_HAS_SEVERAL_FACES) !== 0, 'HAS_SEVERAL_FACES flag ($01) is set for panoramic room');
+    assertTest($unpacked['room']['image_url'] === 'https://server.test/pics/scene_01.jpg', 'Relative room image resolves against world->imagesFolder');
+    assertTest($unpacked['console'] === "Line one\nLine two", 'Console lines strip HTML and join cleanly');
+
+    // Fair-play checks: hidden item omitted, character flags=0 for both NPC and human player, lowercase attribute omitted
+    $itemById = [];
+    foreach ($unpacked['items'] as $it) {
+        $itemById[$it['id']] = $it;
+    }
+    assertTest(!isset($itemById['gem_hidden']), 'Hidden room items are excluded from Section 5');
+    assertTest(
+        isset($itemById['chest_1']) && $itemById['chest_1']['flags'] === (\Dimx\UIc64::ITEM_FLAG_OPENABLE | \Dimx\UIc64::ITEM_FLAG_OPEN),
+        'Openable open container has flags IS_OPENABLE | IS_OPEN ($03)'
+    );
+    assertTest(
+        isset($itemById['key_brass']) && $itemById['key_brass']['flags'] === \Dimx\UIc64::ITEM_FLAG_INSIDE_CONTAINER,
+        'Non-openable item inside open container has flag INSIDE_CONTAINER ($04) only'
+    );
+    assertTest(count($unpacked['chars']) === 2, 'Section 4 includes NPC and other player (excluding self)');
+    assertTest(
+        $unpacked['chars'][0]['flags'] === 0 && $unpacked['chars'][1]['flags'] === 0,
+        'Section 4 occupant flags are strictly $00 (never leaking is_player)'
+    );
+    assertTest(
+        isset($unpacked['stats']['Score'], $unpacked['stats']['Health']) && !isset($unpacked['stats']['secretLower']),
+        'Section 6 exposes only capitalized stats matching UIbot/UIhtml'
+    );
+    assertTest(
+        count($unpacked['inv']) === 1 && $unpacked['inv'][0]['id'] === 'bag_inv' && $unpacked['inv'][0]['flags'] === \Dimx\UIc64::ITEM_FLAG_OPENABLE,
+        'Section 7 carries closed openable inventory item with IS_OPENABLE ($01) and IS_OPEN=0'
+    );
+
+    // 82e. Status codes (LOGIN_REQUIRED=2, LOCK_BUSY=3, LOGGED_OUT=4, DEAD=5)
+    $uiC64->setEncoding('petscii');
+    ob_start();
+    $uiC64->renderLogin('Session expired.');
+    $loginWire = ob_get_clean();
+    $uLogin = $unpackCbm($loginWire);
+    assertTest(
+        $uLogin['header']['status'] === \Dimx\UIc64::STATUS_LOGIN_REQUIRED
+        && $uLogin['header']['off_room'] === 0
+        && $uLogin['console'] === 'Session expired.',
+        'renderLogin emits status=2 (LOGIN_REQUIRED) with off_room=0 and message in off_console'
+    );
+
+    $lockWire = $uiC64->buildPacket(['world' => $exWorld, 'player' => $exPlayer, 'lockError' => true]);
+    $uLock = $unpackCbm($lockWire);
+    assertTest(
+        $uLock['header']['status'] === \Dimx\UIc64::STATUS_LOCK_BUSY && $uLock['header']['off_room'] === 0,
+        'lockError emits status=3 (LOCK_BUSY) with off_room=0'
+    );
+
+    $logoutWire = $uiC64->buildPacket(['world' => $exWorld, 'player' => $exPlayer, 'logged_out' => true, 'reset' => true, 'messages' => ['Goodbye!']]);
+    $uLogout = $unpackCbm($logoutWire);
+    assertTest(
+        $uLogout['header']['status'] === \Dimx\UIc64::STATUS_LOGGED_OUT
+        && ($uLogout['header']['flags'] & \Dimx\UIc64::FLAG_WORLD_RESET) !== 0
+        && $uLogout['header']['off_room'] === 0
+        && $uLogout['console'] === 'Goodbye!',
+        'logged_out + reset emits status=4 (LOGGED_OUT), WORLD_RESET flag ($04), and off_room=0'
+    );
+
+    $deadWire = $uiC64->buildPacket(['world' => $exWorld, 'player' => $exPlayer, 'is_dead' => true, 'messages' => ['Game over.']]);
+    $uDead = $unpackCbm($deadWire);
+    assertTest(
+        $uDead['header']['status'] === \Dimx\UIc64::STATUS_DEAD && $uDead['header']['off_room'] === 0 && $uDead['console'] === 'Game over.',
+        'is_dead emits status=5 (DEAD) with final messages in off_console and off_room=0'
+    );
+
+    // 82f. 4,096-byte cap and §4.2 priority truncation order
+    $hugeRoom = new \Dimx\Room($exWorld, 'Huge Hall', 'huge_hall', str_repeat('RoomDescWord ', 120)); // ~1,560 B
+    $exWorld->addRoom($hugeRoom);
+    for ($k = 1; $k <= 25; $k++) {
+        $extra = new \Dimx\Item($exWorld, "Bulk Item Number {$k}", "bulk_itm_{$k}", 'Desc');
+        $extra->moveTo($hugeRoom, null, true, true);
+    }
+    $exPlayer->moveTo($hugeRoom, null, true, true);
+
+    $uiC64->setMaxPayload(4096);
+    $hugeConsole = [str_repeat('OldConsoleLine ', 180) . 'TAIL_MARKER_END']; // ~2,715 B (total ~5,200 B > 4,096 B)
+    $truncWire1 = $uiC64->buildPacket([
+        'world'    => $exWorld,
+        'player'   => $exPlayer,
+        'room'     => $hugeRoom,
+        'messages' => $hugeConsole,
+    ]);
+    $uTrunc1 = $unpackCbm($truncWire1);
+    assertTest(
+        $uTrunc1['actual_payload_len'] <= 4096
+        && ($uTrunc1['header']['flags'] & \Dimx\UIc64::FLAG_TRUNCATED) !== 0,
+        'Oversized turn is capped to <= 4096 bytes with TRUNCATED flag ($08) set'
+    );
+    assertTest(
+        str_starts_with($uTrunc1['console'], '...') && str_ends_with($uTrunc1['console'], 'TAIL_MARKER_END')
+        && !str_ends_with($uTrunc1['room']['desc'], '...'),
+        'Truncation Priority 1 trims console_text (keeping tail with ...) before touching room_desc'
+    );
+
+    // Now force room_desc + items truncation with max=512
+    $uiC64->setMaxPayload(512);
+    $truncWire2 = $uiC64->buildPacket([
+        'world'    => $exWorld,
+        'player'   => $exPlayer,
+        'room'     => $hugeRoom,
+        'messages' => ['Console msg'],
+    ]);
+    $uTrunc2 = $unpackCbm($truncWire2);
+    assertTest(
+        $uTrunc2['actual_payload_len'] <= 512
+        && ($uTrunc2['header']['flags'] & \Dimx\UIc64::FLAG_TRUNCATED) !== 0
+        && count($uTrunc2['items']) < 25,
+        'Tight max=512 budget truncates console/room_desc and cleanly caps item records at whole boundaries without corruption'
+    );
+
+    // 82g. End-to-end multiplayer.php gateway hybrid flow via PHP CLI subprocess
+    $runnerScript = sys_get_temp_dir() . '/dimx_cbm_runner_' . getmypid() . '.php';
+    $gatewayRunner = static function (array $getParams) use ($runnerScript): string {
+        $script = "<?php\n"
+            . '$_GET = ' . var_export($getParams, true) . ";\n"
+            . "\$_POST = [];\n"
+            . "\$_REQUEST = \$_GET;\n"
+            . "\$_SERVER['REQUEST_METHOD'] = 'GET';\n"
+            . "\$_SERVER['DIMX_WORLD_ID'] = 'cbm_e2e_test';\n"
+            . "\$_SERVER['DIMX_WORLD_FILE'] = " . var_export(__DIR__ . '/../docs/dxw-examples/world2.dxw', true) . ";\n"
+            . "ob_start();\n"
+            . "register_shutdown_function(static function (): void {\n"
+            . "    \$raw = ob_get_clean();\n"
+            . "    echo bin2hex((string)\$raw);\n"
+            . "});\n"
+            . 'require ' . var_export(__DIR__ . '/multiplayer.php', true) . ";\n";
+        file_put_contents($runnerScript, $script);
+        $hex = trim((string)shell_exec(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg($runnerScript)));
+        return ($hex !== '' && (strlen($hex) % 2 === 0)) ? (string)hex2bin($hex) : '';
+    };
+
+    @$pm->resetWorld('cbm_e2e_test');
+
+    // Step 1: Unauthenticated ?format=cbm request returns binary status=2 (LOGIN_REQUIRED)
+    $unauthBytes = $gatewayRunner(['format' => 'cbm', 'cmd' => 'look']);
+    $uUnauth = $unpackCbm($unauthBytes);
+    assertTest(
+        $uUnauth['header']['status'] === \Dimx\UIc64::STATUS_LOGIN_REQUIRED,
+        'multiplayer.php?format=cbm without session returns valid CBMCOMM packet with status=2 (LOGIN_REQUIRED)'
+    );
+
+    // Step 2: Login via UIbot JSON to obtain session_id, then execute ?format=cbm&session_id=<SID>&cmd=look
+    $loginJsonRaw = $gatewayRunner([
+        'format'   => 'bot',
+        'username' => 'C64Hero',
+        'password' => 'commodore64',
+        'cmd'      => 'login',
+    ]);
+    $loginJson = json_decode($loginJsonRaw, true);
+    $sid = is_array($loginJson) ? (string)($loginJson['session_id'] ?? '') : '';
+    assertTest($sid !== '', 'Hybrid login via UIbot returns valid session_id for C64 client');
+
+    $turnBytes = $gatewayRunner([
+        'format'     => 'cbm',
+        'session_id' => $sid,
+        'cmd'        => 'look',
+    ]);
+    $uTurn = $unpackCbm($turnBytes);
+    assertTest(
+        $uTurn['header']['status'] === \Dimx\UIc64::STATUS_OK
+        && is_array($uTurn['room'])
+        && $uTurn['room']['id'] !== ''
+        && is_array($uTurn['cmds'])
+        && in_array('look', $uTurn['cmds'], true),
+        'Hybrid GET multiplayer.php?format=cbm&session_id=<SID>&cmd=look returns live room snapshot in CBMCOMM binary'
+    );
+
+    // Step 3: Fallback stateless credentials via ?format=c64&username=...&password=...&cmd=look
+    $fallbackBytes = $gatewayRunner([
+        'format'   => 'c64',
+        'username' => 'C64Hero',
+        'password' => 'commodore64',
+        'cmd'      => 'look',
+    ]);
+    $uFallback = $unpackCbm($fallbackBytes);
+    assertTest(
+        $uFallback['header']['status'] === \Dimx\UIc64::STATUS_OK
+        && is_array($uFallback['room'])
+        && $uFallback['room']['id'] === $uTurn['room']['id'],
+        'Stateless fallback GET multiplayer.php?format=c64&username=...&password=...&cmd=look succeeds for active player'
+    );
+
+    @$pm->resetWorld('cbm_e2e_test');
+    @unlink($runnerScript);
 }
 
 // Clean up test worlds

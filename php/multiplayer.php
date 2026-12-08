@@ -38,6 +38,7 @@ use Dimx\UI;
 use Dimx\UIhtml;
 use Dimx\UIjson;
 use Dimx\UIbot;
+use Dimx\UIc64;
 use Dimx\GameEngine;
 use Dimx\PersistenceManager;
 
@@ -64,7 +65,13 @@ $resetWorld    = $input['reset'] || (isset($_GET['reset']) && $_GET['reset'] ===
 $clientType     = UI::detectClientType();
 $sessionUser    = (string)($_SESSION['dimx_player'] ?? '');
 $activeUsername = !empty($requestedUser) ? $requestedUser : $sessionUser;
-$ui             = ($clientType === 'json') ? $createBotUi($activeUsername) : new UIhtml();
+if ($clientType === 'c64') {
+    $ui = new UIc64();
+} elseif ($clientType === 'json') {
+    $ui = $createBotUi($activeUsername);
+} else {
+    $ui = new UIhtml();
+}
 
 // 4. Single authoritative world per installation (configured strictly on server, with query/session fallback)
 $worldFile = $_SERVER['DIMX_WORLD_FILE'] ?? $_ENV['DIMX_WORLD_FILE'] ?? ($config['world_file'] ?? $config['default_world'] ?? null);
@@ -151,7 +158,7 @@ $sessionUser     = (string)($_SESSION['dimx_player'] ?? '');
 $isAuthenticated = !empty($_SESSION['dimx_authenticated']);
 $numericId       = $_SESSION['dimx_numeric_id'] ?? null;
 $sessionEngineId = $_SESSION['dimx_engine_player_id'] ?? null;
-$isBot           = ($clientType === 'json');
+$isBot           = ($clientType === 'json' || $clientType === 'c64');
 $isNewLogin      = false;
 
 if ($requestedSkin !== '') {
@@ -344,10 +351,17 @@ if (!empty($result['logged_out']) || !empty($result['is_dead']) || !empty($resul
 
 // If a HOOKS command produced direct HTML output, return it immediately without UIhtml wrapper
 if (isset($result['direct_html'])) {
-    header('Content-Type: text/html; charset=utf-8');
-    header('Cache-Control: no-store');
-    echo $result['direct_html'];
-    exit;
+    if ($ui instanceof UIc64) {
+        $result['messages'] = array_merge(
+            is_array($result['messages'] ?? null) ? $result['messages'] : [],
+            [(string)$result['direct_html']]
+        );
+    } else {
+        header('Content-Type: text/html; charset=utf-8');
+        header('Cache-Control: no-store');
+        echo $result['direct_html'];
+        exit;
+    }
 }
 
 // If view is msgs, return JSON payload immediately matching DimensioneX/chat poll format

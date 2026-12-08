@@ -1,0 +1,480 @@
+# DimensioneY CBMCOMM Protocol Specification (v1)
+
+> **Status:** Draft Specification v1.0 (Client/Server Contract)
+> **Target Audience:** Server-side PHP developers implementing the `UIcbm` presentation layer in DimensioneY, and retro client developers (Commodore 64 + Meatloaf, FujiNet, WiC64, Ultimate-II+, VIC-20/C128) implementing the binary turn client.
+
+---
+
+## 1. Purpose & Design Philosophy
+
+On a 1 MHz 8-bit computer such as the **Commodore 64** equipped with a **Meatloaf** (or similar IEC-to-HTTP network device), parsing a full JSON response turn-by-turn requires dozens of sequential IEC round-trips (`J /ROOM/NAME`, `J /ROOM/ITEMS/0/NAME`, `J /ROOM/ITEMS/0/ID`, etc.). Each query incurs IEC bus latency and adds fragile string-checking logic in Commodore BASIC V2.
+
+**CBMCOMM** solves this by replacing the JSON response for **recurrent gameplay moves** with a **single, compact, pre-encoded binary packet** served over HTTP in one reply and loaded straight into a dedicated C64 RAM buffer (`$8F00–$9EFF`).
+
+### Division of Responsibilities (Hybrid Architecture)
+To minimize complexity on both ends, CBMCOMM is intentionally scoped to the hot gameplay loop:
+
+| Phase | Transport / UI | Rationale |
+|---|---|---|
+| **Login / Session Start** (`cmd=login`) | Existing **JSON (`UIbot`)** | Runs once per session; returns `session_id` (`SI$`). |
+| **Recurrent Gameplay Moves** (`look`, `go`, `pick`, `drop`, `open`, `close`, `use`, `use2`, `give`, `say`, `search`, `enter`, `exit`, `rotl`, `rotr`, `rev`, `inv`, `save`, `logout`, custom panel commands) | **CBMCOMM Binary (`UIcbm`)** | Single HTTP GET request → single binary file loaded directly to `$8F00`. Zero JSON parsing. |
+| **Reading / Dismissing Chat Inbox** (`read` / `popmsg`) | Existing **JSON (`UIbot`)** | Triggered only when the player checks inbox (alerted by CBMCOMM's `msg_count` header byte). |
+| **Scene Image Download** (`image`) | Existing **`getc64image.php`** | Uses the `image_url` unpacked directly from the CBMCOMM packet. |
+
+### Core Principles
+1. **Server does the heavy lifting:** HTML stripping, entity decoding, UTF-8 transliteration, and ASCII-to-PETSCII conversion all happen in PHP on the server.
+2. **One HTTP call, one binary blob:** No multi-request field querying.
+3. **Position-independent offsets + PRG load header:** Starts with a 2-byte Commodore PRG load address (`$00, $8F` = `$8F00`) so it works natively with both KERNAL `LOAD` (`$FFD5`) and BASIC `OPEN 2,8,3` streaming. All internal offsets are relative to the packet start (`BA`).
+4. **BASIC V2 first, 6502 ML ready:** No compression, no varints, no bit-packed strings. Unpacking uses plain `PEEK`, 1-byte length-prefixed strings (`L8-string`), and 16-bit little-endian offsets — trivial in BASIC V2 and effortless to port to 6502 machine language later.
+5. **Fair-play parity with `UIbot`:** Never leaks `is_player`, hidden exit destinations (`target_room_id`), or unrevealed item internals (`pickable`, `volume`).
+
+---
+
+## 2. HTTP Request & Transport Specification
+
+### 2.1 Endpoint & Method
+CBMCOMM uses the **same** DimensioneY gateway (`multiplayer.php`), selected via `format=cbm` (or `Accept: application/x-dimy-cbm`):
+
+```http
+GET https://<host>/<path>/multiplayer.php?format=cbm&session_id=<SID>&cmd=<CMD>&param=<P1>&target=<P2>
+```
+
+- **Primary Method:** `HTTP GET` with URL-encoded query parameters.
+  - Why `GET`? On Meatloaf and similar IEC network adapters, an `HTTP GET` URL can be opened directly as a raw binary stream (`OPEN 2,8,3,URL$`) or loaded directly into RAM via KERNAL `LOAD` with **zero custom HTTP headers and zero request body framing**.
+- **Optional Method:** `HTTP POST` with `application/x-www-form-urlencoded` body (supported automatically because `UI::parseInput()` merges `$_POST` and `$_GET`).
+
+### 2.2 Query Parameters
+
+| Parameter | Required | Description |
+|---|---|---|
+| `format` | **Yes** | Must be `cbm` (selects `UIcbm` in `UI::detectClientType()`). |
+| `session_id` | **Yes*** | Active PHP session ID obtained during JSON login (`PHPSESSID` alias also accepted). *May be omitted only if `username` and `password` are supplied as fallback credentials.* |
+| `cmd` | **Yes** | Gameplay command verb (e.g., `look`, `go`, `pick`, `use2`, `say`, `logout`). |
+| `param` | No | First argument (`arg0` alias also accepted). URL-encoded (`%20` or `+` for spaces). Omit if empty. |
+| `target` | No | Second argument (`arg1` alias also accepted). URL-encoded. Omit if empty. |
+| `enc` | No | Character encoding of strings in reply: `petscii` (**default**, C64 lowercase/uppercase mode `CHR$(14)`) or `ascii` (for debugging/non-CBM tools). |
+| `max` | No | Optional client buffer cap in bytes (default and hard server maximum: `4096`). |
+
+> **URL Length Note (C64 BASIC V2):** BASIC strings are capped at 255 characters. A typical request (`base_url` ~55 chars + `?format=cbm&session_id=` ~50 chars + `&cmd=say&param=...&target=...`) fits comfortably within 140–220 characters. Clients should omit empty `param`/`target` parameters to save bytes.
+
+### 2.3 HTTP Response Headers
+
+The server **always** replies with a valid CBMCOMM binary packet — even for game-level errors, session expiry (`LOGIN_REQUIRED`), or lock contention (`LOCK_BUSY`) — so the client never has to parse HTML or JSON on the binary channel.
+
+```http
+HTTP/1.1 200 OK
+Content-Type: application/octet-stream
+Content-Length: <2 + payload_len>
+Cache-Control: no-store, no-cache, must-revalidate
+X-Dimy-Protocol: CBM1
+```
+
+> **Important (HTTP Status Codes on Retro Devices):** Some IEC-to-HTTP bridges (including Meatloaf's raw stream channel `OPEN 2,8,3`) abort or return EOF without delivering the body when the HTTP status is `401` or `503`. Therefore, for `format=cbm`, the server **must** return HTTP `200 OK` and communicate `LOGIN_REQUIRED` (`status=2`), `LOCK_BUSY` (`status=3`), or `ERROR` (`status=1`) inside the CBMCOMM binary header (`BA + 5`).
+
+---
+
+## 3. C64 Memory Map & Target Load Area
+
+### 3.1 Target Buffer: `$8F00–$9EFF` (`36608–40703`, 4,096 bytes)
+
+The CBMCOMM binary payload is loaded into **`$8F00–$9EFF`** (exactly **4,096 bytes / 4 KB**).
+
+| Address Range | Decimal | Size | Owner / Purpose |
+|---|---|---|---|
+| `$0000–$03FF` | `0–1023` | 1 KB | Zero page, stack, KERNAL/BASIC vectors, cassette buffer |
+| `$0400–$07FF` | `1024–2047` | 1 KB | Default C64 Text Screen RAM |
+| `$0801–$8EFF` | `2049–36607` | 34.75 KB | BASIC V2 program, variables, arrays, and string heap (`MEMSIZ` lowered to `$8F00` via `POKE 55,0 : POKE 56,143 : CLR`) |
+| **`$8F00–$9EFF`** | **`36608–40703`** | **4 KB** | **CBMCOMM Packet Buffer (read directly via BASIC `PEEK()` or 6502 ML)** |
+| `$9F00–$9FFF` | `40704–40959` | 256 B | Protected credentials saved by `program1.bas` (`DYX`, URL, user, pass) — **untouched** |
+| `$A000–$BFFF` | `40960–49151` | 8 KB | BASIC ROM (unsuitable for BASIC `PEEK()` because ROM shadows RAM) |
+| `$C000–$CFFF` | `49152–53247` | 4 KB | Scene image viewer (`$C000–$C3E7` Screen RAM, `$C400–$C4FF` 6502 loader, `$CC00–$CFE7` Color RAM backup) — **untouched** |
+| `$D000–$DFFF` | `53248–57343` | 4 KB | I/O (VIC-II, SID, CIA1/2, Color RAM `$D800–$DBFF`) |
+| `$E000–$FFFF` | `57344–65535` | 8 KB | KERNAL ROM / Scene image Bitmap RAM underneath (`$E000–$FF3F`) — **untouched** |
+
+### 3.2 Why `$8F00–$9EFF`?
+1. **Directly readable by BASIC `PEEK()`:** No ROM banking required (unlike `$A000–$BFFF` or `$E000–$FFFF`).
+2. **Zero conflict with `program1.bas` credentials:** Sits immediately below `$9F00` with no gap.
+3. **Zero conflict with the `image` viewer:** Opening a room scene image uses `$C000–$CFFF` and `$E000–$FF3F`, leaving the CBMCOMM room snapshot completely intact in `$8F00–$9EFF` after returning to text mode.
+4. **Generous BASIC space:** BASIC keeps 34.75 KB (`$0801–$8EFF`), more than 3× the size of `program2.bas`.
+5. **KERNAL `LOAD` compatible:** `$8F00` is ordinary RAM; KERNAL `LOAD` (`$FFD5`) can stream the entire HTTP reply directly into `$8F00` at full IEC speed.
+
+---
+
+## 4. Expected Reply Size & Truncation Policy
+
+### 4.1 Typical vs. Maximum Size
+
+| Component | Typical Size | Busy Room | Notes |
+|---|---:|---:|---|
+| PRG Load Header | 2 B | 2 B | `$00, $8F` (stripped by KERNAL `LOAD`) |
+| Fixed Header & Section Directory | 32 B | 32 B | Always present |
+| Section 1: Room Info (`id`, `name`, `image_url`, `desc`) | 180 B | 550 B | Description typically 80–400 chars |
+| Section 2: Console (`#console`) | 120 B | 600 B | Turn feedback lines joined by `$0D` |
+| Section 3: Exits (1–6 exits) | 80 B | 180 B | ~20–30 B per exit |
+| Section 4: Characters (0–10 occupants) | 60 B | 300 B | ~25–30 B per character |
+| Section 5: Room Items (0–15 items) | 120 B | 450 B | ~25–30 B per item |
+| Section 6: Player Stats (2–8 attributes) | 50 B | 140 B | ~15–20 B per stat |
+| Section 7: Player Inventory (0–15 items) | 100 B | 400 B | ~25–30 B per item |
+| Section 8: Panel Commands (10–20 verbs) | 90 B | 130 B | ~5–7 B per command |
+| **Total Payload** | **~830 B** | **~2,780 B** | **Hard Cap: `4,096 B` (`$1000`)** |
+
+At typical sizes of **0.8–1.8 KB**, a single CBMCOMM transfer over Meatloaf takes a fraction of a second (compared to 20–50 separate JSON IEC queries).
+
+### 4.2 Graceful Truncation Policy (4,096-Byte Cap)
+If a room's serialized payload would exceed `4,096` bytes (`max`), the server **must never** emit a corrupt or overflowing packet. Instead, it sets `flags` bit 3 (`TRUNCATED = $08`) and trims in this strict priority order until `payload_len <= 4096`:
+1. Truncate `console_text` (keeping the tail/most recent lines, or prefixing/suffixing `...`).
+2. Truncate `room_desc` (ending with `...`).
+3. Cap `items`, `occupants`, `inv`, and `stats` lists cleanly at whole record boundaries (never mid-record).
+
+---
+
+## 5. Binary Packing Format
+
+### 5.1 Primitive Data Types
+
+All multi-byte integers are **unsigned little-endian** (6502 native order: `LO` byte first, `HI` byte second; in BASIC: `V = PEEK(P) + 256 * PEEK(P + 1)`).
+
+| Type | Wire Layout | Max Length | BASIC V2 Unpack |
+|---|---|---:|---|
+| `uint8` | 1 byte (`0..255`) | 1 B | `V = PEEK(P) : P = P + 1` |
+| `uint16` | 2 bytes LE (`LO, HI`) | 2 B | `V = PEEK(P) + 256 * PEEK(P + 1) : P = P + 2` |
+| `L8-string` | `uint8 len` + `len` raw bytes | 255 B | Read `L = PEEK(P)`, copy `L` bytes via `CHR$(PEEK(...))`, advance `P = P + 1 + L`. Skipping is `P = P + 1 + PEEK(P)`. |
+| `L16-string` | `uint16 len` + `len` raw bytes | 65535 B | Read `L = PEEK(P) + 256 * PEEK(P + 1)`, stream directly to screen with `PRINT CHR$(PEEK(...));` (avoids BASIC's 255-byte string limit!). |
+
+> **Why `L8-string` instead of null-terminated strings?**
+> In BASIC V2, skipping an unwanted `L8-string` takes **one addition** (`P = P + 1 + PEEK(P)`) instead of a slow character-by-character scan loop. Length-prefixed strings are also immune to stray zero bytes and make 6502 ML loops trivial (`LDY len`).
+
+---
+
+### 5.2 Wire Envelope (2-Byte PRG Load Address)
+
+| Wire Offset | Size | Value | Description |
+|---:|---:|---|---|
+| `0` | 1 | `$00` (`0`) | Target load address low byte (`$8F00` LO) |
+| `1` | 1 | `$8F` (`143`) | Target load address high byte (`$8F00` HI) |
+| `2..N+1` | `N` | Payload | CBMCOMM packet loaded starting at `BA = $8F00` (`36608`) |
+
+All offsets below are measured from **`BA`** (the first byte of the payload, i.e., wire offset `2`, RAM address `$8F00`).
+
+---
+
+### 5.3 Fixed Header & Section Directory (`32` bytes: `BA + 0` .. `BA + 31`)
+
+| Offset (`BA+`) | Size | Type | Field | Description |
+|---:|---:|---|---|---|
+| `0..3` | 4 | bytes | `magic` | Exact signature `$43 $42 $4D $31` (`"CBM1"` in ASCII) |
+| `4` | 1 | `uint8` | `version` | Protocol version: `$01` (`1`) |
+| `5` | 1 | `uint8` | `status` | Response status code (see §5.3.1) |
+| `6` | 1 | `uint8` | `flags` | Response bitmask flags (see §5.3.2) |
+| `7` | 1 | `uint8` | `facing` | Current orientation byte: `$4E` (`'N'`), `$53` (`'S'`), `$45` (`'E'`), `$57` (`'W'`), `$55` (`'U'`), `$44` (`'D'`), or `$00` if none |
+| `8` | 1 | `uint8` | `msg_count` | Number of unread inbound chat messages (`0..255`, clamped at `255`) |
+| `9` | 1 | `uint8` | `reserved` | Reserved (`$00`) |
+| `10..11` | 2 | `uint16` | `payload_len` | Total payload length in bytes from `BA` (max `4096`) |
+| `12..13` | 2 | `uint16` | `off_room` | Offset from `BA` to **Section 1: Room Info** (`0` if absent) |
+| `14..15` | 2 | `uint16` | `off_console` | Offset from `BA` to **Section 2: Console (`#console`)** (`0` if absent) |
+| `16..17` | 2 | `uint16` | `off_exits` | Offset from `BA` to **Section 3: Exits** (`0` if absent) |
+| `18..19` | 2 | `uint16` | `off_chars` | Offset from `BA` to **Section 4: Characters** (`0` if absent) |
+| `20..21` | 2 | `uint16` | `off_items` | Offset from `BA` to **Section 5: Room Items** (`0` if absent) |
+| `22..23` | 2 | `uint16` | `off_stats` | Offset from `BA` to **Section 6: Player Stats** (`0` if absent) |
+| `24..25` | 2 | `uint16` | `off_inv` | Offset from `BA` to **Section 7: Player Inventory** (`0` if absent) |
+| `26..27` | 2 | `uint16` | `off_cmds` | Offset from `BA` to **Section 8: Panel Commands** (`0` if absent) |
+| `28..31` | 4 | bytes | `reserved2` | Reserved for future expansion (`$00 $00 $00 $00`) |
+
+#### 5.3.1 `status` Codes (`BA + 5`)
+
+| Value | Name | Meaning & Required Client Action |
+|---:|---|---|
+| `0` | `OK` | Command succeeded; all applicable sections are populated. |
+| `1` | `ERROR` | General error; human-readable error text is in Section 2 (`off_console`). |
+| `2` | `LOGIN_REQUIRED` | Session expired or unauthenticated; client should re-login via JSON (`UIbot`) and retry the move. |
+| `3` | `LOCK_BUSY` | Server world lock contention (equivalent to HTTP 503); client should pause ~250 ms and retry. |
+| `4` | `LOGGED_OUT` | Player successfully logged out (`off_room = 0`); client exits game loop. |
+| `5` | `DEAD` | Player died; final messages are in Section 2 (`off_console`), `off_room = 0`. |
+
+#### 5.3.2 `flags` Bitmask (`BA + 6`)
+
+| Bit | Mask | Name | Description |
+|---:|---:|---|---|
+| `0` | `$01` (`1`) | `HAS_SEVERAL_FACES` | `1` if the current room supports 360° panoramic rotation (`rotl`, `rotr`, `rev`). |
+| `1` | `$02` (`2`) | `IN_VEHICLE` | `1` if the player is currently inside a vehicle. |
+| `2` | `$04` (`4`) | `WORLD_RESET` | `1` if the world was reset since the last move. |
+| `3` | `$08` (`8`) | `TRUNCATED` | `1` if the server had to trim data to fit the 4,096-byte cap. |
+| `4` | `$10` (`16`) | `ENC_ASCII` | `0` = C64 lowercase-mode PETSCII (`CHR$(14)`), `1` = plain ASCII (`enc=ascii`). |
+| `5..7` | `$E0` | Reserved | Always `0`. |
+
+> **Note on `facing` (`BA + 7`) and exit `direction`:** Always encoded as uppercase ASCII letter codes (`$4E`=`N`, `$53`=`S`, `$45`=`E`, `$57`=`W`, `$55`=`U`, `$44`=`D`). In C64 BASIC V2, `ASC("N")` is `78` (`$4E`), so `CHR$(PEEK(BA + 7))` directly compares equal to `"N"`, `"S"`, `"E"`, `"W"`, `"U"`, `"D"`!
+
+---
+
+### 5.4 Section Layouts
+
+If a section is omitted (for example, `off_room = 0` on `LOGIN_REQUIRED` or `LOGGED_OUT`), its offset in the header is `0`. Otherwise, the section starts at `BA + offset` and is packed sequentially with **no alignment padding**.
+
+#### Section 1: Room Info (`off_room`)
+| Field | Type | Description |
+|---|---|---|
+| `room_id` | `L8-string` | Unique room (or vehicle) ID (e.g., `"bungalow"`). |
+| `room_name` | `L8-string` | Display title of the room/vehicle (e.g., `"Bungalow Bedroom"`). |
+| `image_url` | `L8-string` | Full or server-relative URL of the current room/facing JPG image (length `0` if none). Ready to pass directly to `getc64image.php?image=...`. |
+| `room_desc` | `L16-string` | Evaluated room description text (HTML stripped, PETSCII encoded; length `0` if empty). |
+
+#### Section 2: Console (`off_console`)
+| Field | Type | Description |
+|---|---|---|
+| `console_text` | `L16-string` | All `#console` output lines for this turn, HTML-stripped and joined by a single CR (`$0D`). On `status != 0`, contains the error/status message. |
+
+#### Section 3: Exits (`off_exits`)
+| Field | Type | Description |
+|---|---|---|
+| `count` | `uint8` | Number of exits (`0..255`). |
+| *Repeated `count` times:* | | |
+| ↳ `direction` | `uint8` | Cardinal direction byte (`$4E`=`N`, `$53`=`S`, `$45`=`E`, `$57`=`W`, `$55`=`U`, `$44`=`D`, or `$00` if non-cardinal). |
+| ↳ `flags` | `uint8` | Bit 0 (`$01`): `IS_OPEN` (`1` = open, `0` = closed/locked). Bits 1–7: `0`. |
+| ↳ `link_id` | `L8-string` | Exit/link ID for `go <link_id>`, `open <link_id>`, `use2 <key> <link_id>` (e.g., `"door_outside"`). |
+| ↳ `name` | `L8-string` | Human-readable exit name (e.g., `"outside"`). |
+
+#### Section 4: Characters / Occupants (`off_chars`)
+| Field | Type | Description |
+|---|---|---|
+| `count` | `uint8` | Number of other characters/NPCs in the room (`0..255`). Excludes the player. |
+| *Repeated `count` times:* | | |
+| ↳ `flags` | `uint8` | Reserved (`$00`). Fair-play: must **not** reveal whether occupant is a human player or NPC. |
+| ↳ `id` | `L8-string` | Character ID for `say`, `give`, `look` (e.g., `"surfer"`). |
+| ↳ `name` | `L8-string` | Display name (e.g., `"the surfer"`). |
+
+#### Section 5: Room Items (`off_items`)
+| Field | Type | Description |
+|---|---|---|
+| `count` | `uint8` | Number of visible items in the room and inside open containers (`0..255`). |
+| *Repeated `count` times:* | | |
+| ↳ `flags` | `uint8` | Bit 0 (`$01`): `IS_OPENABLE`, Bit 1 (`$02`): `IS_OPEN`, Bit 2 (`$04`): `INSIDE_CONTAINER`. Bits 3–7: `0`. |
+| ↳ `id` | `L8-string` | Item ID for `pick`, `open`, `close`, `use`, `use2`, `look` (e.g., `"key_brass"`). |
+| ↳ `name` | `L8-string` | Display name (e.g., `"a brass key"`). |
+
+#### Section 6: Player Attributes / Stats (`off_stats`)
+Populated from `UIbot::buildPlayerStats($player)` (capitalized attributes matching the HTML STATS panel).
+
+| Field | Type | Description |
+|---|---|---|
+| `count` | `uint8` | Number of visible player attributes (`0..255`). |
+| *Repeated `count` times:* | | |
+| ↳ `key` | `L8-string` | Attribute name (e.g., `"Score"`, `"Health"`). |
+| ↳ `value` | `L8-string` | Stringified value (e.g., `"10"`, `"100"`, `"Healthy"`). |
+
+#### Section 7: Player Inventory (`off_inv`)
+| Field | Type | Description |
+|---|---|---|
+| `count` | `uint8` | Number of items currently carried by the player (`0..255`). |
+| *Repeated `count` times:* | | |
+| ↳ `flags` | `uint8` | Bit 0 (`$01`): `IS_OPENABLE`, Bit 1 (`$02`): `IS_OPEN`. Bits 2–7: `0`. |
+| ↳ `id` | `L8-string` | Item ID for `drop`, `use`, `use2`, `give`, `look`. |
+| ↳ `name` | `L8-string` | Display name. |
+
+#### Section 8: Available Panel Commands (`off_cmds`)
+Populated from the player's active `Panel::getAvailableCommands()` (including any custom commands defined by the world's `.dxw` `PANEL` block).
+
+| Field | Type | Description |
+|---|---|---|
+| `count` | `uint8` | Number of available commands (`0..255`). |
+| *Repeated `count` times:* | | |
+| ↳ `cmd` | `L8-string` | Lowercase command verb (e.g., `"go"`, `"look"`, `"pick"`, `"drop"`, `"open"`, `"use"`, `"use2"`, `"give"`, `"say"`, `"search"`, `"inv"`, `"save"`, `"logout"`). |
+
+---
+
+## 6. Server-Side Text Sanitization & PETSCII Encoding
+
+When `enc=petscii` (the default), the PHP server converts **all `L8-string` and `L16-string` text** before packing, using the following 4-step pipeline:
+
+### Step 1: HTML Cleanup
+1. Convert `<br>`, `<br/>`, `</p>`, `</div>`, `</li>` to `\n`.
+2. Strip remaining HTML tags with `strip_tags()`.
+3. Decode HTML entities with `html_entity_decode($str, ENT_QUOTES | ENT_HTML5, 'UTF-8')`.
+4. Normalize line endings (`\r\n` and `\r` → `\n`), trim leading/trailing whitespace. For single-line fields (`name`, `id`, `image_url`, `key`, `value`, `cmd`), replace any `\n` with a single space.
+
+### Step 2: UTF-8 → Printable ASCII Transliteration
+Map common accented and typographic characters to 7-bit ASCII:
+- `à á â ã ä å` → `a`, `À Á Â Ã Ä Å` → `A`
+- `è é ê ë` → `e`, `È É Ê Ë` → `E`
+- `ì í î ï` → `i`, `Ì Í Î Ï` → `I`
+- `ò ó ô õ ö` → `o`, `Ò Ó Ô Õ Ö` → `O`
+- `ù ú û ü` → `u`, `Ù Ú Û Ü` → `U`
+- `ç` → `c`, `Ç` → `C`, `ñ` → `n`, `Ñ` → `N`
+- `’ ‘` → `'`, `“ ”` → `"`, `– —` → `-`, `…` → `...`, non-breaking space (`\xC2\xA0`) → space (`0x20`)
+- Drop or replace any remaining non-ASCII bytes with `?` (`0x3F`).
+
+### Step 3: ASCII → C64 Lowercase-Mode PETSCII (`CHR$(14)`)
+The C64 client runs in shifted lowercase/uppercase mode (`PRINT CHR$(14)`). Under this mode, the exact byte mapping is:
+
+| ASCII Range | Meaning | PETSCII Output | C64 Display (`CHR$(14)`) & Meatloaf Round-Trip |
+|---|---|---|---|
+| `0x0A` (`\n`) | Newline | `0x0D` (CR) | Prints newline (only allowed in `room_desc` and `console_text`) |
+| `0x20–0x40` | Space, digits, punctuation, `@` | **Unchanged** (`0x20–0x40`) | Identical |
+| `0x41–0x5A` | Uppercase `A–Z` | **`byte + 0x80`** (`0xC1–0xDA`) | Prints `A–Z`; Meatloaf sends back as ASCII `A–Z` |
+| `0x5B–0x5D` | `[`, `\`, `]` | `0x5B`, `0x2F` (`/`), `0x5D` | `[` and `]` identical; `\` mapped to `/` |
+| `0x5E` (`^`) | Caret | `0x5E` | Up-arrow |
+| `0x5F` (`_`) | Underscore | **`0x5F`** (keep!) | Prints `←` on C64, **and Meatloaf maps `$5F` back to `_` in URLs/IDs!** (Critical for IDs like `key_brass` and image URLs!) |
+| `0x60` (`` ` ``) | Backtick | `0x27` (`'`) | Apostrophe |
+| `0x61–0x7A` | Lowercase `a–z` | **`byte - 0x20`** (`0x41–0x5A`) | Prints `a–z`; Meatloaf sends back as ASCII `a–z` |
+| `0x7B–0x7E` | `{`, `|`, `}`, `~` | `(`, `/`, `)`, `-` | Safe printable fallbacks |
+| All other bytes | Control chars | Omitted | Prevents stray C64 cursor/color control codes! |
+
+> **Critical Safety Rule:** Never emit PETSCII control codes (`0x00–0x1F` except `0x0D`, or `0x80–0x9F`, or `0x11/0x13/0x93` cursor/clear codes) inside strings — otherwise a malicious chat/item name could clear or corrupt the C64 screen!
+
+### Step 4: Length Clamping
+For every `L8-string`, clamp byte length to `<= 255` before writing its 1-byte length prefix.
+
+---
+
+## 7. Worked Binary Example
+
+Suppose the player is in room `beach` (`"Sandy Beach"`), facing `N`, with 2 unread messages, no image, description `"Waves lap the shore."`, console `"You arrive."`, 1 open exit (`N`, `path1`, `"North Path"`), 0 characters, 1 item (`shell`, `"a shell"`, flags `0`), 1 stat (`Score` = `10`), 0 inventory items, and 2 commands (`go`, `look`).
+
+```text
+Wire Bytes 0..1 (PRG Load Address -> $8F00):
+  00 8F
+
+Payload at BA = $8F00 (Header: 32 bytes, BA+0 .. BA+31):
+  BA+00: 43 42 4D 31       ; Magic "CBM1"
+  BA+04: 01                ; Version = 1
+  BA+05: 00                ; Status = 0 (OK)
+  BA+06: 00                ; Flags = 0 (PETSCII, not panoramic, not truncated)
+  BA+07: 4E                ; Facing = 'N' ($4E)
+  BA+08: 02                ; msg_count = 2 unread messages
+  BA+09: 00                ; reserved
+  BA+10: 8F 00             ; payload_len = 143 bytes ($008F)
+  BA+12: 20 00             ; off_room    = 32  ($0020)
+  BA+14: 49 00             ; off_console = 73  ($0049)
+  BA+16: 56 00             ; off_exits   = 86  ($0056)
+  BA+18: 6A 00             ; off_chars   = 106 ($006A)
+  BA+20: 6B 00             ; off_items   = 107 ($006B)
+  BA+22: 7B 00             ; off_stats   = 123 ($007B)
+  BA+24: 85 00             ; off_inv     = 133 ($0085)
+  BA+26: 86 00             ; off_cmds    = 134 ($0086)
+  BA+28: 00 00 00 00       ; reserved2
+
+Section 1 — Room Info at BA+32 ($0020):
+  05 42 45 41 43 48                                           ; id   = "beach" (len 5)
+  0B D3 41 4E 44 59 20 C2 45 41 43 48                         ; name = "Sandy Beach" (len 11)
+  00                                                          ; image_url = "" (len 0)
+  14 00 D7 41 56 45 53 20 4C 41 50 20 54 48 45 20 53 48 4F 52 45 2E ; desc = "Waves lap the shore." (len 20 LE)
+
+Section 2 — Console at BA+73 ($0049):
+  0B 00 D9 4F 55 20 41 52 52 49 56 45 2E                      ; "You arrive." (len 11 LE)
+
+Section 3 — Exits at BA+86 ($0056):
+  01                                                          ; count = 1
+  4E 01                                                       ; dir='N', flags=$01 (open)
+  05 50 41 54 48 31                                           ; link_id = "path1"
+  0A CE 4F 52 54 48 20 D0 41 54 48                            ; name    = "North Path"
+
+Section 4 — Characters at BA+106 ($006A):
+  00                                                          ; count = 0
+
+Section 5 — Room Items at BA+107 ($006B):
+  01                                                          ; count = 1
+  00                                                          ; flags = $00
+  05 53 48 45 4C 4C                                           ; id   = "shell"
+  07 41 20 53 48 45 4C 4C                                     ; name = "a shell"
+
+Section 6 — Player Stats at BA+123 ($007B):
+  01                                                          ; count = 1
+  05 D3 43 4F 52 45                                           ; key   = "Score"
+  02 31 30                                                    ; value = "10"
+
+Section 7 — Player Inventory at BA+133 ($0085):
+  00                                                          ; count = 0
+
+Section 8 — Panel Commands at BA+134 ($0086):
+  02                                                          ; count = 2
+  02 47 4F                                                    ; "go"
+  04 4C 4F 4F 4B                                              ; "look"
+
+Total payload = 143 bytes (145 bytes on the wire including PRG header).
+```
+
+---
+
+## 8. C64 Client Unpacking Reference (BASIC V2 & ML Upgrade Path)
+
+### 8.1 Loading the Reply (Pure BASIC V2)
+```basic
+10 IF PEEK(55) <> 0 OR PEEK(56) <> 143 THEN POKE 55, 0 : POKE 56, 143 : CLR
+20 BA = 36608 : REM $8F00
+...
+400 REM --- FETCH CBMCOMM BINARY REPLY INTO $8F00 ---
+405 CLOSE 2 : OPEN 2, 8, 3, QU$
+410 GET#2, A$ : LO = ASC(A$ + CHR$(0))
+415 GET#2, A$ : HI = ASC(A$ + CHR$(0))
+420 AD = BA : REM (OR LO + 256 * HI)
+425 GET#2, A$ : IF ST AND 128 THEN CLOSE 2 : ER = 1 : RETURN
+430 POKE AD, ASC(A$ + CHR$(0)) : AD = AD + 1
+435 IF (ST AND 64) = 0 AND AD < 40704 THEN GOTO 425
+440 CLOSE 2 : ER = 0 : RETURN
+```
+*(Later optimization: replace lines 410–435 with a ~35-byte 6502 `CHKIN`/`CHRIN` loop at `$C500` — just like `program2.bas`'s existing image loader — or a 12-byte KERNAL `LOAD` `$FFD5` stub, reducing load time for a 1.5 KB packet from ~1.5 s in BASIC to <0.15 s!)*
+
+### 8.2 Validating Header & Reading Sections in BASIC V2
+```basic
+500 REM --- VERIFY MAGIC "CBM1" ---
+505 IF PEEK(BA) <> 67 OR PEEK(BA+1) <> 66 OR PEEK(BA+2) <> 77 OR PEEK(BA+3) <> 49 THEN ER = 2 : RETURN
+510 SC = PEEK(BA + 5) : REM STATUS CODE (0=OK, 2=LOGIN_REQUIRED, 3=LOCK_BUSY)
+515 FL = PEEK(BA + 6) : REM FLAGS
+520 FC$ = CHR$(PEEK(BA + 7)) : REM FACING ('N','S','E','W','U','D')
+525 MC = PEEK(BA + 8) : REM UNREAD INBOX MESSAGE COUNT
+...
+600 REM --- HELPER: READ L8-STRING AT POINTER P INTO V$ ---
+605 L = PEEK(P) : P = P + 1 : V$ = ""
+610 IF L = 0 THEN RETURN
+615 FOR K = 0 TO L - 1 : V$ = V$ + CHR$(PEEK(P + K)) : NEXT K
+620 P = P + L : RETURN
+...
+630 REM --- HELPER: PRINT L16-STRING AT POINTER P DIRECTLY ---
+635 L = PEEK(P) + 256 * PEEK(P + 1) : P = P + 2
+640 IF L = 0 THEN RETURN
+645 FOR K = 0 TO L - 1 : PRINT CHR$(PEEK(P + K)); : NEXT K : PRINT
+650 P = P + L : RETURN
+```
+
+### 8.3 Jumping Directly to Any Section (O(1) Seek)
+```basic
+700 REM --- PRINT ROOM ITEMS ---
+705 OF = PEEK(BA + 20) + 256 * PEEK(BA + 21) : IF OF = 0 THEN RETURN
+710 P = BA + OF : IC = PEEK(P) : P = P + 1 : IF IC = 0 THEN RETURN
+715 PRINT "{YEL}ITEMS HERE:"
+720 FOR I = 0 TO IC - 1
+725   FG = PEEK(P) : P = P + 1
+730   GOSUB 600 : II$(I) = V$ : REM ITEM ID
+735   GOSUB 600 : NM$ = V$    : REM ITEM NAME
+740   IF (FG AND 2) <> 0 THEN NM$ = NM$ + " (open)"
+745   PRINT "{WHT}  "; MID$(STR$(I + 1), 2); ". {YEL}"; NM$
+750 NEXT I : RETURN
+```
+
+---
+
+## 9. Server-Side PHP Implementation Guide (DimensioneY)
+
+This section provides a checklist for the developer / AI agent implementing the server side in DimensioneY (`php/`):
+
+1. **Create `php/src/UIcbm.php` (`namespace Dimx; class UIcbm extends UIbot`):**
+   - Set `$this->type = 'cbm';` and force `$this->htmlTolerant = false;`.
+   - Reuse `UIbot`'s fair-play snapshot builders (`buildRoomSnapshot()`, `buildPlayerStats()`, `buildOccupantSnapshot()`, `buildItemSnapshot()`, `buildExitSnapshot()`) plus `Player::$contents` for inventory and `$panel->getAvailableCommands()` for available panel commands.
+   - Override:
+     - `render(array $context): void` — packs the full 8-section CBMCOMM binary and outputs it with HTTP `200 OK` + `Content-Type: application/octet-stream`.
+     - `renderLogin(?string $errorMessage = null, ...): void` — outputs a minimal CBMCOMM packet with `status = 2` (`LOGIN_REQUIRED`) and `$errorMessage` in `off_console` (all other section offsets `0`), HTTP `200 OK`.
+     - `renderError(string $message, int $statusCode = 400): void` — outputs a minimal CBMCOMM packet with `status = 1` (`ERROR`) (or `3` if lock error) and `$message` in `off_console`, HTTP `200 OK`.
+   - Include `encodePetscii(string $utf8): string` implementing §6 (or ASCII when `$_GET['enc'] === 'ascii'`).
+   - Enforce the `4,096`-byte payload limit (respecting optional `$_GET['max']` clamped to `512..4096`) using the truncation order in §4.2.
+   - Prepend the 2-byte PRG load address `"\x00\x8F"` before outputting.
+2. **Hook into `php/src/UI.php` (`UI::detectClientType()`):**
+   - Recognize `$format === 'cbm' || $ui === 'cbm'` or `Accept: application/x-dimy-cbm` and return `'cbm'`.
+3. **Hook into `php/multiplayer.php`:**
+   - When `$clientType === 'cbm'`, instantiate `new UIcbm()`.
+   - Ensure `session_id` from `$_GET['session_id']` (already handled at lines 20–33 of `multiplayer.php`) authenticates the existing session cleanly on `GET` requests.
+   - Ensure `WorldLock` contention (`$lockError === true`) calls `$ui->render(...)` with `status = 3` (`LOCK_BUSY`) and HTTP `200 OK`.
+4. **Testing Checklist:**
+   - Verify magic `"CBM1"`, 2-byte PRG header `00 8F`, exact `payload_len`, and all 8 section offsets against a PHP unpacker unit test.
+   - Verify `enc=petscii` vs `enc=ascii` round-trip for mixed-case names, underscores in IDs/URLs (`key_brass`, `scene_01.jpg`), HTML tags (`<b>`, `<br>`), and accented characters.
+   - Verify `status=2` (`LOGIN_REQUIRED`) when `session_id` is missing/invalid.
+   - Verify `TRUNCATED` flag (`$08`) and `payload_len <= 4096` on an artificially huge room description/console.
+   - Verify fair-play parity: no `is_player`, no `target_room_id`, no `pickable`/`volume`.
