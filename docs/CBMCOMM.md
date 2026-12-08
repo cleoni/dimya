@@ -1,7 +1,7 @@
 # DimensioneY CBMCOMM Protocol Specification (v1)
 
 > **Status:** Draft Specification v1.0 (Client/Server Contract)
-> **Target Audience:** Server-side PHP developers implementing the `UIcbm` presentation layer in DimensioneY, and retro client developers (Commodore 64 + Meatloaf, FujiNet, WiC64, Ultimate-II+, VIC-20/C128) implementing the binary turn client.
+> **Target Audience:** Server-side PHP developers implementing the `UIc64` presentation layer in DimensioneY, and retro client developers (Commodore 64 + Meatloaf, FujiNet, WiC64, Ultimate-II+, VIC-20/C128) implementing the binary turn client.
 
 ---
 
@@ -17,7 +17,7 @@ To minimize complexity on both ends, CBMCOMM is intentionally scoped to the hot 
 | Phase | Transport / UI | Rationale |
 |---|---|---|
 | **Login / Session Start** (`cmd=login`) | Existing **JSON (`UIbot`)** | Runs once per session; returns `session_id` (`SI$`). |
-| **Recurrent Gameplay Moves** (`look`, `go`, `pick`, `drop`, `open`, `close`, `use`, `use2`, `give`, `say`, `search`, `enter`, `exit`, `rotl`, `rotr`, `rev`, `inv`, `save`, `logout`, custom panel commands) | **CBMCOMM Binary (`UIcbm`)** | Single HTTP GET request → single binary file loaded directly to `$8F00`. Zero JSON parsing. |
+| **Recurrent Gameplay Moves** (`look`, `go`, `pick`, `drop`, `open`, `close`, `use`, `use2`, `give`, `say`, `search`, `enter`, `exit`, `rotl`, `rotr`, `rev`, `inv`, `save`, `logout`, custom panel commands) | **CBMCOMM Binary (`UIc64`)** | Single HTTP GET request → single binary file loaded directly to `$8F00`. Zero JSON parsing. |
 | **Reading / Dismissing Chat Inbox** (`read` / `popmsg`) | Existing **JSON (`UIbot`)** | Triggered only when the player checks inbox (alerted by CBMCOMM's `msg_count` header byte). |
 | **Scene Image Download** (`image`) | Existing **`getc64image.php`** | Uses the `image_url` unpacked directly from the CBMCOMM packet. |
 
@@ -33,10 +33,10 @@ To minimize complexity on both ends, CBMCOMM is intentionally scoped to the hot 
 ## 2. HTTP Request & Transport Specification
 
 ### 2.1 Endpoint & Method
-CBMCOMM uses the **same** DimensioneY gateway (`multiplayer.php`), selected via `format=cbm` (or `Accept: application/x-dimy-cbm`):
+CBMCOMM uses the **same** DimensioneY gateway (`multiplayer.php`), selected via `format=c64` (to distinguish Commodore 64 packets from future Commodore platforms such as VIC-20; `format=cbm` and `Accept: application/x-dimy-cbm` are also accepted as aliases):
 
 ```http
-GET https://<host>/<path>/multiplayer.php?format=cbm&session_id=<SID>&cmd=<CMD>&param=<P1>&target=<P2>
+GET https://<host>/<path>/multiplayer.php?format=c64&session_id=<SID>&cmd=<CMD>&param=<P1>&target=<P2>
 ```
 
 - **Primary Method:** `HTTP GET` with URL-encoded query parameters.
@@ -47,7 +47,7 @@ GET https://<host>/<path>/multiplayer.php?format=cbm&session_id=<SID>&cmd=<CMD>&
 
 | Parameter | Required | Description |
 |---|---|---|
-| `format` | **Yes** | Must be `cbm` (selects `UIcbm` in `UI::detectClientType()`). |
+| `format` | **Yes** | Must be `c64` for Commodore 64 clients (selects `UIc64` in `UI::detectClientType()`; `cbm` also accepted as an alias, reserved to avoid ambiguity with future `vic20` mode). |
 | `session_id` | **Yes*** | Active PHP session ID obtained during JSON login (`PHPSESSID` alias also accepted). *May be omitted only if `username` and `password` are supplied as fallback credentials.* |
 | `cmd` | **Yes** | Gameplay command verb (e.g., `look`, `go`, `pick`, `use2`, `say`, `logout`). |
 | `param` | No | First argument (`arg0` alias also accepted). URL-encoded (`%20` or `+` for spaces). Omit if empty. |
@@ -55,7 +55,7 @@ GET https://<host>/<path>/multiplayer.php?format=cbm&session_id=<SID>&cmd=<CMD>&
 | `enc` | No | Character encoding of strings in reply: `petscii` (**default**, C64 lowercase/uppercase mode `CHR$(14)`) or `ascii` (for debugging/non-CBM tools). |
 | `max` | No | Optional client buffer cap in bytes (default and hard server maximum: `4096`). |
 
-> **URL Length Note (C64 BASIC V2):** BASIC strings are capped at 255 characters. A typical request (`base_url` ~55 chars + `?format=cbm&session_id=` ~50 chars + `&cmd=say&param=...&target=...`) fits comfortably within 140–220 characters. Clients should omit empty `param`/`target` parameters to save bytes.
+> **URL Length Note (C64 BASIC V2):** BASIC strings are capped at 255 characters. A typical request (`base_url` ~55 chars + `?format=c64&session_id=` ~50 chars + `&cmd=say&param=...&target=...`) fits comfortably within 140–220 characters. Clients should omit empty `param`/`target` parameters to save bytes.
 
 ### 2.3 HTTP Response Headers
 
@@ -69,7 +69,7 @@ Cache-Control: no-store, no-cache, must-revalidate
 X-Dimy-Protocol: CBM1
 ```
 
-> **Important (HTTP Status Codes on Retro Devices):** Some IEC-to-HTTP bridges (including Meatloaf's raw stream channel `OPEN 2,8,3`) abort or return EOF without delivering the body when the HTTP status is `401` or `503`. Therefore, for `format=cbm`, the server **must** return HTTP `200 OK` and communicate `LOGIN_REQUIRED` (`status=2`), `LOCK_BUSY` (`status=3`), or `ERROR` (`status=1`) inside the CBMCOMM binary header (`BA + 5`).
+> **Important (HTTP Status Codes on Retro Devices):** Some IEC-to-HTTP bridges (including Meatloaf's raw stream channel `OPEN 2,8,3`) abort or return EOF without delivering the body when the HTTP status is `401` or `503`. Therefore, for `format=c64` (and `format=cbm`), the server **must** return HTTP `200 OK` and communicate `LOGIN_REQUIRED` (`status=2`), `LOCK_BUSY` (`status=3`), or `ERROR` (`status=1`) inside the CBMCOMM binary header (`BA + 5`).
 
 ---
 
@@ -456,8 +456,8 @@ Total payload = 143 bytes (145 bytes on the wire including PRG header).
 
 This section provides a checklist for the developer / AI agent implementing the server side in DimensioneY (`php/`):
 
-1. **Create `php/src/UIcbm.php` (`namespace Dimx; class UIcbm extends UIbot`):**
-   - Set `$this->type = 'cbm';` and force `$this->htmlTolerant = false;`.
+1. **Create `php/src/UIc64.php` (`namespace Dimx; class UIc64 extends UIbot`):**
+   - Set `$this->type = 'c64';` and force `$this->htmlTolerant = false;`.
    - Reuse `UIbot`'s fair-play snapshot builders (`buildRoomSnapshot()`, `buildPlayerStats()`, `buildOccupantSnapshot()`, `buildItemSnapshot()`, `buildExitSnapshot()`) plus `Player::$contents` for inventory and `$panel->getAvailableCommands()` for available panel commands.
    - Override:
      - `render(array $context): void` — packs the full 8-section CBMCOMM binary and outputs it with HTTP `200 OK` + `Content-Type: application/octet-stream`.
@@ -467,9 +467,9 @@ This section provides a checklist for the developer / AI agent implementing the 
    - Enforce the `4,096`-byte payload limit (respecting optional `$_GET['max']` clamped to `512..4096`) using the truncation order in §4.2.
    - Prepend the 2-byte PRG load address `"\x00\x8F"` before outputting.
 2. **Hook into `php/src/UI.php` (`UI::detectClientType()`):**
-   - Recognize `$format === 'cbm' || $ui === 'cbm'` or `Accept: application/x-dimy-cbm` and return `'cbm'`.
+   - Recognize `$format === 'c64' || $ui === 'c64' || $format === 'cbm' || $ui === 'cbm'` or `Accept: application/x-dimy-cbm` and return `'c64'`.
 3. **Hook into `php/multiplayer.php`:**
-   - When `$clientType === 'cbm'`, instantiate `new UIcbm()`.
+   - When `$clientType === 'c64'`, instantiate `new UIc64()`.
    - Ensure `session_id` from `$_GET['session_id']` (already handled at lines 20–33 of `multiplayer.php`) authenticates the existing session cleanly on `GET` requests.
    - Ensure `WorldLock` contention (`$lockError === true`) calls `$ui->render(...)` with `status = 3` (`LOCK_BUSY`) and HTTP `200 OK`.
 4. **Testing Checklist:**
