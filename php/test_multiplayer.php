@@ -8198,6 +8198,239 @@ if (shouldRun(82)) {
         'Stateless fallback GET multiplayer.php?format=c64&username=...&password=...&cmd=look succeeds for active player'
     );
 
+    // =========================================================================
+    // 82h–82k. CBM2 Fast Inbox / Messages Packet (§10)
+    // =========================================================================
+    $unpackCbm2 = static function (string $wire) use ($petsciiToAscii): array {
+        assertTest(strlen($wire) >= 18, 'CBM2 wire packet is at least 18 bytes (2B PRG + 16B header)');
+        $loadAddr = unpack('vaddr', substr($wire, 0, 2))['addr'];
+        $payload  = substr($wire, 2);
+        $pLen     = strlen($payload);
+
+        $hdr = unpack(
+            'a4magic/Cversion/Cstatus/Cflags/Ctotal_count/Cmsg_count/Creserved/'
+            . 'vpayload_len/voff_msgs/voff_error',
+            substr($payload, 0, 16)
+        );
+
+        $isAscii = (($hdr['flags'] & \Dimx\UIc64::FLAG_ENC_ASCII) !== 0);
+        $dec = static fn(string $raw): string => $isAscii ? $raw : $petsciiToAscii($raw);
+
+        $readL8 = static function (int &$pos) use ($payload, $dec): string {
+            $len = ord($payload[$pos]);
+            $pos++;
+            $raw = $len > 0 ? substr($payload, $pos, $len) : '';
+            $pos += $len;
+            return $dec($raw);
+        };
+        $readL16 = static function (int &$pos) use ($payload, $dec): string {
+            $len = unpack('vlen', substr($payload, $pos, 2))['len'];
+            $pos += 2;
+            $raw = $len > 0 ? substr($payload, $pos, $len) : '';
+            $pos += $len;
+            return $dec($raw);
+        };
+
+        $msgs = [];
+        if ($hdr['off_msgs'] > 0 && $hdr['msg_count'] > 0) {
+            $p = $hdr['off_msgs'];
+            for ($i = 0; $i < $hdr['msg_count']; $i++) {
+                $flg    = ord($payload[$p++]);
+                $msgId  = $readL8($p);
+                $sender = $readL8($p);
+                $text   = $readL16($p);
+                $msgs[] = [
+                    'flags'  => $flg,
+                    'msg_id' => $msgId,
+                    'sender' => $sender,
+                    'text'   => $text,
+                ];
+            }
+        }
+
+        $error = null;
+        if ($hdr['off_error'] > 0) {
+            $p = $hdr['off_error'];
+            $error = $readL16($p);
+        }
+
+        return [
+            'load_addr'          => $loadAddr,
+            'actual_payload_len' => $pLen,
+            'header'             => $hdr,
+            'messages'           => $msgs,
+            'error'              => $error,
+        ];
+    };
+
+    // 82h. Exact byte-for-byte match against Worked CBM2 Binary Example in docs/CBMCOMM.md §10.5
+    $uiCbm2 = new \Dimx\UIc64($exPlayer);
+    $uiCbm2->setEncoding('petscii');
+    $uiCbm2->setMaxPayload(4096);
+    $workedCbm2Wire = $uiCbm2->buildMessagesPacket([
+        'player' => $exPlayer,
+        'chat'   => [
+            ['id' => 'm1', 'sender' => 'surfer', 'text' => 'Hi!'],
+            ['id' => 'm2', 'sender' => 'guard',  'text' => 'Halt!'],
+        ],
+    ]);
+    $expectedCbm2Hex = strtolower(str_replace([' ', "\n", "\r"], '',
+        '00 8F '
+        . '43 42 4D 32 01 00 00 02 02 00 31 00 10 00 00 00 '
+        . '00 02 4D 31 06 53 55 52 46 45 52 03 00 C8 49 21 '
+        . '00 02 4D 32 05 47 55 41 52 44 05 00 C8 41 4C 54 21'
+    ));
+    assertTest(strlen($workedCbm2Wire) === 51, 'Worked CBM2 example wire length is exactly 51 bytes (2B PRG + 49B payload)');
+    assertTest(bin2hex($workedCbm2Wire) === $expectedCbm2Hex, 'Worked CBM2 example matches docs/CBMCOMM.md §10.5 byte-for-byte');
+
+    // 82i. Empty inbox, error / lock-busy CBM2 states, and whole-record + first-message truncation
+    $emptyCbm2 = $unpackCbm2($uiCbm2->buildMessagesPacket(['player' => $exPlayer, 'chat' => []]));
+    assertTest(
+        $emptyCbm2['header']['magic'] === 'CBM2'
+        && $emptyCbm2['header']['status'] === \Dimx\UIc64::STATUS_OK
+        && $emptyCbm2['header']['total_count'] === 0
+        && $emptyCbm2['header']['msg_count'] === 0
+        && $emptyCbm2['header']['off_msgs'] === 16
+        && $emptyCbm2['header']['off_error'] === 0
+        && $emptyCbm2['actual_payload_len'] === 16,
+        'Empty inbox CBM2 packet has 16-byte payload, off_msgs=16, off_error=0, and 0 records'
+    );
+
+    $lockCbm2 = $unpackCbm2($uiCbm2->buildMessagesPacket(['player' => $exPlayer, 'lockError' => true]));
+    assertTest(
+        $lockCbm2['header']['status'] === \Dimx\UIc64::STATUS_LOCK_BUSY
+        && $lockCbm2['header']['off_msgs'] === 0
+        && $lockCbm2['header']['off_error'] === 16
+        && str_contains((string)$lockCbm2['error'], 'temporarily locked'),
+        'CBM2 lockError packet sets status=3 (LOCK_BUSY), off_msgs=0, and L16 error at off_error=16'
+    );
+
+    // Whole-record truncation when queue exceeds max=512
+    $tenBigMsgs = [];
+    for ($m = 1; $m <= 10; $m++) {
+        $tenBigMsgs[] = [
+            'id'     => "m_{$m}",
+            'sender' => 'TownCrier',
+            'text'   => "Announcement #{$m}: " . str_repeat('News ', 25), // ~145 B each
+        ];
+    }
+    $uiCbm2->setMaxPayload(512);
+    $truncCbm2 = $unpackCbm2($uiCbm2->buildMessagesPacket(['player' => $exPlayer, 'chat' => $tenBigMsgs]));
+    assertTest(
+        $truncCbm2['actual_payload_len'] <= 512
+        && ($truncCbm2['header']['flags'] & \Dimx\UIc64::FLAG_TRUNCATED) !== 0
+        && $truncCbm2['header']['total_count'] === 10
+        && $truncCbm2['header']['msg_count'] > 0
+        && $truncCbm2['header']['msg_count'] < 10
+        && $truncCbm2['messages'][0]['msg_id'] === 'm_1',
+        'CBM2 oversized queue truncates cleanly at whole-record boundary with TRUNCATED flag and msg_count < total_count'
+    );
+
+    // Oversized first message (> maxPayload) truncates text with '...'
+    $giantFirstMsg = [[
+        'id'     => 'm_giant',
+        'sender' => 'Oracle',
+        'text'   => str_repeat('Prophecy ', 100), // ~900 B > 512 B
+    ]];
+    $giantCbm2 = $unpackCbm2($uiCbm2->buildMessagesPacket(['player' => $exPlayer, 'chat' => $giantFirstMsg]));
+    assertTest(
+        $giantCbm2['actual_payload_len'] <= 512
+        && ($giantCbm2['header']['flags'] & \Dimx\UIc64::FLAG_TRUNCATED) !== 0
+        && $giantCbm2['header']['msg_count'] === 1
+        && str_ends_with($giantCbm2['messages'][0]['text'], '...'),
+        'CBM2 truncates single oversized first message text with ... within maxPayload'
+    );
+
+    // 82j. End-to-end multiplayer.php gateway CBM2 inbox flow (unauth, fetch, single-call popmsg + refresh)
+    $unauthMsgsBytes = $gatewayRunner(['format' => 'c64', 'view' => 'msgs']);
+    $uUnauthMsgs = $unpackCbm2($unauthMsgsBytes);
+    assertTest(
+        $uUnauthMsgs['header']['magic'] === 'CBM2'
+        && $uUnauthMsgs['header']['status'] === \Dimx\UIc64::STATUS_LOGIN_REQUIRED
+        && $uUnauthMsgs['header']['off_msgs'] === 0
+        && $uUnauthMsgs['header']['off_error'] === 16
+        && $uUnauthMsgs['error'] !== '',
+        'GET multiplayer.php?format=c64&view=msgs without session returns CBM2 with status=2 (LOGIN_REQUIRED), off_msgs=0, off_error=16'
+    );
+
+    // Have a second player log in to the same room and send 2 chat messages to C64Hero
+    $buddyLoginRaw = $gatewayRunner([
+        'format'   => 'bot',
+        'username' => 'ChatBuddy',
+        'password' => 'buddy123',
+        'cmd'      => 'login',
+    ]);
+    $buddyLogin = json_decode($buddyLoginRaw, true);
+    $buddySid = is_array($buddyLogin) ? (string)($buddyLogin['session_id'] ?? '') : '';
+    assertTest($buddySid !== '', 'Second player ChatBuddy logged in for CBM2 inbox delivery test');
+
+    $gatewayRunner([
+        'format'     => 'bot',
+        'session_id' => $buddySid,
+        'cmd'        => 'say',
+        'param'      => '<b>Hello</b> C64Hero!',
+        'target'     => '*',
+    ]);
+    $gatewayRunner([
+        'format'     => 'bot',
+        'session_id' => $buddySid,
+        'cmd'        => 'say',
+        'param'      => 'Second message café!',
+        'target'     => '*',
+    ]);
+
+    // Verify CBM1 room turn alerts C64Hero via msg_count = 2
+    $c64LookBytes = $gatewayRunner([
+        'format'     => 'c64',
+        'session_id' => $sid,
+        'cmd'        => 'look',
+    ]);
+    $uC64Look = $unpackCbm($c64LookBytes);
+    assertTest(
+        $uC64Look['header']['magic'] === 'CBM1' && $uC64Look['header']['msg_count'] === 2,
+        'CBM1 room packet reports msg_count=2 unread inbound messages'
+    );
+
+    // Fetch awaiting inbox via GET ?format=c64&view=msgs&session_id=<SID>
+    $inboxBytes = $gatewayRunner([
+        'format'     => 'c64',
+        'view'       => 'msgs',
+        'session_id' => $sid,
+    ]);
+    $uInbox = $unpackCbm2($inboxBytes);
+    assertTest(
+        $uInbox['header']['magic'] === 'CBM2'
+        && $uInbox['header']['status'] === \Dimx\UIc64::STATUS_OK
+        && $uInbox['header']['total_count'] === 2
+        && $uInbox['header']['msg_count'] === 2
+        && $uInbox['header']['off_msgs'] === 16
+        && count($uInbox['messages']) === 2
+        && $uInbox['messages'][0]['sender'] === 'ChatBuddy'
+        && str_contains($uInbox['messages'][0]['text'], 'Hello C64Hero!')
+        && str_contains($uInbox['messages'][1]['text'], 'Second message cafe!'),
+        'GET ?format=c64&view=msgs&session_id=<SID> returns CBM2 with 2 HTML-stripped/transliterated messages'
+    );
+
+    // Dismiss first message & refresh inbox in a single round-trip via cmd=popmsg&param=<msg_id>
+    $firstMsgId = $uInbox['messages'][0]['msg_id'];
+    $poppedBytes = $gatewayRunner([
+        'format'     => 'c64',
+        'view'       => 'msgs',
+        'session_id' => $sid,
+        'cmd'        => 'popmsg',
+        'param'      => $firstMsgId,
+    ]);
+    $uPopped = $unpackCbm2($poppedBytes);
+    assertTest(
+        $uPopped['header']['magic'] === 'CBM2'
+        && $uPopped['header']['status'] === \Dimx\UIc64::STATUS_OK
+        && $uPopped['header']['total_count'] === 1
+        && $uPopped['header']['msg_count'] === 1
+        && count($uPopped['messages']) === 1
+        && $uPopped['messages'][0]['msg_id'] === $uInbox['messages'][1]['msg_id'],
+        'Single-round-trip GET ?format=c64&view=msgs&cmd=popmsg&param=<ID> pops message and returns updated CBM2 packet'
+    );
+
     @$pm->resetWorld('cbm_e2e_test');
     @unlink($runnerScript);
 }

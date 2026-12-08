@@ -18,14 +18,23 @@ class UIc64 extends UIbot
     /** 2-byte Commodore PRG load header targeting $8F00 (little-endian: $00, $8F) */
     public const PRG_LOAD_HEADER = "\x00\x8F";
 
-    /** 4-byte CBMCOMM magic signature at BA+0..3 */
+    /** 4-byte CBMCOMM magic signature at BA+0..3 (Room / Status packet) */
     public const MAGIC = 'CBM1';
+
+    /** 4-byte CBMCOMM magic signature at BA+0..3 (Inbox / Messages packet, §10) */
+    public const MAGIC_MSGS = 'CBM2';
 
     /** CBMCOMM protocol version at BA+4 */
     public const VERSION = 1;
 
-    /** Fixed header and section directory byte length (BA+0..31) */
+    /** Fixed header and section directory byte length for CBM1 (BA+0..31) */
     public const HEADER_SIZE = 32;
+
+    /** Fixed header byte length for CBM2 messages packet (BA+0..15, §10.3) */
+    public const MSGS_HEADER_SIZE = 16;
+
+    /** Maximum messages packed per CBM2 packet (§10.2) */
+    public const MAX_MSGS = 10;
 
     /** Payload size bounds (measured from BA, excluding 2-byte PRG load header) */
     public const MIN_MAX_PAYLOAD     = 512;
@@ -948,17 +957,240 @@ class UIc64 extends UIbot
     }
 
     /**
-     * Output wire binary payload with CBMCOMM HTTP headers (§2.3).
+     * Render the player's awaiting messages collection as a CBM2 binary stream (view=msgs, §10).
+     *
+     * @param array<string, mixed> $context
+     */
+    public function renderMessages(array $context): void
+    {
+        $this->sendBinary($this->buildMessagesPacket($context), self::MAGIC_MSGS);
+    }
+
+    /**
+     * Render an error/status condition on view=msgs as a CBM2 binary packet (§10.6).
+     */
+    public function renderMessagesError(int $status, string $message, int $extraFlags = 0): void
+    {
+        $this->sendBinary($this->buildMessagesErrorPacket($status, $message, $extraFlags), self::MAGIC_MSGS);
+    }
+
+    /**
+     * Build a CBM2 error/non-OK wire packet with off_msgs=0 and L16 error text at off_error=16 (§10.3, §10.6).
+     */
+    public function buildMessagesErrorPacket(int $status, string $message = '', int $extraFlags = 0): string
+    {
+        $useAscii   = $this->isAsciiEncoding();
+        $maxPayload = $this->getMaxPayload();
+        $flags      = ($extraFlags & self::FLAG_WORLD_RESET) | ($useAscii ? self::FLAG_ENC_ASCII : 0);
+
+        $errBytes  = $this->encodeString($message, true, $useAscii);
+        $maxErrLen = max(0, $maxPayload - self::MSGS_HEADER_SIZE - 2);
+        if (strlen($errBytes) > $maxErrLen) {
+            $flags |= self::FLAG_TRUNCATED;
+            $errBytes = self::truncateConsoleBytes($errBytes, $maxErrLen);
+        }
+
+        $secError   = self::packL16($errBytes);
+        $payloadLen = self::MSGS_HEADER_SIZE + strlen($secError);
+
+        $header = self::packMsgsHeader(
+            $status,
+            $flags,
+            0,
+            0,
+            $payloadLen,
+            0,
+            self::MSGS_HEADER_SIZE
+        );
+
+        return self::PRG_LOAD_HEADER . $header . $secError;
+    }
+
+    /**
+     * Build a CBM2 messages wire packet (2-byte PRG load header + 16-byte CBM2 header + up to 10 message records, §10).
+     *
+     * @param array<string, mixed> $context
+     */
+    public function buildMessagesPacket(array $context): string
+    {
+        $useAscii   = $this->isAsciiEncoding();
+        $maxPayload = $this->getMaxPayload();
+
+        /** @var Player|null $player */
+        $player = ($context['player'] ?? null) instanceof Player ? $context['player'] : $this->player;
+
+        $lockError = !empty($context['lockError']);
+        $wasReset  = !empty($context['reset']);
+        $loggedOut = !empty($context['logged_out']);
+        $isDead    = !empty($context['is_dead']) || ($player !== null && !empty($player->isDead));
+        $loginErr  = !empty($context['login_error']) || (($context['status'] ?? '') === 'login_required');
+        $genErr    = !empty($context['error']) && !$lockError && !$loginErr;
+
+        $extraFlags = $wasReset ? self::FLAG_WORLD_RESET : 0;
+
+        if ($lockError) {
+            $status = self::STATUS_LOCK_BUSY;
+        } elseif ($loginErr) {
+            $status = self::STATUS_LOGIN_REQUIRED;
+        } elseif ($isDead) {
+            $status = self::STATUS_DEAD;
+        } elseif ($loggedOut) {
+            $status = self::STATUS_LOGGED_OUT;
+        } elseif ($genErr) {
+            $status = self::STATUS_ERROR;
+        } elseif ($player === null) {
+            $status = self::STATUS_LOGIN_REQUIRED;
+        } else {
+            $status = self::STATUS_OK;
+        }
+
+        if ($status !== self::STATUS_OK || $player === null) {
+            $rawLines = [];
+            if (is_array($context['messages'] ?? null) && !empty($context['messages'])) {
+                foreach ($context['messages'] as $mLine) {
+                    $s = trim((string)$mLine);
+                    if ($s !== '') {
+                        $rawLines[] = $s;
+                    }
+                }
+            }
+            if (!empty($context['login_error'])) {
+                $rawLines[] = (string)$context['login_error'];
+            } elseif (!empty($context['error'])) {
+                $rawLines[] = (string)$context['error'];
+            }
+
+            if (empty($rawLines)) {
+                $rawLines[] = match ($status) {
+                    self::STATUS_LOCK_BUSY      => 'World is temporarily locked by another transaction. Please retry.',
+                    self::STATUS_LOGIN_REQUIRED => 'Player authentication required.',
+                    self::STATUS_LOGGED_OUT     => 'Player logged out.',
+                    self::STATUS_DEAD           => 'You are dead.',
+                    default                     => 'Error fetching messages.',
+                };
+            }
+
+            return $this->buildMessagesErrorPacket($status, implode("\n", $rawLines), $extraFlags);
+        }
+
+        $flags = $extraFlags | ($useAscii ? self::FLAG_ENC_ASCII : 0);
+
+        $allMsgs = is_array($context['chat'] ?? null)
+            ? array_values($context['chat'])
+            : $player->getMessages();
+        $totalCount = min(255, count($allMsgs));
+        $candidates = array_slice($allMsgs, 0, self::MAX_MSGS);
+
+        $packedRecords = [];
+        $currentLen    = self::MSGS_HEADER_SIZE;
+
+        foreach ($candidates as $idx => $msg) {
+            if (is_array($msg)) {
+                $rawId     = (string)($msg['id'] ?? (string)($idx + 1));
+                $rawSender = (string)($msg['sender'] ?? '');
+                $rawText   = (string)($msg['text'] ?? '');
+            } else {
+                $rawId     = (string)($idx + 1);
+                $rawSender = '';
+                $rawText   = (string)$msg;
+            }
+
+            $idB     = self::clampL8($this->encodeString($rawId, false, $useAscii));
+            $senderB = self::clampL8($this->encodeString($rawSender, false, $useAscii));
+            $textB   = $this->encodeString($rawText, true, $useAscii);
+
+            $rec = "\x00" . self::packL8($idB) . self::packL8($senderB) . self::packL16($textB);
+
+            if ($currentLen + strlen($rec) <= $maxPayload) {
+                $packedRecords[] = $rec;
+                $currentLen += strlen($rec);
+                continue;
+            }
+
+            // Budget exceeded: set TRUNCATED and stop at whole-record boundary (§10.2)
+            $flags |= self::FLAG_TRUNCATED;
+
+            // If even the very first message exceeds maxPayload, truncate its text cleanly with '...' to fit
+            if (empty($packedRecords)) {
+                $avail = max(0, $maxPayload - self::MSGS_HEADER_SIZE);
+                $fixedPrefixLen = 1 + (1 + strlen($idB)) + (1 + strlen($senderB)) + 2;
+                if ($fixedPrefixLen > $avail) {
+                    $maxSenderLen = max(0, $avail - (1 + (1 + strlen($idB)) + 1 + 2));
+                    $senderB = self::truncateDescBytes($senderB, $maxSenderLen);
+                    $fixedPrefixLen = 1 + (1 + strlen($idB)) + (1 + strlen($senderB)) + 2;
+                }
+                if ($fixedPrefixLen > $avail) {
+                    $maxIdLen = max(0, $avail - (1 + 1 + (1 + strlen($senderB)) + 2));
+                    $idB = substr($idB, 0, $maxIdLen);
+                    $fixedPrefixLen = 1 + (1 + strlen($idB)) + (1 + strlen($senderB)) + 2;
+                }
+                $maxTextLen = max(0, $avail - $fixedPrefixLen);
+                $textB = self::truncateDescBytes($textB, $maxTextLen);
+                $firstRec = "\x00" . self::packL8($idB) . self::packL8($senderB) . self::packL16($textB);
+                if (self::MSGS_HEADER_SIZE + strlen($firstRec) <= $maxPayload) {
+                    $packedRecords[] = $firstRec;
+                    $currentLen += strlen($firstRec);
+                }
+            }
+            break;
+        }
+
+        $msgCount   = count($packedRecords);
+        $body       = implode('', $packedRecords);
+        $payloadLen = self::MSGS_HEADER_SIZE + strlen($body);
+
+        $header = self::packMsgsHeader(
+            self::STATUS_OK,
+            $flags,
+            $totalCount,
+            $msgCount,
+            $payloadLen,
+            self::MSGS_HEADER_SIZE,
+            0
+        );
+
+        return self::PRG_LOAD_HEADER . $header . $body;
+    }
+
+    /**
+     * Pack 16-byte fixed CBM2 messages header (BA+0..15, §10.3).
+     */
+    protected static function packMsgsHeader(
+        int $status,
+        int $flags,
+        int $totalCount,
+        int $msgCount,
+        int $payloadLen,
+        int $offMsgs,
+        int $offError
+    ): string {
+        return self::MAGIC_MSGS
+            . pack(
+                'CCCCCCvvv',
+                self::VERSION,
+                $status & 0xFF,
+                $flags & 0xFF,
+                min(255, max(0, $totalCount)),
+                min(255, max(0, $msgCount)),
+                0x00,
+                $payloadLen & 0xFFFF,
+                $offMsgs & 0xFFFF,
+                $offError & 0xFFFF
+            );
+    }
+
+    /**
+     * Output wire binary payload with CBMCOMM HTTP headers (§2.3, §10.1).
      * Always emits HTTP 200 OK so IEC-to-HTTP bridges deliver the binary body reliably.
      */
-    protected function sendBinary(string $wireBytes): void
+    protected function sendBinary(string $wireBytes, string $protocol = self::MAGIC): void
     {
         if (!headers_sent()) {
             http_response_code(200);
             header('Content-Type: application/octet-stream');
             header('Content-Length: ' . strlen($wireBytes));
             header('Cache-Control: no-store, no-cache, must-revalidate');
-            header('X-Dimy-Protocol: CBM1');
+            header('X-Dimy-Protocol: ' . $protocol);
         }
         echo $wireBytes;
     }

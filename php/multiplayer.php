@@ -196,6 +196,10 @@ if (!empty($requestedUser)) {
             $sessionEngineId = $activePlayer->id;
             $isNewLogin      = false;
         } else {
+            if ($ui instanceof UIc64) {
+                $ui->renderMessagesError(UIc64::STATUS_LOGIN_REQUIRED, 'Player not found.');
+                exit;
+            }
             header('Content-Type: application/json; charset=utf-8');
             echo json_encode(['ok' => false, 'error' => 'Player not found'], JSON_UNESCAPED_UNICODE);
             exit;
@@ -222,6 +226,10 @@ if (!empty($requestedUser)) {
             $err        = $auth['error'] ?? 'Authentication failed';
             $engine->log("{$dateStr} USER: {$requestedUser} | COMMAND: {$commandStr} | VIEW: {$view} | ROOM: | STATUS: DISCONNECTED (REFUSAL: {$err})");
             $engine->executeTick();
+            if ($view === 'msgs' && $ui instanceof UIc64) {
+                $ui->renderMessagesError(UIc64::STATUS_LOGIN_REQUIRED, (string)($auth['error'] ?? 'Authentication failed.'));
+                exit;
+            }
             if ($ui instanceof UIhtml) {
                 $ui->renderLogin($auth['error'] ?? 'Authentication failed.', $requestedUser, $activeSkin, $ui->hasSounds(), $ui->hasMusic());
             } else {
@@ -245,6 +253,10 @@ if (!empty($requestedUser)) {
     $dateStr    = date('Y-m-d H:i:s');
     $engine->log("{$dateStr} USER: anonymous | COMMAND: {$commandStr} | VIEW: {$view} | ROOM: | STATUS: DISCONNECTED (REFUSAL: no session or credentials)");
     if ($view === 'msgs') {
+        if ($ui instanceof UIc64) {
+            $ui->renderMessagesError(UIc64::STATUS_LOGIN_REQUIRED, 'Player authentication required.');
+            exit;
+        }
         header('Content-Type: application/json; charset=utf-8');
         echo json_encode(['ok' => false, 'error' => 'Player not specified'], JSON_UNESCAPED_UNICODE);
         exit;
@@ -305,6 +317,10 @@ if (!empty($result['login_error'])) {
         $_SESSION['dimx_is_bot'],
         $_SESSION['dimx_engine_player_id']
     );
+    if ($view === 'msgs' && $ui instanceof UIc64) {
+        $ui->renderMessagesError(UIc64::STATUS_LOGIN_REQUIRED, (string)$result['login_error']);
+        exit;
+    }
     if ($ui instanceof UIhtml) {
         $ui->renderLogin($result['login_error'], $requestedUser, $activeSkin, $ui->hasSounds(), $ui->hasMusic());
     } else {
@@ -364,8 +380,17 @@ if (isset($result['direct_html'])) {
     }
 }
 
-// If view is msgs, return JSON payload immediately matching DimensioneX/chat poll format
+// If view is msgs, return CBM2 binary packet for UIc64 or JSON payload matching DimensioneX/chat poll format
 if ($view === 'msgs') {
+    if ($ui instanceof UIc64) {
+        $player = $result['player'] ?? null;
+        if ($player instanceof Dimx\Player) {
+            $player->setUI($ui);
+            $ui->setPlayer($player);
+        }
+        $ui->renderMessages($result);
+        exit;
+    }
     header('Content-Type: application/json; charset=utf-8');
     header('Cache-Control: no-store');
     $response = [

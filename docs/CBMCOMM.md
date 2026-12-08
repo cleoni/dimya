@@ -17,8 +17,8 @@ To minimize complexity on both ends, CBMCOMM is intentionally scoped to the hot 
 | Phase | Transport / UI | Rationale |
 |---|---|---|
 | **Login / Session Start** (`cmd=login`) | Existing **JSON (`UIbot`)** | Runs once per session; returns `session_id` (`SI$`). |
-| **Recurrent Gameplay Moves** (`look`, `go`, `pick`, `drop`, `open`, `close`, `use`, `use2`, `give`, `say`, `search`, `enter`, `exit`, `rotl`, `rotr`, `rev`, `inv`, `save`, `logout`, custom panel commands) | **CBMCOMM Binary (`UIc64`)** | Single HTTP GET request → single binary file loaded directly to `$8F00`. Zero JSON parsing. |
-| **Reading / Dismissing Chat Inbox** (`read` / `popmsg`) | Existing **JSON (`UIbot`)** | Triggered only when the player checks inbox (alerted by CBMCOMM's `msg_count` header byte). |
+| **Recurrent Gameplay Moves** (`look`, `go`, `pick`, `drop`, `open`, `close`, `use`, `use2`, `give`, `say`, `search`, `enter`, `exit`, `rotl`, `rotr`, `rev`, `inv`, `save`, `logout`, custom panel commands) | **CBMCOMM `CBM1` (`UIc64`)** | Single HTTP GET (`format=c64`) → binary room/status packet loaded to `$8F00`. Zero JSON parsing. |
+| **Reading / Dismissing Chat Inbox** (`view=msgs`, `popmsg`) | **CBMCOMM `CBM2` (`UIc64`)** | Single HTTP GET (`format=c64&view=msgs`) → binary messages packet (up to 10 messages) loaded to `$8F00`. Zero JSON parsing. *(JSON `UIbot` remains available as fallback.)* |
 | **Scene Image Download** (`image`) | Existing **`getc64image.php`** | Uses the `image_url` unpacked directly from the CBMCOMM packet. |
 
 ### Core Principles
@@ -478,3 +478,121 @@ This section provides a checklist for the developer / AI agent implementing the 
    - Verify `status=2` (`LOGIN_REQUIRED`) when `session_id` is missing/invalid.
    - Verify `TRUNCATED` flag (`$08`) and `payload_len <= 4096` on an artificially huge room description/console.
    - Verify fair-play parity: no `is_player`, no `target_room_id`, no `pickable`/`volume`.
+
+---
+
+## 10. Fast Inbox / Messages Packet Specification (`CBM2`)
+
+To eliminate JSON polling in the inbox (`READ` / `POPMSG`) screen as well, `UIc64` supports a dedicated **Messages Packet (`CBM2`)** over the exact same `$8F00–$9EFF` RAM buffer, 2-byte PRG load header, `LOAD_CBM` (`$C500`) loader, and `PRINT_L8`/`PRINT_L16` printers.
+
+### 10.1 Unambiguous Request Routing (`view=scene` vs. `view=msgs`)
+
+DimensioneY already distinguishes scene requests from chat-poll requests using the **`view`** query parameter (`php/multiplayer.php`, `UI::parseInput()`):
+
+| Operation | HTTP Request | Packet Returned |
+|---|---|---|
+| **Room / Status Move** *(default)* | `GET multiplayer.php?format=c64&session_id=<SID>&cmd=<CMD>&param=<P1>&target=<P2>` *(i.e. `view` omitted or `view=scene`)* | **`CBM1`** (Room / Status packet) |
+| **Fetch Awaiting Messages** | `GET multiplayer.php?format=c64&view=msgs&session_id=<SID>` *(no `cmd` required; `UI::parseInput()` sets `$cmd = ''`)* | **`CBM2`** (Messages packet) |
+| **Dismiss Message & Refresh Inbox** *(single round-trip)* | `GET multiplayer.php?format=c64&view=msgs&session_id=<SID>&cmd=popmsg&param=<MSG_ID>` | **`CBM2`** (Updated messages packet after popping `<MSG_ID>`) |
+
+- **Zero ambiguity on the server:**
+  - `format=c64` + `view=msgs` **always** returns a **`CBM2`** binary packet (`Content-Type: application/octet-stream`, HTTP `200 OK`, `X-Dimy-Protocol: CBM2`).
+  - `format=c64` without `view=msgs` (or `view=scene`) **always** returns a **`CBM1`** binary packet (`X-Dimy-Protocol: CBM1`).
+- **Zero ambiguity on the client:**
+  - Magic bytes at `BA + 0..3` are `"CBM1"` (`$43 $42 $4D $31`) for Room/Status and `"CBM2"` (`$43 $42 $4D $32`) for Messages.
+
+### 10.2 Capacity, Expected Size & Truncation (`N = 10`)
+
+- **Maximum messages per packet (`N`):** **10** (matching DimensioneY's 10-message player queue limit in `GameEngine.php` / `Player::$messagesQueue`), delivered in arrival order.
+- **Target load area:** Same **`$8F00–$9EFF`** (4,096 bytes), prefixed with the same 2-byte PRG load header (`$00, $8F`).
+- **Expected size:**
+  - Typical 1–5 messages: **~150–650 bytes**.
+  - Full 10 messages: **~900–1,800 bytes**.
+  - Hard cap: **4,096 bytes** (`maxPayload`, respecting optional `max` query param clamped to `512..4096`).
+- **Truncation policy:**
+  - Pack messages sequentially (oldest-first / arrival order).
+  - If adding the next message record would exceed `maxPayload`, stop at the whole-record boundary and set `flags` bit 3 (`TRUNCATED = $08`). `total_count` (`BA + 7`) still reports the full queue count while `msg_count` (`BA + 8`) reports the exact number of records packed.
+  - If even the very first message exceeds `maxPayload`, truncate its `text` field cleanly with `...` to fit and set `TRUNCATED`.
+
+### 10.3 `CBM2` Wire Envelope & 16-Byte Fixed Header (`BA + 0` .. `BA + 15`)
+
+Bytes `4..11` intentionally mirror `CBM1`'s exact byte offsets so client status/flag/count checks are identical across both packet types:
+
+| Wire / `BA+` Offset | Size | Type | Field | Description |
+|---:|---:|---|---|---|
+| Wire `0..1` | 2 | bytes | `prg_addr` | `$00, $8F` (`$8F00` little-endian PRG load header) |
+| `BA + 0..3` | 4 | bytes | `magic` | Exact signature `$43 $42 $4D $32` (`"CBM2"` in ASCII) |
+| `BA + 4` | 1 | `uint8` | `version` | Protocol version: `$01` (`1`) |
+| `BA + 5` | 1 | `uint8` | `status` | Same status codes as `CBM1`: `0`=OK, `1`=ERROR, `2`=LOGIN_REQUIRED, `3`=LOCK_BUSY, `4`=LOGGED_OUT, `5`=DEAD |
+| `BA + 6` | 1 | `uint8` | `flags` | Same bitmask as `CBM1`: bit 2=`WORLD_RESET`, bit 3=`TRUNCATED`, bit 4=`ENC_ASCII` (`0`=PETSCII, `1`=ASCII) |
+| `BA + 7` | 1 | `uint8` | `total_count` | Total awaiting messages in the player's server queue (`0..255`) |
+| `BA + 8` | 1 | `uint8` | `msg_count` | Number of message records packed in this packet (`0..10`, always `<= total_count`) |
+| `BA + 9` | 1 | `uint8` | `reserved` | Reserved (`$00`) |
+| `BA + 10..11` | 2 | `uint16` | `payload_len` | Total payload length in bytes from `BA` (max `4096`) |
+| `BA + 12..13` | 2 | `uint16` | `off_msgs` | Offset from `BA` to **Message Records** (`16` / `$0010` when `status = 0`, `0` on error/login-required) |
+| `BA + 14..15` | 2 | `uint16` | `off_error` | Offset from `BA` to optional `L16-string` error/status text (`0` if none; populated when `status != 0`) |
+
+### 10.4 Message Record Layout (`BA + off_msgs`)
+
+Repeated **`msg_count`** times sequentially with no padding (all strings sanitized & PETSCII-encoded via §6, or plain ASCII if `enc=ascii`):
+
+| Field | Type | Description |
+|---|---|---|
+| `flags` | `uint8` | Reserved (`$00`). |
+| `msg_id` | `L8-string` | Exact message ID (e.g., `"m1"` or timestamp/UUID token) to pass to `cmd=popmsg&param=<msg_id>`. |
+| `sender` | `L8-string` | Sender display name (e.g., `"the surfer"`). |
+| `text` | `L16-string` | Message text (multiline allowed; `L16` avoids 255-char truncation and prints directly via `PRINT_L16`). |
+
+### 10.5 Worked `CBM2` Binary Example
+
+Suppose 2 awaiting messages: `m1` from `"surfer"` saying `"Hi!"`, and `m2` from `"guard"` saying `"Halt!"`:
+
+```text
+Wire Bytes 0..1 (PRG Load Address -> $8F00):
+  00 8F
+
+Payload at BA = $8F00 (Header: 16 bytes, BA+0 .. BA+15):
+  BA+00: 43 42 4D 32       ; Magic "CBM2"
+  BA+04: 01                ; Version = 1
+  BA+05: 00                ; Status = 0 (OK)
+  BA+06: 00                ; Flags = 0 (PETSCII, not truncated)
+  BA+07: 02                ; total_count = 2
+  BA+08: 02                ; msg_count = 2
+  BA+09: 00                ; reserved
+  BA+10: 31 00             ; payload_len = 49 bytes ($0031)
+  BA+12: 10 00             ; off_msgs  = 16 ($0010)
+  BA+14: 00 00             ; off_error = 0
+
+Message 1 at BA+16 ($0010):
+  00                       ; flags = 0
+  02 4D 31                 ; msg_id = "m1"
+  06 53 55 52 46 45 52     ; sender = "surfer"
+  03 00 C8 49 21           ; text   = "Hi!" (L16)
+
+Message 2 at BA+32 ($0020):
+  00                       ; flags = 0
+  02 4D 32                 ; msg_id = "m2"
+  05 47 55 41 52 44        ; sender = "guard"
+  05 00 C8 41 4C 54 21     ; text   = "Halt!" (L16)
+
+Total payload = 49 bytes (51 bytes on the wire including PRG header).
+```
+
+### 10.6 Server-Side PHP Implementation Checklist (`CBM2`)
+
+1. **`php/src/UIc64.php`:**
+   - Add `public const MAGIC_MSGS = 'CBM2';`, `public const MSGS_HEADER_SIZE = 16;`, and `public const MAX_MSGS = 10;`.
+   - Add `buildMessagesPacket(array $context): string` and `renderMessages(array $context): void`:
+     - Uses `$context['chat']` (or `$player->getMessages()`), sets `total_count = min(255, count($allMsgs))`, packs up to `min(10, count($allMsgs))` records within `maxPayload`, sets `X-Dimy-Protocol: CBM2`, `Content-Type: application/octet-stream`, HTTP `200 OK`.
+     - For error / `LOGIN_REQUIRED` / `LOCK_BUSY` / `DEAD` states on `view=msgs`, sets `off_msgs = 0`, packs the error message as an `L16-string` at `off_error = 16`, and returns HTTP `200 OK`.
+   - Add `renderMessagesError(int $status, string $message): void` helper for early-exit auth/lock errors on `view=msgs`.
+2. **`php/multiplayer.php`:**
+   - In the anonymous / unauthenticated `if ($view === 'msgs')` branch (~line 247): if `$ui instanceof UIc64`, call `$ui->renderMessagesError(UIc64::STATUS_LOGIN_REQUIRED, 'Player authentication required.'); exit;` instead of echoing JSON.
+   - In the main `if ($view === 'msgs')` output branch (~line 368): if `$ui instanceof UIc64`, call `$ui->renderMessages($result); exit;` instead of echoing JSON.
+   - Note: `cmd=popmsg&param=<id>` combined with `view=msgs` already runs through `GameEngine::processCommand()` first, popping the message before `$result['chat']` is passed to `$ui->renderMessages($result)` — enabling single-request dismiss + refresh.
+3. **Testing Checklist (`CBM2`):**
+   - `GET ?format=c64&view=msgs&session_id=<SID>` returns `"CBM2"` with exact `total_count`, `msg_count`, `off_msgs = 16`, and valid `msg_id`/`sender`/`text` records.
+   - `GET ?format=c64&view=msgs&session_id=<SID>&cmd=popmsg&param=<ID>` pops the message and returns the updated `"CBM2"` packet with decremented `msg_count` in one call.
+   - Missing/invalid `session_id` with `format=c64&view=msgs` returns HTTP `200 OK` with `"CBM2"`, `status = 2` (`LOGIN_REQUIRED`), `off_msgs = 0`, `off_error = 16`.
+   - Oversized queue (>4,096 bytes) truncates cleanly at whole-record boundary with `TRUNCATED` flag set and `msg_count < total_count`.
+
