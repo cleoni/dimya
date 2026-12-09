@@ -145,7 +145,7 @@ class UIc64 extends UIbot
             $this->forceMaxPayload = null;
             return;
         }
-        $this->forceMaxPayload = max(self::MIN_MAX_PAYLOAD, min(self::HARD_MAX_PAYLOAD, $maxBytes));
+        $this->forceMaxPayload = max(static::MIN_MAX_PAYLOAD, min(static::HARD_MAX_PAYLOAD, $maxBytes));
     }
 
     /**
@@ -170,9 +170,9 @@ class UIc64 extends UIbot
         }
         $rawMax = $_GET['max'] ?? $_POST['max'] ?? null;
         if ($rawMax !== null && $rawMax !== '' && is_numeric($rawMax)) {
-            return max(self::MIN_MAX_PAYLOAD, min(self::HARD_MAX_PAYLOAD, (int)$rawMax));
+            return max(static::MIN_MAX_PAYLOAD, min(static::HARD_MAX_PAYLOAD, (int)$rawMax));
         }
-        return self::DEFAULT_MAX_PAYLOAD;
+        return static::DEFAULT_MAX_PAYLOAD;
     }
 
     /**
@@ -273,7 +273,7 @@ class UIc64 extends UIbot
             0
         );
 
-        return self::PRG_LOAD_HEADER . $header . $secConsole;
+        return static::PRG_LOAD_HEADER . $header . $secConsole;
     }
 
     /**
@@ -381,7 +381,7 @@ class UIc64 extends UIbot
                 0
             );
 
-            return self::PRG_LOAD_HEADER . $header . $secConsole;
+            return static::PRG_LOAD_HEADER . $header . $secConsole;
         }
 
         // Active gameplay turn (STATUS_OK or in-room STATUS_ERROR)
@@ -670,7 +670,7 @@ class UIc64 extends UIbot
             $offCmds
         );
 
-        return self::PRG_LOAD_HEADER . $header . $body;
+        return static::PRG_LOAD_HEADER . $header . $body;
     }
 
     /**
@@ -1003,7 +1003,7 @@ class UIc64 extends UIbot
             self::MSGS_HEADER_SIZE
         );
 
-        return self::PRG_LOAD_HEADER . $header . $secError;
+        return static::PRG_LOAD_HEADER . $header . $secError;
     }
 
     /**
@@ -1079,7 +1079,7 @@ class UIc64 extends UIbot
             ? array_values($context['chat'])
             : $player->getMessages();
         $totalCount = min(255, count($allMsgs));
-        $candidates = array_slice($allMsgs, 0, self::MAX_MSGS);
+        $candidates = array_slice($allMsgs, 0, static::MAX_MSGS);
 
         $packedRecords = [];
         $currentLen    = self::MSGS_HEADER_SIZE;
@@ -1149,7 +1149,7 @@ class UIc64 extends UIbot
             0
         );
 
-        return self::PRG_LOAD_HEADER . $header . $body;
+        return static::PRG_LOAD_HEADER . $header . $body;
     }
 
     /**

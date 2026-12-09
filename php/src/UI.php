@@ -156,8 +156,14 @@ abstract class UI
         $api    = $_GET['api'] ?? $_POST['api'] ?? null;
         $accept = (string)($_SERVER['HTTP_ACCEPT'] ?? '');
 
+        if ($format === 'vic20' || $ui === 'vic20') {
+            return 'vic20';
+        }
         if ($format === 'cbm' || $ui === 'cbm' || $format === 'c64' || $ui === 'c64') {
             return 'c64';
+        }
+        if (stripos($accept, 'application/x-dimy-vic20') !== false) {
+            return 'vic20';
         }
         if (stripos($accept, 'application/x-dimy-cbm') !== false) {
             return 'c64';

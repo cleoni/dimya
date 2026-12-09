@@ -39,6 +39,7 @@ use Dimx\UIhtml;
 use Dimx\UIjson;
 use Dimx\UIbot;
 use Dimx\UIc64;
+use Dimx\UIvic20;
 use Dimx\GameEngine;
 use Dimx\PersistenceManager;
 
@@ -65,7 +66,9 @@ $resetWorld    = $input['reset'] || (isset($_GET['reset']) && $_GET['reset'] ===
 $clientType     = UI::detectClientType();
 $sessionUser    = (string)($_SESSION['dimx_player'] ?? '');
 $activeUsername = !empty($requestedUser) ? $requestedUser : $sessionUser;
-if ($clientType === 'c64') {
+if ($clientType === 'vic20') {
+    $ui = new UIvic20();
+} elseif ($clientType === 'c64') {
     $ui = new UIc64();
 } elseif ($clientType === 'json') {
     $ui = $createBotUi($activeUsername);
@@ -158,7 +161,7 @@ $sessionUser     = (string)($_SESSION['dimx_player'] ?? '');
 $isAuthenticated = !empty($_SESSION['dimx_authenticated']);
 $numericId       = $_SESSION['dimx_numeric_id'] ?? null;
 $sessionEngineId = $_SESSION['dimx_engine_player_id'] ?? null;
-$isBot           = ($clientType === 'json' || $clientType === 'c64');
+$isBot           = ($clientType === 'json' || $clientType === 'c64' || $clientType === 'vic20');
 $isNewLogin      = false;
 
 if ($requestedSkin !== '') {

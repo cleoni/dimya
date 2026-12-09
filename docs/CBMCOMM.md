@@ -1,7 +1,7 @@
 # DimensioneY CBMCOMM Protocol Specification (v1)
 
-> **Status:** Draft Specification v1.0 (Client/Server Contract)
-> **Target Audience:** Server-side PHP developers implementing the `UIc64` presentation layer in DimensioneY, and retro client developers (Commodore 64 + Meatloaf, FujiNet, WiC64, Ultimate-II+, VIC-20/C128) implementing the binary turn client.
+> **Status:** Specification v1.1 (Client/Server Contract — C64 & VIC-20+24K)
+> **Target Audience:** Server-side PHP developers implementing the `UIc64` and `UIvic20` presentation layers in DimensioneY, and retro client developers (Commodore 64, Commodore VIC-20 + 24K, C128 + Meatloaf/FujiNet/WiC64/Ultimate-II+) implementing the binary turn client.
 
 ---
 
@@ -47,7 +47,7 @@ GET https://<host>/<path>/multiplayer.php?format=c64&session_id=<SID>&cmd=<CMD>&
 
 | Parameter | Required | Description |
 |---|---|---|
-| `format` | **Yes** | Must be `c64` for Commodore 64 clients (selects `UIc64` in `UI::detectClientType()`; `cbm` also accepted as an alias, reserved to avoid ambiguity with future `vic20` mode). |
+| `format` | **Yes** | `c64` for Commodore 64 (`UIc64`, PRG load header `$8F00`; `cbm` alias also accepted) or **`vic20`** for Commodore VIC-20 + 24K (`UIvic20`, PRG load header `$6F00`; see §11). |
 | `session_id` | **Yes*** | Active PHP session ID obtained during JSON login (`PHPSESSID` alias also accepted). *May be omitted only if `username` and `password` are supplied as fallback credentials.* |
 | `cmd` | **Yes** | Gameplay command verb (e.g., `look`, `go`, `pick`, `use2`, `say`, `logout`). |
 | `param` | No | First argument (`arg0` alias also accepted). URL-encoded (`%20` or `+` for spaces). Omit if empty. |
@@ -595,4 +595,95 @@ Total payload = 49 bytes (51 bytes on the wire including PRG header).
    - `GET ?format=c64&view=msgs&session_id=<SID>&cmd=popmsg&param=<ID>` pops the message and returns the updated `"CBM2"` packet with decremented `msg_count` in one call.
    - Missing/invalid `session_id` with `format=c64&view=msgs` returns HTTP `200 OK` with `"CBM2"`, `status = 2` (`LOGIN_REQUIRED`), `off_msgs = 0`, `off_error = 16`.
    - Oversized queue (>4,096 bytes) truncates cleanly at whole-record boundary with `TRUNCATED` flag set and `msg_count < total_count`.
+
+---
+
+## 11. Commodore VIC-20 (+24K RAM Expansion) Specification (`UIvic20`)
+
+This section defines the **VIC-20 + 24K** counterpart (`UIvic20` on the server, `tools/vic20/prog2fast.bas` on the client). It reuses **100% of the `CBM1` and `CBM2` binary packet formats, PETSCII encoding, status codes, flags, and fair-play rules** defined in §§1–10, changing only the platform selector (`format=vic20`) and the 2-byte PRG load address (`$6F00`).
+
+### 11.1 Target Platform & Unchanged Flows
+
+- **Target Hardware:** Stock Commodore VIC-20 with at least **24K RAM expansion** (`BLK1` `$2000–$3FFF`, `BLK2` `$4000–$5FFF`, `BLK3` `$6000–$7FFF`) and a **Meatloaf** IEC-to-HTTP device, running in standard **22-column** mode (no FAST-40 or extra software required).
+- **Unchanged Flows:**
+  - **Credentials Setup (`tools/vic20/program1.bas`):** Unchanged; continues storing `DYX` + URL + user + pass at `$7F00–$7FFF` (`32512–32767`).
+  - **Login & Logout (`cmd=login`, `cmd=logout`):** Unchanged; continues using the existing JSON (`UIbot`) Meatloaf `M POST` path.
+  - **Scene Image Download (`image`):** Unchanged; continues calling `getvic20image4.php?image=<IM$>` (`V204` 3,844-byte 4-color full multicolor bitmap loaded into `$1100–$1FFF`), using `image_url` unpacked lazily from Section 1 of `CBM1`.
+- **Upgraded Flows (Single-Request Binary via `UIvic20`):**
+  - **Recurrent Gameplay Moves:** `GET multiplayer.php?format=vic20&session_id=<SID>&cmd=<CMD>[&param=<P1>][&target=<P2>]` → **`CBM1`** binary packet loaded to `$6F00`.
+  - **Messages Inbox & Dismiss:** `GET multiplayer.php?format=vic20&view=msgs&session_id=<SID>[&cmd=popmsg&param=<MSG_ID>]` → **`CBM2`** binary packet loaded to `$6F00`.
+
+### 11.2 VIC-20 + 24K Memory Map & Target Load Area (`$6F00–$7EFF`)
+
+On a 24K-expanded VIC-20, stock KERNAL sets Start-of-BASIC (`TXTTAB`, `$2B/$2C`) to `$1201`, which overlaps the `$1000–$1FFF` onboard 4K RAM needed by the VIC-I chip for the `V204` multicolor graphics screen. Therefore, `prog2fast.bas` relocates itself at startup from `$1201` to `$2001` (exact same 58-byte relocator used in `tools/vic20/program2.bas`), freeing `$1000–$1FFF` completely and laying out 24K RAM as follows:
+
+| Address Range | Decimal | Size | Owner / Purpose |
+|---|---:|---:|---|
+| `$0000–$033B` | `0–827` | 828 B | Zero page (`$FB–$FE` free for 6502 ML), stack, OS/KERNAL/BASIC vectors |
+| `$033C–$03FB` | `828–1019` | 192 B | **Cassette Buffer:** startup BASIC relocator (`$1201 → $2001`, 58 B), then overwritten with `LOAD_IMG` + `SET_GFX` (`V204` loader, 133 B; status at `$03FB` = `1019`) |
+| `$1000–$1FFF` | `4096–8191` | 4 KB | Standard 22×23 text screen RAM (`$1000–$11FA`) in text mode; `V204` 80×192 multicolor graphics (`$1000–$10EF` matrix + `$1100–$1FFF` bitmap) during `IMAGE` — **isolated from BASIC & CBMCOMM** |
+| `$2001–$6DFF` | `8193–28159` | ~19.5 KB | Relocated BASIC V2 program (`prog2fast.bas`), variables, arrays, and string heap (`MEMSIZ` lowered to `$6E00` via `POKE 55, 0 : POKE 56, 110 : CLR`) |
+| `$6E00–$6EFF` | `28160–28415` | 256 B | **6502 CBMCOMM ML Helpers:** `LOAD_CBM` (streams into `$6F00–$7EFF`), `PRINT_L8`, `PRINT_L16`; load status at `$6EFF` (`28415`) |
+| **`$6F00–$7EFF`** | **`28416–32511`** | **4 KB** | **CBMCOMM Packet Buffer (`BA = $6F00`, exact 4,096-byte mirror of C64 `$8F00–$9EFF`)** |
+| `$7F00–$7FFF` | `32512–32767` | 256 B | Protected credentials saved by `program1.bas` (`DYX`, URL, user, pass) — **untouched** |
+| `$8000–$8FFF` | `32768–36863` | 4 KB | Character Generator ROM |
+| `$9000–$97FF` | `36864–38911` | 2 KB | VIC-I (`$9000–$900F`), VIA1/2 (`$9110–$912F`), Color RAM (`$9400–$95FA`) |
+| `$C000–$FFFF` | `49152–65535` | 16 KB | BASIC & KERNAL ROM |
+
+#### Why `$6F00–$7EFF`?
+1. **Exact 4,096-byte parity with C64:** Reuses the same `DEFAULT_MAX_PAYLOAD = 4096` and truncation policy (§4.2) with zero protocol changes.
+2. **Directly readable by BASIC `PEEK()`:** Ordinary RAM in `BLK3` with no ROM banking.
+3. **Zero conflict with `program1.bas` credentials (`$7F00–$7FFF`)** and **zero conflict with `IMAGE` (`$1000–$1FFF`)**: After viewing a room image and clearing the screen (`PRINT "{CLR}"`), the cached `CBM1` room packet at `$6F00` is still intact, so `prog2fast.bas` can re-render the room immediately from RAM with **zero network round-trip**.
+4. **Ample BASIC workspace:** ~19.5 KB (`$2001–$6DFF`) comfortably holds tokenized `prog2fast.bas` (~10–12 KB) plus ~7–9 KB of variables, arrays, and string heap.
+
+### 11.3 Wire Differences vs. C64 (`UIc64` vs. `UIvic20`)
+
+| Aspect | C64 (`UIc64`) | VIC-20 + 24K (`UIvic20`) |
+|---|---|---|
+| Query parameter | `format=c64` (or `format=cbm`) | **`format=vic20`** (`ui=vic20` also accepted) |
+| Optional `Accept` header | `application/x-dimy-cbm` | `application/x-dimy-vic20` |
+| `$this->type` | `'c64'` | `'vic20'` |
+| **Wire bytes `0..1` (PRG Load Header)** | `$00, $8F` (`$8F00` / `36608`) | **`$00, $6F` (`$6F00` / `28416`)** |
+| Packet formats & magic | `CBM1` (32-byte header + 8 sections), `CBM2` (16-byte header + up to 10 msgs) | **Identical** (`CBM1`, `CBM2`) |
+| Text encoding (`enc=petscii` default) | Lowercase-mode PETSCII (`CHR$(14)`) | **Identical** (VIC-20 uses the same PETSCII & `CHR$(14)` mapping) |
+| Line wrapping | Continuous text (`$0D` on newlines; client wraps) | **Identical** (VIC-20 KERNAL wraps at 22 cols; keeps IDs/URLs intact and stays compatible with 40-col adapters) |
+| HTTP status codes | Always `200 OK` (errors in `BA + 5`) | **Identical** |
+| Max payload cap | `4,096` bytes (`max` query param `512..4096`) | **Identical** (`4,096` bytes) |
+
+### 11.4 Server-Side PHP Implementation Checklist (`UIvic20`)
+
+Because `CBM1` and `CBM2` are identical on the wire apart from the 2-byte PRG load address, `UIvic20` should be implemented as a lightweight subclass of `UIc64` (avoiding code duplication and reusing all `instanceof UIc64` hooks in `php/multiplayer.php`):
+
+1. **Make `php/src/UIc64.php` subclass-friendly (late static binding):**
+   - Replace `self::PRG_LOAD_HEADER` with **`static::PRG_LOAD_HEADER`** in all packet builders (`buildErrorPacket`, `buildPacket`, `buildMessagesErrorPacket`, `buildMessagesPacket`, etc.).
+   - Replace `self::DEFAULT_MAX_PAYLOAD` and `self::HARD_MAX_PAYLOAD` with `static::DEFAULT_MAX_PAYLOAD` and `static::HARD_MAX_PAYLOAD` so subclasses can override them if ever needed.
+2. **Create `php/src/UIvic20.php` (`namespace Dimx; class UIvic20 extends UIc64`):**
+   - Override `public const PRG_LOAD_HEADER = "\x00\x6F";` (`$6F00` little-endian).
+   - In `__construct(?Player $player = null, ?GameEngine $engine = null)`:
+     ```php
+     parent::__construct($player, $engine);
+     $this->type = 'vic20';
+     ```
+   - Inherit all `CBM1` (`render`, `renderLogin`, `renderError`, `buildPacket`) and `CBM2` (`renderMessages`, `renderMessagesError`, `buildMessagesPacket`) methods unchanged.
+3. **Hook into `php/src/UI.php` (`UI::detectClientType()`):**
+   - Detect `$format === 'vic20' || $ui === 'vic20'` or `stripos($accept, 'application/x-dimy-vic20') !== false` and return `'vic20'`.
+4. **Hook into `php/multiplayer.php`:**
+   - Import `use Dimx\UIvic20;`.
+   - Instantiate `new UIvic20()` when `$clientType === 'vic20'` (alongside `new UIc64()` for `'c64'`).
+   - Update `$isBot = ($clientType === 'json' || $clientType === 'c64' || $clientType === 'vic20');`.
+   - All existing `if ($ui instanceof UIc64)` branches (auth errors, lock busy, `view=msgs` `CBM2` routing, `CBM1` scene routing) automatically cover `UIvic20` via inheritance.
+5. **Testing Checklist (`UIvic20`):**
+   - `GET ?format=vic20&session_id=<SID>&cmd=look` returns HTTP `200 OK`, `X-Dimy-Protocol: CBM1`, wire bytes `0..1` = `00 6F` (`$6F00`), magic `"CBM1"`, valid section offsets, and fair-play parity.
+   - `GET ?format=vic20&view=msgs&session_id=<SID>` returns HTTP `200 OK`, `X-Dimy-Protocol: CBM2`, wire bytes `0..1` = `00 6F`, magic `"CBM2"`.
+   - `GET ?format=vic20&view=msgs&session_id=<SID>&cmd=popmsg&param=<ID>` pops the message and returns updated `"CBM2"` with `00 6F`.
+   - Missing/invalid `session_id` with `format=vic20` (both scene and `view=msgs`) returns HTTP `200 OK`, `00 6F`, `status = 2` (`LOGIN_REQUIRED`).
+   - Regression check: `format=c64` and `format=cbm` still emit `00 8F` (`$8F00`).
+
+### 11.5 Client Design Notes for `tools/vic20/prog2fast.bas` (Next Step)
+
+When implementing `tools/vic20/prog2fast.bas` to mirror `tools/c64/prog2fast.bas`:
+- **Startup:** Relocate BASIC `$1201 → $2001` via `$033C` (if `PEEK(44) = 18`), lower `MEMSIZ` to `$6E00` (`POKE 55, 0 : POKE 56, 110 : CLR`), verify `DYX` at `$7F00` (`32512`), install `LOAD_IMG` + `SET_GFX` into `$033C`, and install `LOAD_CBM` + `PRINT_L8` + `PRINT_L16` into `$6E00` (`28160`, targeting `BA = $6F00` / `28416`, upper bound `$7F` / `127`, status at `$6EFF` / `28415`).
+- **Session & Image Compatibility:** Keep `LOGIN`, `LOGOUT`, and `IMAGE` (`getvic20image4.php` → `$1100–$1FFF`) unchanged; after `IMAGE` exits and clears the screen, re-render locally from `$6F00` (`GOSUB 700`) without an extra network call.
+- **22-Column UI:** Keep all banners/separators trimmed to 22 columns (`DIMY FAST CLIENT`, 22-char `===`/`---`, compact `HELP`/`INBOX`/`INV`/`STATS`/`CMDS` output) matching `tools/vic20/program2.bas`.
+
 
