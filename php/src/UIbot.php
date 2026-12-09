@@ -351,7 +351,7 @@ class UIbot extends UIjson
         return [
             'direction' => $direction,
             'link_id'   => $link->id,
-            'name'      => $link->name,
+            'name'      => $link->getName($room->id),
             'open'      => $link->isOpen(),
         ];
     }

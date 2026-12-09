@@ -1392,8 +1392,11 @@ class GameEngine
                         $player->clientConsole = $preOnLookConsole;
 
                         if ($lookRes !== false && !$targetObj->isaRoom()) {
+                            $targetLabel = ($targetObj instanceof Link && $currentRoom !== null)
+                                ? $targetObj->getName($currentRoom->id)
+                                : $targetObj->getName();
                             $header = ($targetObj->showmode !== AdvObject::SHOW_OFFSCREEN)
-                                ? "-- {$targetObj->name} --"
+                                ? "-- {$targetLabel} --"
                                 : '';
                             if ($header !== '' && $desc !== '') {
                                 $player->display("{$header}\n{$desc}");
@@ -2059,13 +2062,14 @@ class GameEngine
             $targetLower = strtolower(trim($targetId));
             foreach ($currentRoom->getLinks() as $lnk) {
                 if ($lnk instanceof Link) {
-                    $displayName = strtolower($lnk->getDisplayName($currentRoom->id));
+                    $displayName = strtolower($lnk->getName($currentRoom->id));
                     $rawName = strtolower($lnk->name ?? '');
-                    if ($displayName === $targetLower || $rawName === $targetLower
+                    if ($displayName === $targetLower
+                        || ($rawName !== '' && $rawName === $targetLower)
                         || ltrim($displayName, 'the ') === ltrim($targetLower, 'the ')
-                        || ltrim($rawName, 'the ') === ltrim($targetLower, 'the ')
-                        || str_contains($displayName, $targetLower)
-                        || str_contains($rawName, $targetLower)) {
+                        || ($rawName !== '' && ltrim($rawName, 'the ') === ltrim($targetLower, 'the '))
+                        || ($targetLower !== '' && str_contains($displayName, $targetLower))
+                        || ($rawName !== '' && $targetLower !== '' && str_contains($rawName, $targetLower))) {
                         return $lnk;
                     }
                 }

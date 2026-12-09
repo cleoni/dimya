@@ -195,18 +195,26 @@ class Link extends AdvObject
     }
 
     /**
-     * Resolve user-facing display name for navigation.
-     * If the link has no explicit name (or defaults to its ID), return extended direction name.
+     * Return the link's explicit name if defined, or its extended direction name
+     * (relative to $fromRoomId when supplied) when unnamed in DXW/SmallBasic.
      */
-    public function getDisplayName(?string $fromRoomId = null): string
+    public function getName(?string $fromRoomId = null): string
     {
-        $hasCustomName = !empty($this->name) && $this->name !== $this->id && $this->name !== '*';
-        if ($hasCustomName) {
+        if ($this->name !== '' && $this->name !== '*') {
             return $this->name;
         }
 
         $dir = ($fromRoomId !== null) ? $this->getDirection($fromRoomId) : $this->direction;
-        return self::getExtendedDirectionName($dir);
+        $ext = self::getExtendedDirectionName($dir);
+        return $ext !== '' ? $ext : $this->id;
+    }
+
+    /**
+     * Resolve user-facing display name for navigation.
+     */
+    public function getDisplayName(?string $fromRoomId = null): string
+    {
+        return $this->getName($fromRoomId);
     }
 
     public function __toString(): string

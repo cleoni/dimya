@@ -8613,6 +8613,91 @@ if (shouldRun(82)) {
         'Single-round-trip GET ?format=c64&view=msgs&cmd=popmsg&param=<ID> pops message and returns updated CBM2 packet'
     );
 
+    // 82k. Unnamed DXW LINK keeps $link->name === '' in model and resolves via Link::getName() in UIbot & UIc64
+    $unnamedDxw = <<<'DXW'
+WORLD
+    NAME Unnamed Exit Test
+    VERSION 1.0
+
+    ROOMS
+        ROOM waterfall
+            NAME Waterfall
+            DESCRIPTION Roaring water.
+            DEFAULT
+        ROOM spring
+            NAME Spring
+            DESCRIPTION Clear spring.
+    END_ROOMS
+
+    LINKS
+        LINK link_waterfall_spring waterfall-spring W
+            ATTRLIST open=0
+    END_LINKS
+END_WORLD
+DXW;
+    $loader = new \Dimx\DxwLoader();
+    $dirWorld = $loader->parse($unnamedDxw);
+
+    $loadedLink = $dirWorld->getLink('link_waterfall_spring');
+    assertTest(
+        $loadedLink instanceof \Dimx\Link && $loadedLink->name === '',
+        "DxwLoader keeps \$link->name === '' when no NAME is defined in DXW"
+    );
+    assertTest(
+        $loadedLink->getName('waterfall') === 'West' && $loadedLink->getName('spring') === 'East',
+        "Link::getName(\$fromRoomId) resolves unnamed bidirectional link to 'West' / 'East'"
+    );
+
+    $waterfallRoom = $dirWorld->getRoom('waterfall');
+    $springRoom    = $dirWorld->getRoom('spring');
+    $dirPlayer     = new \Dimx\Player($dirWorld, 'Explorer', 'p_exp');
+    $dirPlayer->moveTo($waterfallRoom, null, true, true);
+
+    // Verify UIbot (InteractiveClient.php) and UIc64 both receive 'West' / 'East' automatically
+    $uiBotCheck = new \Dimx\UIbot($dirPlayer);
+    $botSnapW   = $uiBotCheck->buildRoomSnapshot($waterfallRoom, $dirPlayer);
+    assertTest(
+        ($botSnapW['exits'][0]['link_id'] ?? '') === 'link_waterfall_spring'
+        && ($botSnapW['exits'][0]['name'] ?? '') === 'West',
+        "UIbot exit snapshot resolves unnamed DXW link to 'West'"
+    );
+
+    $uiC64Check = new \Dimx\UIc64($dirPlayer);
+    $uWaterfall = $unpackCbm($uiC64Check->buildPacket([
+        'world'  => $dirWorld,
+        'player' => $dirPlayer,
+        'room'   => $waterfallRoom,
+    ]));
+    assertTest(
+        count($uWaterfall['exits']) === 1
+        && $uWaterfall['exits'][0]['dir'] === 'W'
+        && $uWaterfall['exits'][0]['link_id'] === 'link_waterfall_spring'
+        && $uWaterfall['exits'][0]['name'] === 'West',
+        "UIc64 resolves unnamed DXW link to 'West' via shared model/UIbot exit snapshot"
+    );
+
+    // Opening the unnamed closed link prints 'You opened <b>West</b>.'
+    $dirPlayer->actOpen($loadedLink);
+    $openConsole = implode(' ', $dirPlayer->drainConsole());
+    assertTest(
+        str_contains($openConsole, 'You opened <b>West</b>.'),
+        "Opening unnamed link prints resolved direction name ('You opened <b>West</b>.')"
+    );
+
+    // Opposite room ('spring') resolves to 'East' in both UIbot and UIc64
+    $dirPlayer->moveTo($springRoom, null, true, true);
+    $botSnapE = $uiBotCheck->buildRoomSnapshot($springRoom, $dirPlayer);
+    $uSpring  = $unpackCbm($uiC64Check->buildPacket([
+        'world'  => $dirWorld,
+        'player' => $dirPlayer,
+        'room'   => $springRoom,
+    ]));
+    assertTest(
+        ($botSnapE['exits'][0]['name'] ?? '') === 'East'
+        && ($uSpring['exits'][0]['name'] ?? '') === 'East',
+        "Opposite side of unnamed bidirectional link resolves to 'East' in both UIbot and UIc64"
+    );
+
     @$pm->resetWorld('cbm_e2e_test');
     @unlink($runnerScript);
 }

@@ -326,13 +326,17 @@ class Character extends AdvObject
             return false;
         }
 
+        $objName = ($obj instanceof Link && ($r = $this->getRoom()) !== null)
+            ? $obj->getName($r->id)
+            : $obj->getName();
+
         if (!$obj->isOpenable()) {
-            $this->display("<b>{$obj->name}</b> cannot be opened.");
+            $this->display("<b>{$objName}</b> cannot be opened.");
             return false;
         }
 
         if ($obj->open($this)) {
-            $this->display("You opened <b>{$obj->name}</b>.");
+            $this->display("You opened <b>{$objName}</b>.");
             $contents = $obj->getContents(true);
             if (!empty($contents)) {
                 $itemLinks = [];
@@ -362,18 +366,22 @@ class Character extends AdvObject
             return false;
         }
 
+        $objName = ($obj instanceof Link && ($r = $this->getRoom()) !== null)
+            ? $obj->getName($r->id)
+            : $obj->getName();
+
         if (!$obj->isOpenable()) {
-            $this->display("<b>{$obj->name}</b> cannot be closed.");
+            $this->display("<b>{$objName}</b> cannot be closed.");
             return false;
         }
 
         if (!$obj->isOpen()) {
-            $this->display("<b>{$obj->name}</b> is already closed.");
+            $this->display("<b>{$objName}</b> is already closed.");
             return false;
         }
 
         if ($obj->close($this)) {
-            $this->display("You closed <b>{$obj->name}</b>.");
+            $this->display("You closed <b>{$objName}</b>.");
             return true;
         }
 
@@ -399,7 +407,10 @@ class Character extends AdvObject
             }
         }
 
-        $this->display("Using {$obj->name} had no obvious effect.");
+        $objName = ($obj instanceof Link && ($r = $this->getRoom()) !== null)
+            ? $obj->getName($r->id)
+            : $obj->getName();
+        $this->display("Using {$objName} had no obvious effect.");
         return false;
     }
 

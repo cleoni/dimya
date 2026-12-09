@@ -1394,11 +1394,11 @@ class ActionsRunner
         }
 
         $evalName = ($rawName === null || strcasecmp(trim((string)$rawName), 'null') === 0)
-            ? '*'
+            ? ''
             : (is_string($rawName) ? $this->evalValue($rawName) : $rawName);
         $name = is_string($evalName) ? trim($evalName, "\"'") : (string)$evalName;
-        if ($name === '' || $name === '*') {
-            $name = '*';
+        if ($name === '*') {
+            $name = '';
         }
 
         $evalDescr = ($rawDescr === null || strcasecmp(trim((string)$rawDescr), 'null') === 0)

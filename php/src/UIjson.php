@@ -327,7 +327,7 @@ class UIjson extends UI
         return [
             'direction'        => $direction,
             'link_id'          => $link->id,
-            'name'             => $link->name,
+            'name'             => $link->getName($room->id),
             'target_room_id'   => $targetRoom?->id,
             'target_room_name' => $targetRoom?->name,
             'open'             => $link->isOpen(),

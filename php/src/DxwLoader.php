@@ -775,7 +775,7 @@ class DxwLoader
                         $fromRoom = $world->getRoom($fromId);
                         $toRoom = $world->getRoom($toId);
 
-                        $link = new Link($world, $linkId, $linkId, $fromRoom, $toRoom, $isBidir, $dir);
+                        $link = new Link($world, '', $linkId, $fromRoom, $toRoom, $isBidir, $dir);
                         $i++;
                         while ($i < $total) {
                             $subLine = $cleanLines[$i];

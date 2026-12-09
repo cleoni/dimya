@@ -435,7 +435,10 @@ class AdvObject extends DimxObject
 
         if ($this->isOpen()) {
             if ($agent !== null) {
-                $agent->display("<b>{$this->name}</b> is already open.");
+                $label = ($this instanceof Link && ($r = $agent->getRoom()) !== null)
+                    ? $this->getName($r->id)
+                    : $this->getName();
+                $agent->display("<b>{$label}</b> is already open.");
             }
             return false;
         }
