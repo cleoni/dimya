@@ -1361,7 +1361,12 @@ class World extends DimxObject
 
         // World properties section (alphabetically sorted)
         $sb .= "<p><a name=\"properties\" id=\"properties\"></a></p>\n<h1>World properties</h1>\n<ul>\n";
-        $sb .= $this->renderSnapshotProperties();
+        $imagesFolderVal = !empty($this->imagesFolder)
+            ? (string)$this->imagesFolder
+            : (string)($this->imagesFolderPublic ?? $this->imagesFolderLocal ?? '');
+        $sb .= $this->renderSnapshotProperties([
+            'IMAGESFOLDER' => htmlspecialchars($imagesFolderVal, ENT_QUOTES, 'UTF-8'),
+        ]);
         $sb .= "</ul>\n<p><a href=\"#top\">Summary</a></p>\n";
 
         // Panels section

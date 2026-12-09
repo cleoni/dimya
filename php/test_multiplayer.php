@@ -1424,6 +1424,7 @@ if ($savedSessionPass !== null) {
 
 // Test deduplicated uppercase core world properties & alphabetical snapshot sorting
 $snapWorld = new \Dimx\World('w_snap_sort', 'Snap World');
+$snapWorld->imagesFolder = 'https://example.com/pics/';
 $snapWorld->setProperty('mode', 1);
 $snapWorld->setProperty('logosrc', 'https://example.com/logo.jpg');
 $snapWorld->setProperty('GUI.LOGOSRC', 'https://example.com/logo.jpg');
@@ -1465,6 +1466,7 @@ $wKeys = $wMatches[1] ?? [];
 $wKeysSorted = $wKeys;
 usort($wKeysSorted, 'strcasecmp');
 assertTest(!empty($wKeys) && $wKeys === $wKeysSorted, "Snapshot World properties are alphabetically sorted (" . implode(', ', $wKeys) . ")");
+assertTest(str_contains($worldPropsHtml, '<li><b>IMAGESFOLDER</b>=https://example.com/pics/</li>'), "Snapshot World properties includes IMAGESFOLDER matching gameinfo('imagesfolder')");
 
 // Verify Item properties in snapshot are alphabetically sorted (including built-in capacity/volume/etc.)
 $itemSnapHtml = $snapItem->htmlAdminSnapshot();
