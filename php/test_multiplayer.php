@@ -8699,7 +8699,7 @@ DXW;
     );
 
     // =========================================================================
-    // 82l. UIvic20 (Commodore VIC-20 + 24K, $6F00 PRG Load Header, §11)
+    // 82l. UIvic20 (Commodore VIC-20 + 32K / BLK5, $A000 PRG Load Header, §11)
     // =========================================================================
     $savedGet = $_GET;
     $savedPost = $_POST;
@@ -8725,14 +8725,14 @@ DXW;
     $_POST = $savedPost;
     $_SERVER = $savedServer;
 
-    // UIvic20 unit checks & exact payload parity with UIc64 apart from $6F00 (00 6F) PRG load header
+    // UIvic20 unit checks & exact payload parity with UIc64 apart from $A000 (00 A0) PRG load header
     $uiVic = new \Dimx\UIvic20($exPlayer);
     assertTest(
         $uiVic instanceof \Dimx\UIc64
         && $uiVic->getType() === 'vic20'
-        && \Dimx\UIvic20::PRG_LOAD_HEADER === "\x00\x6F"
+        && \Dimx\UIvic20::PRG_LOAD_HEADER === "\x00\xA0"
         && !$uiVic->isHtmlTolerant(),
-        "UIvic20 extends UIc64, sets type='vic20', PRG_LOAD_HEADER='\\x00\\x6F' (\$6F00), and disables htmlTolerant"
+        "UIvic20 extends UIc64, sets type='vic20', PRG_LOAD_HEADER='\\x00\\xA0' (\$A000), and disables htmlTolerant"
     );
 
     $uiC64Parity = new \Dimx\UIc64($exPlayer);
@@ -8755,19 +8755,19 @@ DXW;
     ]);
     assertTest(
         substr($c64ParityCbm1, 0, 2) === "\x00\x8F"
-        && substr($vicParityCbm1, 0, 2) === "\x00\x6F"
+        && substr($vicParityCbm1, 0, 2) === "\x00\xA0"
         && substr($vicParityCbm1, 2) === substr($c64ParityCbm1, 2),
-        'UIvic20 CBM1 packet emits 00 6F ($6F00) PRG header and 100% identical payload bytes to UIc64 (00 8F)'
+        'UIvic20 CBM1 packet emits 00 A0 ($A000) PRG header and 100% identical payload bytes to UIc64 (00 8F)'
     );
 
     $vicMinPacket = $uiVic->buildMinimalPacket(\Dimx\UIvic20::STATUS_LOGIN_REQUIRED, 'Login please.');
     $uVicMin = $unpackCbm($vicMinPacket);
     assertTest(
-        $uVicMin['load_addr'] === 0x6F00
+        $uVicMin['load_addr'] === 0xA000
         && $uVicMin['header']['magic'] === 'CBM1'
         && $uVicMin['header']['status'] === \Dimx\UIvic20::STATUS_LOGIN_REQUIRED
         && $uVicMin['console'] === 'Login please.',
-        'UIvic20::buildMinimalPacket emits $6F00 PRG header and valid CBM1 minimal status packet'
+        'UIvic20::buildMinimalPacket emits $A000 PRG header and valid CBM1 minimal status packet'
     );
 
     $c64ParityCbm2 = $uiC64Parity->buildMessagesPacket([
@@ -8784,37 +8784,37 @@ DXW;
     ]);
     assertTest(
         substr($c64ParityCbm2, 0, 2) === "\x00\x8F"
-        && substr($vicParityCbm2, 0, 2) === "\x00\x6F"
+        && substr($vicParityCbm2, 0, 2) === "\x00\xA0"
         && substr($vicParityCbm2, 2) === substr($c64ParityCbm2, 2),
-        'UIvic20 CBM2 packet emits 00 6F ($6F00) PRG header and 100% identical payload bytes to UIc64'
+        'UIvic20 CBM2 packet emits 00 A0 ($A000) PRG header and 100% identical payload bytes to UIc64'
     );
 
     $vicMsgsErr = $uiVic->buildMessagesErrorPacket(\Dimx\UIvic20::STATUS_LOCK_BUSY, 'Busy');
     $uVicMsgsErr = $unpackCbm2($vicMsgsErr);
     assertTest(
-        $uVicMsgsErr['load_addr'] === 0x6F00
+        $uVicMsgsErr['load_addr'] === 0xA000
         && $uVicMsgsErr['header']['magic'] === 'CBM2'
         && $uVicMsgsErr['header']['status'] === \Dimx\UIvic20::STATUS_LOCK_BUSY,
-        'UIvic20::buildMessagesErrorPacket emits $6F00 PRG header'
+        'UIvic20::buildMessagesErrorPacket emits $A000 PRG header'
     );
 
     // End-to-end multiplayer.php gateway verification for format=vic20 (§11.4 step 5)
     $vicUnauthScene = $unpackCbm($gatewayRunner(['format' => 'vic20', 'cmd' => 'look']));
     assertTest(
-        $vicUnauthScene['load_addr'] === 0x6F00
+        $vicUnauthScene['load_addr'] === 0xA000
         && $vicUnauthScene['header']['magic'] === 'CBM1'
         && $vicUnauthScene['header']['status'] === \Dimx\UIvic20::STATUS_LOGIN_REQUIRED,
-        'GET ?format=vic20&cmd=look without session returns $6F00 (00 6F), CBM1, status=2 (LOGIN_REQUIRED)'
+        'GET ?format=vic20&cmd=look without session returns $A000 (00 A0), CBM1, status=2 (LOGIN_REQUIRED)'
     );
 
     $vicUnauthMsgs = $unpackCbm2($gatewayRunner(['format' => 'vic20', 'view' => 'msgs']));
     assertTest(
-        $vicUnauthMsgs['load_addr'] === 0x6F00
+        $vicUnauthMsgs['load_addr'] === 0xA000
         && $vicUnauthMsgs['header']['magic'] === 'CBM2'
         && $vicUnauthMsgs['header']['status'] === \Dimx\UIvic20::STATUS_LOGIN_REQUIRED
         && $vicUnauthMsgs['header']['off_msgs'] === 0
         && $vicUnauthMsgs['header']['off_error'] === 16,
-        'GET ?format=vic20&view=msgs without session returns $6F00 (00 6F), CBM2, status=2 (LOGIN_REQUIRED)'
+        'GET ?format=vic20&view=msgs without session returns $A000 (00 A0), CBM2, status=2 (LOGIN_REQUIRED)'
     );
 
     $vicTurn = $unpackCbm($gatewayRunner([
@@ -8823,14 +8823,14 @@ DXW;
         'cmd'        => 'look',
     ]));
     assertTest(
-        $vicTurn['load_addr'] === 0x6F00
+        $vicTurn['load_addr'] === 0xA000
         && $vicTurn['header']['magic'] === 'CBM1'
         && $vicTurn['header']['status'] === \Dimx\UIvic20::STATUS_OK
         && is_array($vicTurn['room'])
         && $vicTurn['room']['id'] !== ''
         && is_array($vicTurn['cmds'])
         && in_array('look', $vicTurn['cmds'], true),
-        'GET ?format=vic20&session_id=<SID>&cmd=look returns $6F00 (00 6F), CBM1, status=0 (OK), and live room snapshot'
+        'GET ?format=vic20&session_id=<SID>&cmd=look returns $A000 (00 A0), CBM1, status=0 (OK), and live room snapshot'
     );
 
     // Have ChatBuddy send a message to test format=vic20 CBM2 fetch + single-round-trip popmsg
@@ -8838,7 +8838,7 @@ DXW;
         'format'     => 'bot',
         'session_id' => $buddySid,
         'cmd'        => 'say',
-        'param'      => 'Hello VIC-20 + 24K!',
+        'param'      => 'Hello VIC-20 + 32K!',
         'target'     => '*',
     ]);
 
@@ -8849,14 +8849,14 @@ DXW;
         'session_id' => $sid,
     ]));
     assertTest(
-        $vicInbox['load_addr'] === 0x6F00
+        $vicInbox['load_addr'] === 0xA000
         && $vicInbox['header']['magic'] === 'CBM2'
         && $vicInbox['header']['status'] === \Dimx\UIvic20::STATUS_OK
         && $vicInbox['header']['total_count'] === 2
         && $vicInbox['header']['msg_count'] === 2
         && count($vicInbox['messages']) === 2
-        && str_contains($vicInbox['messages'][1]['text'], 'Hello VIC-20 + 24K!'),
-        'GET ?format=vic20&view=msgs&session_id=<SID> returns $6F00 (00 6F), CBM2, and awaiting message records'
+        && str_contains($vicInbox['messages'][1]['text'], 'Hello VIC-20 + 32K!'),
+        'GET ?format=vic20&view=msgs&session_id=<SID> returns $A000 (00 A0), CBM2, and awaiting message records'
     );
 
     $remMsgId = $vicInbox['messages'][1]['msg_id'];
@@ -8868,12 +8868,12 @@ DXW;
         'param'      => $remMsgId,
     ]));
     assertTest(
-        $vicPopped['load_addr'] === 0x6F00
+        $vicPopped['load_addr'] === 0xA000
         && $vicPopped['header']['magic'] === 'CBM2'
         && $vicPopped['header']['status'] === \Dimx\UIvic20::STATUS_OK
         && $vicPopped['header']['total_count'] === 1
         && $vicPopped['header']['msg_count'] === 1,
-        'GET ?format=vic20&view=msgs&cmd=popmsg&param=<ID> pops message and returns updated $6F00 CBM2 packet'
+        'GET ?format=vic20&view=msgs&cmd=popmsg&param=<ID> pops message and returns updated $A000 CBM2 packet'
     );
 
     // Regression check: format=c64 and format=cbm still emit $8F00 (00 8F)
@@ -8892,11 +8892,11 @@ DXW;
         'cmd'      => 'look',
     ]));
     assertTest(
-        $vicFallback['load_addr'] === 0x6F00
+        $vicFallback['load_addr'] === 0xA000
         && $vicFallback['header']['status'] === \Dimx\UIvic20::STATUS_OK
         && is_array($vicFallback['room'])
         && $vicFallback['room']['id'] === $vicTurn['room']['id'],
-        'Stateless fallback GET ?format=vic20&username=...&password=...&cmd=look succeeds with $6F00 (00 6F)'
+        'Stateless fallback GET ?format=vic20&username=...&password=...&cmd=look succeeds with $A000 (00 A0)'
     );
 
     @$pm->resetWorld('cbm_e2e_test');
