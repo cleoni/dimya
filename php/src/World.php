@@ -1279,7 +1279,7 @@ class World extends DimxObject
      */
     public function htmlAdminSnapshot(): string
     {
-        $engineVersion = GameEngine::ENGINE_VERSION;
+        $engineVersion = GameEngine::getEngineVersion();
         $worldVersion  = (string)($this->getProperty('version') ?? '1.0');
         if ($worldVersion === '') {
             $worldVersion = '1.0';

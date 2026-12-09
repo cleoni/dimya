@@ -13,6 +13,199 @@ namespace Dimx;
 class GameEngine
 {
     public const ENGINE_VERSION = '1.0.0 (PHP) / DimensioneX 7.1.8-compat';
+    private const ENGINE_SUFFIX = ' (PHP) / DimensioneX 7.1.8-compat';
+
+    /** Replaced automatically by `git archive` / GitHub Release ZIPs via `.gitattributes` export-subst */
+    private const ARCHIVE_VERSION = '$Format:%(describe:tags=true)|%D|%h$';
+
+    /** Cached resolved engine version string for the current PHP process */
+    private static ?string $resolvedEngineVersion = null;
+
+    /**
+     * Return the full engine version string linked to Git release tags/commits
+     * (e.g. "v1.1.0 (PHP) / DimensioneX 7.1.8-compat" or "v1.0-22-g9c70b41 (PHP) / DimensioneX 7.1.8-compat"),
+     * falling back to self::ENGINE_VERSION when no Git metadata is available.
+     */
+    public static function getEngineVersion(): string
+    {
+        if (self::$resolvedEngineVersion !== null) {
+            return self::$resolvedEngineVersion;
+        }
+        $gitVer = self::resolveGitVersion();
+        self::$resolvedEngineVersion = ($gitVer !== null && $gitVer !== '')
+            ? $gitVer . self::ENGINE_SUFFIX
+            : self::ENGINE_VERSION;
+        return self::$resolvedEngineVersion;
+    }
+
+    /**
+     * Resolve the raw Git tag/commit identifier using:
+     * 1. `.gitattributes` export-subst placeholder (for GitHub Release ZIP / `git archive` downloads)
+     * 2. `git describe --tags --always` CLI (when `.git` and `exec` are available)
+     * 3. Pure-PHP `.git/` metadata reader (when `exec` is disabled on shared hosting)
+     */
+    public static function resolveGitVersion(?string $repoRoot = null, ?string $archiveFormat = null, bool $allowExec = true): ?string
+    {
+        // 1. Check git-archive export-subst substitution
+        $archiveStr = $archiveFormat ?? self::ARCHIVE_VERSION;
+        if (!str_starts_with($archiveStr, '$Format:')) {
+            [$desc, $decorations, $shortSha] = array_pad(explode('|', $archiveStr, 3), 3, '');
+            $desc        = trim($desc);
+            $decorations = trim($decorations);
+            $shortSha    = trim($shortSha);
+            if ($desc !== '' && !str_contains($desc, '%(')) {
+                return $desc;
+            }
+            if ($decorations !== '' && preg_match('/\btag:\s*([^,\)\$]+)/', $decorations, $m)) {
+                return trim($m[1]);
+            }
+            if ($shortSha !== '' && !str_contains($shortSha, '%')) {
+                return $shortSha;
+            }
+        }
+
+        // Locate repository root and .git directory/file
+        $root    = $repoRoot ?? dirname(__DIR__, 2);
+        $gitPath = $root . DIRECTORY_SEPARATOR . '.git';
+        if (!file_exists($gitPath)) {
+            return null;
+        }
+
+        // 2. Try `git describe --tags --always` when exec() is permitted
+        if ($allowExec && \function_exists('exec')) {
+            $disabled = array_map('trim', explode(',', strtolower((string)ini_get('disable_functions'))));
+            if (!in_array('exec', $disabled, true)) {
+                $cmd  = 'git -C ' . escapeshellarg($root) . ' describe --tags --always 2>&1';
+                $out  = [];
+                $code = 1;
+                @exec($cmd, $out, $code);
+                if ($code === 0 && !empty($out)) {
+                    $ver = trim((string)$out[0]);
+                    if ($ver !== '' && preg_match('/^[A-Za-z0-9._\-\/+]+$/', $ver)) {
+                        return $ver;
+                    }
+                }
+            }
+        }
+
+        // 3. Pure-PHP .git reader fallback (no shell/exec required)
+        $gitDir = $gitPath;
+        if (is_file($gitPath)) {
+            $gitFileContent = trim((string)@file_get_contents($gitPath));
+            if (str_starts_with($gitFileContent, 'gitdir:')) {
+                $relDir = trim(substr($gitFileContent, 7));
+                $gitDir = (preg_match('/^([A-Za-z]:[\\\\\/]|[\\\\\/])/', $relDir))
+                    ? $relDir
+                    : $root . DIRECTORY_SEPARATOR . $relDir;
+            }
+        }
+        if (!is_dir($gitDir)) {
+            return null;
+        }
+
+        $headFile = $gitDir . DIRECTORY_SEPARATOR . 'HEAD';
+        if (!is_file($headFile)) {
+            return null;
+        }
+        $head   = trim((string)@file_get_contents($headFile));
+        $branch = null;
+        $sha    = null;
+
+        $packedRefsFile = $gitDir . DIRECTORY_SEPARATOR . 'packed-refs';
+        $packedLines    = is_file($packedRefsFile)
+            ? (@file($packedRefsFile, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) ?: [])
+            : [];
+
+        if (str_starts_with($head, 'ref:')) {
+            $ref = trim(substr($head, 4));
+            if (str_starts_with($ref, 'refs/heads/')) {
+                $branch = substr($ref, 11);
+            }
+            $refFile = $gitDir . DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, $ref);
+            if (is_file($refFile)) {
+                $sha = strtolower(trim((string)@file_get_contents($refFile)));
+            } else {
+                foreach ($packedLines as $line) {
+                    if ($line[0] === '#' || $line[0] === '^') {
+                        continue;
+                    }
+                    $parts = preg_split('/\s+/', trim($line), 2);
+                    if (count($parts) === 2 && $parts[1] === $ref) {
+                        $sha = strtolower($parts[0]);
+                        break;
+                    }
+                }
+            }
+        } elseif (preg_match('/^[0-9a-f]{40}$/i', $head)) {
+            $sha = strtolower($head);
+        }
+
+        if ($sha === null || !preg_match('/^[0-9a-f]{40}$/', $sha)) {
+            return null;
+        }
+
+        // Match HEAD commit against packed and loose tags (both lightweight and annotated)
+        $matchingTags = [];
+        $lastPackedTag = null;
+        foreach ($packedLines as $line) {
+            if ($line[0] === '#') {
+                continue;
+            }
+            if ($line[0] === '^' && $lastPackedTag !== null) {
+                $peeled = strtolower(trim(substr($line, 1)));
+                if ($peeled === $sha) {
+                    $matchingTags[$lastPackedTag] = true;
+                }
+                continue;
+            }
+            $lastPackedTag = null;
+            $parts = preg_split('/\s+/', trim($line), 2);
+            if (count($parts) === 2 && str_starts_with($parts[1], 'refs/tags/')) {
+                $tagName = substr($parts[1], 10);
+                $lastPackedTag = $tagName;
+                if (strtolower($parts[0]) === $sha) {
+                    $matchingTags[$tagName] = true;
+                }
+            }
+        }
+
+        $tagsDir = $gitDir . DIRECTORY_SEPARATOR . 'refs' . DIRECTORY_SEPARATOR . 'tags';
+        if (is_dir($tagsDir)) {
+            $it = new \RecursiveIteratorIterator(
+                new \RecursiveDirectoryIterator($tagsDir, \FilesystemIterator::SKIP_DOTS)
+            );
+            foreach ($it as $fileInfo) {
+                if (!$fileInfo->isFile()) {
+                    continue;
+                }
+                $relPath = str_replace('\\', '/', substr($fileInfo->getPathname(), strlen($tagsDir) + 1));
+                $tagHash = strtolower(trim((string)@file_get_contents($fileInfo->getPathname())));
+                if ($tagHash === $sha) {
+                    $matchingTags[$relPath] = true;
+                } elseif (preg_match('/^[0-9a-f]{40}$/', $tagHash) && \function_exists('zlib_decode')) {
+                    $objPath = $gitDir . DIRECTORY_SEPARATOR . 'objects' . DIRECTORY_SEPARATOR
+                        . substr($tagHash, 0, 2) . DIRECTORY_SEPARATOR . substr($tagHash, 2);
+                    if (is_file($objPath)) {
+                        $raw = @zlib_decode((string)@file_get_contents($objPath));
+                        if (is_string($raw) && str_starts_with($raw, 'tag ') && preg_match('/\x00object ([0-9a-f]{40})\n/i', $raw, $m)) {
+                            if (strtolower($m[1]) === $sha) {
+                                $matchingTags[$relPath] = true;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if (!empty($matchingTags)) {
+            $tags = array_keys($matchingTags);
+            usort($tags, static fn(string $a, string $b): int => version_compare(ltrim($b, 'vV'), ltrim($a, 'vV')));
+            return $tags[0];
+        }
+
+        $short = substr($sha, 0, 7);
+        return ($branch !== null && $branch !== '') ? ($branch . '@' . $short) : $short;
+    }
 
     public PersistenceManager $pm;
     public string $worldId;

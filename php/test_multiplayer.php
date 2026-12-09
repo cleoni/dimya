@@ -1483,6 +1483,36 @@ $rKeys = $rMatches[1] ?? [];
 $rKeysSorted = $rKeys;
 usort($rKeysSorted, 'strcasecmp');
 assertTest(!empty($rKeys) && $rKeys === $rKeysSorted, "Snapshot Room properties are alphabetically sorted (" . implode(', ', $rKeys) . ")");
+
+// Verify Git tag/commit engine version resolution and snapshot display
+$liveGitVer = \Dimx\GameEngine::resolveGitVersion();
+$livePhpFallbackVer = \Dimx\GameEngine::resolveGitVersion(null, null, false);
+$engineVerFull = \Dimx\GameEngine::getEngineVersion();
+assertTest($liveGitVer !== null && $liveGitVer !== '', "GameEngine::resolveGitVersion() resolves live Git tag/commit ('{$liveGitVer}')");
+assertTest($livePhpFallbackVer !== null && $livePhpFallbackVer !== '', "GameEngine::resolveGitVersion() pure-PHP .git fallback resolves ('{$livePhpFallbackVer}')");
+assertTest(str_ends_with($engineVerFull, ' (PHP) / DimensioneX 7.1.8-compat') && str_starts_with($engineVerFull, (string)$liveGitVer), "GameEngine::getEngineVersion() links Git version with engine suffix ('{$engineVerFull}')");
+assertTest(str_contains($snapHtml, 'Engine version: ' . htmlspecialchars($engineVerFull, ENT_QUOTES, 'UTF-8') . '<br>'), "System Snapshot displays Git-linked Engine version");
+assertTest(\Dimx\GameEngine::resolveGitVersion(null, 'v1.2.3|HEAD -> main, tag: v1.2.3|abc1234', false) === 'v1.2.3', "GameEngine::resolveGitVersion() parses git-archive export-subst release tag");
+
+// Verify pure-PHP .git reader resolves exact release tag when HEAD points to tagged commit
+$fakeRepoDir = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'dimy_git_ver_test_' . uniqid();
+$fakeGitDir  = $fakeRepoDir . DIRECTORY_SEPARATOR . '.git';
+@mkdir($fakeGitDir . DIRECTORY_SEPARATOR . 'refs' . DIRECTORY_SEPARATOR . 'heads', 0777, true);
+@mkdir($fakeGitDir . DIRECTORY_SEPARATOR . 'refs' . DIRECTORY_SEPARATOR . 'tags', 0777, true);
+$fakeSha = '0123456789abcdef0123456789abcdef01234567';
+file_put_contents($fakeGitDir . DIRECTORY_SEPARATOR . 'HEAD', "ref: refs/heads/main\n");
+file_put_contents($fakeGitDir . DIRECTORY_SEPARATOR . 'refs' . DIRECTORY_SEPARATOR . 'heads' . DIRECTORY_SEPARATOR . 'main', $fakeSha . "\n");
+file_put_contents($fakeGitDir . DIRECTORY_SEPARATOR . 'packed-refs', "# pack-refs with: peeled fully-peeled sorted\n9999999999999999999999999999999999999999 refs/tags/v2.1.0\n^{$fakeSha}\n");
+assertTest(\Dimx\GameEngine::resolveGitVersion($fakeRepoDir, null, false) === 'v2.1.0', "Pure-PHP .git fallback resolves peeled annotated tag 'v2.1.0'");
+@unlink($fakeGitDir . DIRECTORY_SEPARATOR . 'packed-refs');
+assertTest(\Dimx\GameEngine::resolveGitVersion($fakeRepoDir, null, false) === 'main@0123456', "Pure-PHP .git fallback resolves 'branch@shortsha' when untagged");
+@unlink($fakeGitDir . DIRECTORY_SEPARATOR . 'refs' . DIRECTORY_SEPARATOR . 'heads' . DIRECTORY_SEPARATOR . 'main');
+@unlink($fakeGitDir . DIRECTORY_SEPARATOR . 'HEAD');
+@rmdir($fakeGitDir . DIRECTORY_SEPARATOR . 'refs' . DIRECTORY_SEPARATOR . 'tags');
+@rmdir($fakeGitDir . DIRECTORY_SEPARATOR . 'refs' . DIRECTORY_SEPARATOR . 'heads');
+@rmdir($fakeGitDir . DIRECTORY_SEPARATOR . 'refs');
+@rmdir($fakeGitDir);
+@rmdir($fakeRepoDir);
 }
 
 // -------------------------------------------------------------

@@ -4500,7 +4500,7 @@ class ActionsRunner
                         return $this->world->getNavigatorUrl();
                     }
                     if ($varName === 'version') {
-                        return (string)($this->world->getProperty('version') ?? GameEngine::ENGINE_VERSION);
+                        return (string)($this->world->getProperty('version') ?? GameEngine::getEngineVersion());
                     }
                     if ($varName === 'worldname') {
                         return (string)$this->world->name;
