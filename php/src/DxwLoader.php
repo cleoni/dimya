@@ -417,6 +417,11 @@ class DxwLoader
                         $world->site = $siteVal;
                         $world->setProperty('site', $siteVal);
                         $world->setProperty('SITE', $siteVal);
+                    } elseif ($directive === 'HELP') {
+                        $helpVal = trim(substr($line, strlen($tokens[0])));
+                        $world->help = $helpVal;
+                        $world->setProperty('help', $helpVal);
+                        $world->setProperty('HELP', $helpVal);
                     } elseif ($directive === 'LOGOSRC') {
                         $logoVal = $this->resolveImageUrl(trim(substr($line, strlen($tokens[0]))), $imagesFolder);
                         $world->logoSrc = $logoVal;

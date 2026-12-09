@@ -7731,6 +7731,48 @@ DXW;
         "Death page provides Return to Login link"
     );
 
+    // -------------------------------------------------------------------------
+    // WORLD HELP attribute & client-side Help button popup
+    // -------------------------------------------------------------------------
+    $helpDxw = <<<'DXW'
+WORLD
+    NAME Help Test World
+    HELP https://example.org/mygame/help.html
+    ROOMS
+        ROOM r1
+            NAME Lobby
+            DESCRIPTION Welcome.
+    END_ROOMS
+END_WORLD
+DXW;
+    $helpLoader = new \Dimx\DxwLoader();
+    $helpWorld = $helpLoader->parse($helpDxw);
+    assertTest(
+        $helpWorld->help === 'https://example.org/mygame/help.html'
+        && $helpWorld->getProperty('help') === 'https://example.org/mygame/help.html'
+        && $helpWorld->getProperty('HELP') === 'https://example.org/mygame/help.html',
+        "DxwLoader stores WORLD HELP attribute in World::\$help and world properties ('help' / 'HELP')"
+    );
+
+    $noHelpWorld = $helpLoader->parse("WORLD\nNAME No Help\nROOMS\nROOM r1\nNAME R1\nEND_ROOMS\nEND_WORLD");
+    assertTest(
+        $noHelpWorld->help === 'https://www.dimensionex.net/en/quick_start.htm',
+        "World::\$help defaults to https://www.dimensionex.net/en/quick_start.htm when HELP is omitted"
+    );
+
+    $defaultHelpBtn = $helpWorld->getPanel('default')?->getButton('help');
+    assertTest(
+        $defaultHelpBtn !== null && $defaultHelpBtn->event === '',
+        "Default panel help button has no server-side event"
+    );
+    $helpBtnHtml = $defaultHelpBtn->toHtml($helpWorld->defaultSkin, $helpWorld);
+    assertTest(
+        str_contains($helpBtnHtml, 'data-help-url="https://example.org/mygame/help.html"')
+        && str_contains($helpBtnHtml, "window.open('https://example.org/mygame/help.html', '_blank', 'noopener');return false;")
+        && !str_contains($helpBtnHtml, "sendCmd('help')"),
+        "Help button HTML opens world HELP URL directly in a new tab on client without sendCmd('help')"
+    );
+
     @unlink($tmpDir . '/loop_test.dxw');
     @unlink($tmpDir . '/test_panels.dxl');
     @unlink($tmpDir . '/test_scripts.dxl');

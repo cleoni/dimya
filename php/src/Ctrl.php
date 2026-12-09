@@ -67,7 +67,7 @@ class Ctrl extends ManageableObject
             self::TYPE_DROPDOWN => $this->renderDropdown($skin, $world, $owner, $agent, $target),
             self::TYPE_CMD => "<!-- Hidden CMD {$this->id} -->\n",
             self::TYPE_GHOST => '',
-            default => $this->renderButton($skin),
+            default => $this->renderButton($skin, $world),
         };
     }
 
@@ -92,18 +92,44 @@ class Ctrl extends ManageableObject
         return $caption . ' ';
     }
 
-    protected function renderButton(?Skin $skin = null): string
+    protected function renderButton(?Skin $skin = null, ?World $world = null): string
     {
         $idEsc = htmlspecialchars($this->id, ENT_QUOTES);
         $titleEsc = htmlspecialchars($this->tooltip ?: $this->caption, ENT_QUOTES);
         $captionEsc = htmlspecialchars($this->caption, ENT_QUOTES);
         $modelEsc = htmlspecialchars($this->eventModel, ENT_QUOTES);
 
+        $isHelp = (strcasecmp($this->id, 'help') === 0);
+        $extraDataAttr = '';
+        if ($isHelp) {
+            $w = $world ?? $this->world ?? GameEngine::$activeInstance?->getWorld();
+            if ($this->tooltip !== '' && (
+                str_starts_with($this->tooltip, 'http://')
+                || str_starts_with($this->tooltip, 'https://')
+                || str_starts_with($this->tooltip, '/')
+            )) {
+                $helpUrl = $this->tooltip;
+            } elseif ($w !== null && $w->help !== '') {
+                $helpUrl = $w->help;
+            } elseif ($w !== null && (string)($w->getProperty('help') ?? '') !== '') {
+                $helpUrl = (string)$w->getProperty('help');
+            } else {
+                $helpUrl = 'https://www.dimensionex.net/en/quick_start.htm';
+            }
+            $jsSafeUrl = str_replace(["\\", "'", "\r", "\n"], ["\\\\", "\\'", '', ''], $helpUrl);
+            $btnOnclick = htmlspecialchars("window.open('{$jsSafeUrl}', '_blank', 'noopener');return false;", ENT_COMPAT);
+            $imgOnclick = $btnOnclick;
+            $extraDataAttr = ' data-help-url="' . htmlspecialchars($helpUrl, ENT_QUOTES) . '"';
+        } else {
+            $btnOnclick = "sendCmd('{$idEsc}');";
+            $imgOnclick = "sendCmd('{$idEsc}');return false;";
+        }
+
         if ($this->image !== null) {
             $wAttr = $this->image->width > 0 ? ' width="' . (int)$this->image->width . '"' : '';
             $hAttr = $this->image->height > 0 ? ' height="' . (int)$this->image->height . '"' : '';
             $imgSrcEsc = htmlspecialchars($this->image->src, ENT_QUOTES);
-            return "<a href=\"#\" class=\"dimx-img-btn\" id=\"btn_{$idEsc}\" data-cmd=\"{$idEsc}\" data-model=\"{$modelEsc}\" title=\"{$titleEsc}\" onclick=\"sendCmd('{$idEsc}');return false;\"><img src=\"{$imgSrcEsc}\"{$wAttr}{$hAttr} alt=\"{$captionEsc}\" title=\"{$titleEsc}\" style=\"border:0;vertical-align:middle\" /></a>\n";
+            return "<a href=\"#\" class=\"dimx-img-btn\" id=\"btn_{$idEsc}\" data-cmd=\"{$idEsc}\" data-model=\"{$modelEsc}\"{$extraDataAttr} title=\"{$titleEsc}\" onclick=\"{$imgOnclick}\"><img src=\"{$imgSrcEsc}\"{$wAttr}{$hAttr} alt=\"{$captionEsc}\" title=\"{$titleEsc}\" style=\"border:0;vertical-align:middle\" /></a>\n";
         }
 
         $resolvedIcon = null;
@@ -148,7 +174,7 @@ class Ctrl extends ManageableObject
             $iconHtml = "<img src=\"" . htmlspecialchars($resolvedIcon, ENT_QUOTES) . "\" class=\"dimx-btn-icon\" alt=\"\" /> ";
         }
 
-        return "<button type=\"button\" class=\"dimx-btn\" id=\"btn_{$idEsc}\" data-cmd=\"{$idEsc}\" data-model=\"{$modelEsc}\" title=\"{$titleEsc}\"{$styleAttr} onclick=\"sendCmd('{$idEsc}');\">{$iconHtml}{$captionEsc}</button>\n";
+        return "<button type=\"button\" class=\"dimx-btn\" id=\"btn_{$idEsc}\" data-cmd=\"{$idEsc}\" data-model=\"{$modelEsc}\"{$extraDataAttr} title=\"{$titleEsc}\"{$styleAttr} onclick=\"{$btnOnclick}\">{$iconHtml}{$captionEsc}</button>\n";
     }
 
     protected function renderDropdown(

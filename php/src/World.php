@@ -13,6 +13,7 @@ namespace Dimx;
 class World extends DimxObject
 {
     public string $site = '';
+    public string $help = 'https://www.dimensionex.net/en/quick_start.htm';
     public string $author = '';
     public string $version = '';
     public string $logoSrc = '';
@@ -190,6 +191,8 @@ class World extends DimxObject
         $this->setProperty('NAME', $this->name);
         $this->setProperty('site', $this->site);
         $this->setProperty('SITE', $this->site);
+        $this->setProperty('help', $this->help);
+        $this->setProperty('HELP', $this->help);
         $this->setProperty('author', $this->author);
         $this->setProperty('AUTHOR', $this->author);
         $this->setProperty('version', $this->version);

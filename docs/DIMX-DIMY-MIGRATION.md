@@ -64,7 +64,7 @@ DimensioneY adds built-in SmallBasic statement shorthands: `Broadcast`, `Open`, 
 | Section | Feature | Status | Notes |
 |---|---|---|---|
 | `WORLD` | `ENCODING` | **Partly implemented** | Directive is ignored; encoding is auto-detected and non-UTF-8 input is converted from ISO-8859-1 / Windows-1252. |
-| `WORLD` | `AUTHOREMAIL`, `HELP`, `COUNTERHTML`, `SAVEGAME_PERSISTENCE`, `MUTING`, `INTERPHONE` | **Unimplemented** | Not parsed (`World::$interphone` keeps its default `1` unless set by script). |
+| `WORLD` | `AUTHOREMAIL`, `COUNTERHTML`, `SAVEGAME_PERSISTENCE`, `MUTING`, `INTERPHONE` | **Unimplemented** | Not parsed (`World::$interphone` keeps its default `1` unless set by script). |
 | `GUI` | `SCENE LOOK`, `MAP`, `COMPASS`, `MSGLISTSIZE`, `SHOW PROPERTIES` | **Unimplemented** | Parsed and stored as world properties, but not used by `UIhtml` or the engine. |
 | `GUI` | `PANEL`, `PANEL ... VERSION OF`, controls (`BUTTON`, `CR`, `MAP`, `TEXTBOX`, `LABEL`, `DROPDOWN`, `DELETE`, `CMD`) | **Unimplemented** | Not parsed; only the built-in `default` and `chat` panels exist (`Panel::createDefaultPanel()`). |
 | `GUI` | `PAGE` templates and placeholders (`$scene`, `$icons`, `$navpad`, `$inventory`, `$banner`, `$properties`, `$display`) | **Unimplemented** | Not parsed (`Page` class exists in `php/src/Page.php` but is not populated from `.dxw`). |

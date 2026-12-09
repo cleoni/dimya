@@ -2298,6 +2298,17 @@ class UIhtml extends UI
                 return;
               }
 
+              // Special command: help opens world help URL directly on the client without server action
+              if (cmd === 'help') {
+                clearPendingCmd();
+                const helpBtn = sourceEl || document.getElementById('btn_help') || document.querySelector('#ctrls [data-cmd="help"]');
+                const helpUrl = helpBtn?.dataset?.helpUrl || <?= json_encode($world->help !== '' ? $world->help : 'https://www.dimensionex.net/en/quick_start.htm', JSON_UNESCAPED_SLASHES) ?>;
+                if (helpUrl) {
+                  window.open(helpUrl, '_blank', 'noopener');
+                }
+                return;
+              }
+
               // If command requires 0 arguments (instant execution)
               if (!def.noArgs || def.noArgs === 0) {
                 clearPendingCmd();

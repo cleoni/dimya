@@ -121,6 +121,7 @@ WORLD
     [ VERSION             <version_string> ]
     [ AUTHOR              <author_name> ]
     [ SITE                <website_url> ]
+    [ HELP                <help_url> ]
     [ BGCOLOR             <color> ]
     [ Include             "library.dxl" ]
     ...
@@ -138,6 +139,7 @@ END_WORLD
 | `VERSION` | String | `1.0` | World script version (independent of engine version). |
 | `AUTHOR` | String | `""` | Creator name or organization (stored in world property `author` and rendered in the login form). |
 | `SITE` | URL | `""` | Official website URL for the game world (stored in world property `site` and rendered as a link in the login form). |
+| `HELP` | URL | `https://www.dimensionex.net/en/quick_start.htm` | Help page URL opened in a new browser tab when clicking the `Help` button in `UIhtml` (stored in world property `help`). |
 | `BGCOLOR` | Color | `#000040` | Scene background color for transparent scene images (parsed in the `WORLD` section). |
 
 

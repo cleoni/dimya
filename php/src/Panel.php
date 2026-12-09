@@ -115,7 +115,7 @@ class Panel
         $panel->addButton(new Ctrl('exit', Ctrl::TYPE_BUTTON, 'Exit', 'Exit vehicle', 'onExit', null, ''));
         $panel->addButton(new Ctrl('txtBox', Ctrl::TYPE_TEXTBOX, '', 'Enter speech or action...'));
         $panel->addButton(new Ctrl('say', Ctrl::TYPE_BUTTON, 'Say', 'Speak to characters in the room', 'onSay', null, 'TO'));
-        $panel->addButton(new Ctrl('help', Ctrl::TYPE_BUTTON, 'Help', 'Show help instructions', 'onHelp', null, ''));
+        $panel->addButton(new Ctrl('help', Ctrl::TYPE_BUTTON, 'Help', 'Show help instructions', '', null, ''));
         $panel->addButton(new Ctrl('save', Ctrl::TYPE_BUTTON, 'Save', 'Save current player data', 'onSave', null, 'T'));
         $panel->addButton(new Ctrl('logout', Ctrl::TYPE_BUTTON, 'Disconnect', 'Logout from the world', 'onQuit', null, ''));
         return $panel;
