@@ -868,13 +868,11 @@ class UIhtml extends UI
               padding: 4px 10px;
               border-radius: 2px;
               cursor: pointer;
-              box-shadow: 1px 1px 0 #fff inset, 1px 1px 0 #333;
               <?= $panelStyleDecls ?>;
             }
             #ctrls .dimx-btn:hover { background: #f4f4f4; }
             #ctrls .dimx-btn:active {
               background: #d8d8d8;
-              box-shadow: 1px 1px 0 #333 inset;
             }
             #ctrls .dimx-btn.dimx-btn-active {
               background: #2563eb !important;
