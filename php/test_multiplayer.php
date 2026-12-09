@@ -1421,6 +1421,66 @@ if ($savedSessionPass !== null) {
 } else {
     unset($_SESSION['adminPasswd']);
 }
+
+// Test deduplicated uppercase core world properties & alphabetical snapshot sorting
+$snapWorld = new \Dimx\World('w_snap_sort', 'Snap World');
+$snapWorld->setProperty('mode', 1);
+$snapWorld->setProperty('logosrc', 'https://example.com/logo.jpg');
+$snapWorld->setProperty('GUI.LOGOSRC', 'https://example.com/logo.jpg');
+$snapWorld->setProperty('zebra', 'last');
+$snapWorld->setProperty('alpha', 'first');
+
+$snapProps = $snapWorld->getProperties();
+$snapPropKeys = array_keys($snapProps);
+assertTest(in_array('NAME', $snapPropKeys, true) && !in_array('name', $snapPropKeys, true), "World properties keep only uppercase 'NAME' (no 'name' duplicate)");
+assertTest(in_array('MODE', $snapPropKeys, true) && !in_array('mode', $snapPropKeys, true), "World properties keep only uppercase 'MODE' (no 'mode' duplicate)");
+assertTest((int)$snapWorld->getProperty('mode') === 1 && (int)$snapWorld->getProperty('MODE') === 1, "Setting 'mode' updates single uppercase 'MODE' property");
+assertTest(
+    in_array('LOGOSRC', $snapPropKeys, true)
+    && !in_array('logoSrc', $snapPropKeys, true)
+    && !in_array('logosrc', $snapPropKeys, true)
+    && !in_array('GUI.LOGOSRC', $snapPropKeys, true),
+    "World properties keep only uppercase 'LOGOSRC' (no logoSrc/logosrc/GUI.LOGOSRC duplicates)"
+);
+assertTest($snapWorld->getProperty('GUI.LOGOSRC') === 'https://example.com/logo.jpg', "World::getProperty('GUI.LOGOSRC') still resolves via alias to 'LOGOSRC'");
+
+$snapRoom = new \Dimx\Room($snapWorld, 'Room A', 'room_a', 'A quiet room');
+$snapRoom->setProperty('zeta', 1);
+$snapRoom->setProperty('beta', 2);
+$snapWorld->addRoom($snapRoom);
+
+$snapItem = new \Dimx\Item($snapWorld, 'Orb', 'orb', 'Glowing orb');
+$snapItem->setProperty('weight', 5);
+$snapItem->setProperty('aura', 'blue');
+$snapItem->move($snapRoom);
+$snapWorld->addItem($snapItem);
+
+$snapHtml = $snapWorld->htmlAdminSnapshot();
+// Extract World properties list and verify alphabetical order
+$worldPropsPos = strpos($snapHtml, '<h1>World properties</h1>');
+$panelsPos     = strpos($snapHtml, '<a name="panels"');
+$worldPropsHtml = ($worldPropsPos !== false && $panelsPos !== false) ? substr($snapHtml, $worldPropsPos, $panelsPos - $worldPropsPos) : '';
+preg_match_all('/<li><b>([^<]+)<\/b>=/', $worldPropsHtml, $wMatches);
+$wKeys = $wMatches[1] ?? [];
+$wKeysSorted = $wKeys;
+usort($wKeysSorted, 'strcasecmp');
+assertTest(!empty($wKeys) && $wKeys === $wKeysSorted, "Snapshot World properties are alphabetically sorted (" . implode(', ', $wKeys) . ")");
+
+// Verify Item properties in snapshot are alphabetically sorted (including built-in capacity/volume/etc.)
+$itemSnapHtml = $snapItem->htmlAdminSnapshot();
+preg_match_all('/<li><b>([^<]+)<\/b>=/', $itemSnapHtml, $iMatches);
+$iKeys = $iMatches[1] ?? [];
+$iKeysSorted = $iKeys;
+usort($iKeysSorted, 'strcasecmp');
+assertTest(!empty($iKeys) && $iKeys === $iKeysSorted, "Snapshot Item properties are alphabetically sorted (" . implode(', ', $iKeys) . ")");
+
+// Verify Room properties in snapshot are alphabetically sorted
+$roomSnapHtml = $snapRoom->htmlAdminSnapshot();
+preg_match_all('/<li><b>([^<]+)<\/b>=/', $roomSnapHtml, $rMatches);
+$rKeys = $rMatches[1] ?? [];
+$rKeysSorted = $rKeys;
+usort($rKeysSorted, 'strcasecmp');
+assertTest(!empty($rKeys) && $rKeys === $rKeysSorted, "Snapshot Room properties are alphabetically sorted (" . implode(', ', $rKeys) . ")");
 }
 
 // -------------------------------------------------------------

@@ -237,6 +237,46 @@ class DimxObject extends ManageableObject
     }
 
     /**
+     * Render this object's properties (plus optional extra pre-formatted HTML property entries)
+     * as alphabetically sorted (case-insensitive) <li><b>key</b>=value</li> lines for htmlAdminSnapshot().
+     *
+     * @param array<string, string> $extraHtmlProps Map of propertyName => already-escaped HTML value
+     */
+    protected function renderSnapshotProperties(array $extraHtmlProps = []): string
+    {
+        $entries = [];
+        foreach ($this->getProperties() as $k => $v) {
+            $keyStr = (string)$k;
+            if (str_starts_with($keyStr, '__')) {
+                continue;
+            }
+            $valStr = self::formatSnapshotValue($v);
+            $entries[$keyStr] = htmlspecialchars($valStr, ENT_QUOTES, 'UTF-8');
+        }
+        foreach ($extraHtmlProps as $k => $htmlVal) {
+            $kStr = (string)$k;
+            $matched = null;
+            foreach (array_keys($entries) as $ek) {
+                if (strcasecmp($ek, $kStr) === 0) {
+                    $matched = $ek;
+                    break;
+                }
+            }
+            if ($matched !== null) {
+                $entries[$matched] = $htmlVal;
+            } else {
+                $entries[$kStr] = $htmlVal;
+            }
+        }
+        uksort($entries, 'strcasecmp');
+        $sb = '';
+        foreach ($entries as $k => $htmlVal) {
+            $sb .= "<li><b>" . htmlspecialchars($k, ENT_QUOTES, 'UTF-8') . "</b>={$htmlVal}</li>\n";
+        }
+        return $sb;
+    }
+
+    /**
      * Generate HTML snapshot fragment for this object.
      */
     public function htmlAdminSnapshot(): string

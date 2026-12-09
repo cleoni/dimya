@@ -132,12 +132,31 @@ class ManageableObject
     }
 
     /**
+     * Resolve the canonical storage key in $this->properties for $name (case-insensitive).
+     * Reuses any existing key matching $name case-insensitively so duplicate case variants
+     * are never created.
+     */
+    protected function resolvePropertyKey(string $name): string
+    {
+        if (array_key_exists($name, $this->properties)) {
+            return $name;
+        }
+        foreach ($this->properties as $k => $_) {
+            if (strcasecmp((string)$k, $name) === 0) {
+                return (string)$k;
+            }
+        }
+        return $name;
+    }
+
+    /**
      * Set dynamic or declared property with type coercion for typed declared properties.
      */
     public function setProperty(string $name, mixed $value): mixed
     {
         $metaMap = self::getClassPropertyMetaMap(static::class);
         $lower = strtolower($name);
+        $key = $this->resolvePropertyKey($name);
 
         if (isset($metaMap[$lower])) {
             $meta = $metaMap[$lower];
@@ -153,42 +172,42 @@ class ManageableObject
                 } elseif ($typeName === 'bool') {
                     $coerced = filter_var($value, FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE);
                     $this->{$propName} = $coerced ?? (bool)$value;
-                    $this->properties[$name] = $this->{$propName};
+                    $this->properties[$key] = $this->{$propName};
                     return $this->{$propName};
                 } elseif ($typeName === 'int') {
                     $this->{$propName} = (int)$value;
-                    $this->properties[$name] = $this->{$propName};
+                    $this->properties[$key] = $this->{$propName};
                     return $this->{$propName};
                 } elseif ($typeName === 'float') {
                     $this->{$propName} = (float)$value;
-                    $this->properties[$name] = $this->{$propName};
+                    $this->properties[$key] = $this->{$propName};
                     return $this->{$propName};
                 } elseif ($typeName === 'string') {
                     $this->{$propName} = (string)$value;
-                    $this->properties[$name] = $this->{$propName};
+                    $this->properties[$key] = $this->{$propName};
                     return $this->{$propName};
                 } elseif ($typeName === 'array' && !is_array($value)) {
                     // Non-array scalar assigned to an array-typed property: store dynamically without TypeError
-                    $this->properties[$name] = $value;
+                    $this->properties[$key] = $value;
                     return $value;
                 } elseif ($meta['isClass']) {
                     if ($value instanceof $typeName) {
                         $this->{$propName} = $value;
-                        $this->properties[$name] = $value;
+                        $this->properties[$key] = $value;
                         return $value;
                     }
                     // Non-compatible object/scalar assigned to typed object property; store dynamically
-                    $this->properties[$name] = $value;
+                    $this->properties[$key] = $value;
                     return $value;
                 }
             }
 
             $this->{$propName} = $value;
-            $this->properties[$name] = $value;
+            $this->properties[$key] = $value;
             return $value;
         }
 
-        $this->properties[$name] = $value;
+        $this->properties[$key] = $value;
         return $value;
     }
 
@@ -244,7 +263,8 @@ class ManageableObject
      */
     public function __unset(string $name): void
     {
-        unset($this->properties[$name]);
+        $key = $this->resolvePropertyKey($name);
+        unset($this->properties[$key]);
     }
 
     /**

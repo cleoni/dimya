@@ -385,7 +385,6 @@ class DxwLoader
                     if ($directive === 'NAME') {
                         $nameVal = trim(substr($line, strlen($tokens[0])));
                         $world->name = $nameVal;
-                        $world->setProperty('name', $nameVal);
                         $world->setProperty('NAME', $nameVal);
                     } elseif ($directive === 'IMAGESFOLDER') {
                         $imagesFolder = trim(substr($line, strlen($tokens[0])));
@@ -405,30 +404,23 @@ class DxwLoader
                     } elseif ($directive === 'VERSION') {
                         $verVal = trim(substr($line, strlen($tokens[0])));
                         $world->version = $verVal;
-                        $world->setProperty('version', $verVal);
                         $world->setProperty('VERSION', $verVal);
                     } elseif ($directive === 'AUTHOR') {
                         $authorVal = trim(substr($line, strlen($tokens[0])));
                         $world->author = $authorVal;
-                        $world->setProperty('author', $authorVal);
                         $world->setProperty('AUTHOR', $authorVal);
                     } elseif ($directive === 'SITE') {
                         $siteVal = trim(substr($line, strlen($tokens[0])));
                         $world->site = $siteVal;
-                        $world->setProperty('site', $siteVal);
                         $world->setProperty('SITE', $siteVal);
                     } elseif ($directive === 'HELP') {
                         $helpVal = trim(substr($line, strlen($tokens[0])));
                         $world->help = $helpVal;
-                        $world->setProperty('help', $helpVal);
                         $world->setProperty('HELP', $helpVal);
                     } elseif ($directive === 'LOGOSRC') {
                         $logoVal = $this->resolveImageUrl(trim(substr($line, strlen($tokens[0]))), $imagesFolder);
                         $world->logoSrc = $logoVal;
-                        $world->setProperty('logoSrc', $logoVal);
-                        $world->setProperty('logosrc', $logoVal);
                         $world->setProperty('LOGOSRC', $logoVal);
-                        $world->setProperty('GUI.LOGOSRC', $logoVal);
                     } elseif ($directive === 'EVENT' || $directive === 'SUB' || $directive === 'FUNCTION') {
                         $this->parseScriptBlock($directive, $line, $tokens, $cleanLines, $cleanLineNumbers, $cleanLineSources, $total, $i, $sourceName, $world);
                         break;
@@ -603,10 +595,7 @@ class DxwLoader
                     } elseif ($directive === 'LOGOSRC') {
                         $logoVal = $this->resolveImageUrl(trim(substr($line, strlen($tokens[0]))), $imagesFolder);
                         $world->logoSrc = $logoVal;
-                        $world->setProperty('logoSrc', $logoVal);
-                        $world->setProperty('logosrc', $logoVal);
                         $world->setProperty('LOGOSRC', $logoVal);
-                        $world->setProperty('GUI.LOGOSRC', $logoVal);
                     } elseif ($directive === 'MAP') {
                         $world->setProperty('map', $this->resolveImageUrl(trim(substr($line, strlen($tokens[0]))), $imagesFolder));
                     } elseif ($directive === 'COMPASS') {

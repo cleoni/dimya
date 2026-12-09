@@ -1097,16 +1097,13 @@ class Character extends AdvObject
         $sb = "<li><b><a name=\"{$idEsc}\" id=\"{$idEsc}\">{$strEsc}</a></b>\n<ul>\n";
         $sb .= "<li>in {$contStr}</li>\n";
         $sb .= "<li>properties:\n<ul>\n";
-        foreach ($this->getProperties() as $k => $v) {
-            if (str_starts_with((string)$k, '__')) continue;
-            $valStr = self::formatSnapshotValue($v);
-            $sb .= "<li><b>" . htmlspecialchars((string)$k, ENT_QUOTES, 'UTF-8') . "</b>=" . htmlspecialchars($valStr, ENT_QUOTES, 'UTF-8') . "</li>\n";
-        }
-        $sb .= "<li><b>image</b>=" . $this->listImages() . "</li>\n";
-        $sb .= "<li><b>showmode</b>=" . htmlspecialchars((string)$this->showmode, ENT_QUOTES, 'UTF-8') . "</li>\n";
         $acceptsStr = is_array($this->accepts) ? implode(',', $this->accepts) : (string)($this->accepts ?? '');
-        $sb .= "<li><b>accepts</b>=" . htmlspecialchars($acceptsStr, ENT_QUOTES, 'UTF-8') . "</li>\n";
-        $sb .= "<li><b>facing</b>=" . htmlspecialchars((string)$this->facing, ENT_QUOTES, 'UTF-8') . "</li>\n";
+        $sb .= $this->renderSnapshotProperties([
+            'image'    => $this->listImages(),
+            'showmode' => htmlspecialchars((string)$this->showmode, ENT_QUOTES, 'UTF-8'),
+            'accepts'  => htmlspecialchars($acceptsStr, ENT_QUOTES, 'UTF-8'),
+            'facing'   => htmlspecialchars((string)$this->facing, ENT_QUOTES, 'UTF-8'),
+        ]);
         $sb .= "</ul></li>\n";
 
         $sb .= "<li>contents:\n<ul>\n";

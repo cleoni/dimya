@@ -186,23 +186,14 @@ class World extends DimxObject
         $this->skins['default'] = $defaultSkin;
         $this->defaultSkin = $defaultSkin;
 
-        // Initialize core world properties
-        $this->setProperty('name', $this->name);
+        // Initialize core world properties (single uppercase instance per DXW directive property)
         $this->setProperty('NAME', $this->name);
-        $this->setProperty('site', $this->site);
         $this->setProperty('SITE', $this->site);
-        $this->setProperty('help', $this->help);
         $this->setProperty('HELP', $this->help);
-        $this->setProperty('author', $this->author);
         $this->setProperty('AUTHOR', $this->author);
-        $this->setProperty('version', $this->version);
         $this->setProperty('VERSION', $this->version);
-        $this->setProperty('mode', $this->mode);
         $this->setProperty('MODE', $this->mode);
-        $this->setProperty('logoSrc', $this->logoSrc);
-        $this->setProperty('logosrc', $this->logoSrc);
         $this->setProperty('LOGOSRC', $this->logoSrc);
-        $this->setProperty('GUI.LOGOSRC', $this->logoSrc);
 
         $this->log("World created with id=" . $this->id);
     }
@@ -397,14 +388,63 @@ class World extends DimxObject
                 }
             }
         }
+        // Deduplicate legacy lowercase/alias world properties from previously serialized states
+        if (isset($this->properties['GUI.LOGOSRC'])) {
+            if ($this->logoSrc === '' && !empty($this->properties['GUI.LOGOSRC'])) {
+                $this->logoSrc = (string)$this->properties['GUI.LOGOSRC'];
+            }
+            unset($this->properties['GUI.LOGOSRC']);
+        }
+        $coreUpper = [
+            'name'    => ['NAME', $this->name],
+            'site'    => ['SITE', $this->site],
+            'help'    => ['HELP', $this->help],
+            'author'  => ['AUTHOR', $this->author],
+            'version' => ['VERSION', $this->version],
+            'mode'    => ['MODE', $this->mode],
+            'logosrc' => ['LOGOSRC', $this->logoSrc],
+        ];
+        $deduped = [];
+        $seenLower = [];
+        foreach ($this->properties as $k => $v) {
+            $kStr = (string)$k;
+            $kl = strtolower($kStr);
+            if (array_key_exists($kl, $coreUpper)) {
+                [$upperKey, $declaredVal] = $coreUpper[$kl];
+                if (!isset($seenLower[$kl])) {
+                    $deduped[$upperKey] = $declaredVal;
+                    $seenLower[$kl] = $upperKey;
+                }
+                continue;
+            }
+            if (isset($seenLower[$kl])) {
+                $deduped[$seenLower[$kl]] = $v;
+            } else {
+                $deduped[$kStr] = $v;
+                $seenLower[$kl] = $kStr;
+            }
+        }
+        $this->properties = $deduped;
+    }
+
+    public function getProperty(string $name): mixed
+    {
+        if (strcasecmp($name, 'GUI.LOGOSRC') === 0) {
+            return parent::getProperty('LOGOSRC');
+        }
+        return parent::getProperty($name);
     }
 
     public function setProperty(string $name, mixed $value): mixed
     {
         $lower = strtolower($name);
+        if ($lower === 'gui.logosrc') {
+            return parent::setProperty('LOGOSRC', $value);
+        }
         // Protect core internal collections from being overwritten by SmallBasic script variables/arrays (e.g. ARRAY players)
         if (in_array($lower, ['players', 'rooms', 'characters', 'items', 'links', 'contents', 'sets', 'events', 'skins'], true)) {
-            $this->properties[$name] = $value;
+            $key = $this->resolvePropertyKey($name);
+            $this->properties[$key] = $value;
             return $value;
         }
         return parent::setProperty($name, $value);
@@ -1319,13 +1359,9 @@ class World extends DimxObject
         $sb .= "<li>Items count={$itemsCount}</li>\n";
         $sb .= "</ul>\n<p><a href=\"#top\">Summary</a></p>\n";
 
-        // World properties section
+        // World properties section (alphabetically sorted)
         $sb .= "<p><a name=\"properties\" id=\"properties\"></a></p>\n<h1>World properties</h1>\n<ul>\n";
-        foreach ($this->getProperties() as $k => $v) {
-            if (str_starts_with((string)$k, '__')) continue;
-            $valStr = self::formatSnapshotValue($v);
-            $sb .= "<li><b>" . htmlspecialchars((string)$k, ENT_QUOTES, 'UTF-8') . "</b>=" . htmlspecialchars($valStr, ENT_QUOTES, 'UTF-8') . "</li>\n";
-        }
+        $sb .= $this->renderSnapshotProperties();
         $sb .= "</ul>\n<p><a href=\"#top\">Summary</a></p>\n";
 
         // Panels section
