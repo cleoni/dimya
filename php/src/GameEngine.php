@@ -1311,7 +1311,26 @@ class GameEngine
 
             case 'pick':
                 $pickTarget = !empty($arg0) ? $arg0 : $arg1;
-                if (!empty($pickTarget) && $currentRoom !== null) {
+                if ($pickTarget === '*') {
+                    $floorCont = ($player->container instanceof AdvObject) ? $player->container : $currentRoom;
+                    if ($floorCont instanceof AdvObject) {
+                        foreach (array_values($floorCont->getContents(false)) as $it) {
+                            if ($player->world === null || ($player->container !== null && $player->container !== $floorCont)) {
+                                break;
+                            }
+                            if (
+                                $it instanceof Item
+                                && $it->world !== null
+                                && $it->container === $floorCont
+                                && !$it->isHidden()
+                                && $it->isPickable()
+                                && $player->getFreeSpace() >= $it->volume
+                            ) {
+                                $this->actPick($it, $player);
+                            }
+                        }
+                    }
+                } elseif (!empty($pickTarget) && $currentRoom !== null) {
                     $item = $this->findAccessibleObject($player, $pickTarget);
                     if ($item instanceof Item) {
                         $this->actPick($item, $player);

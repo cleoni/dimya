@@ -1754,6 +1754,54 @@ assertTest(($botAfterPick['status'] ?? '') === 'ok', "UIbot renders status 'ok' 
 assertTest(is_array($botAfterPick['commands'] ?? null), "UIbot payload contains commands list");
 assertTest(!str_contains($botAfterPickRaw, 'Warning'), "UIbot output contains no PHP warnings");
 assertTest(!str_contains($botAfterPickRaw, 'activePanel'), "UIbot output contains no activePanel errors");
+
+// 8. Double-tap PickUp in UIhtml: pick(*,) picks up all visible, pickable items on the floor that fit capacity
+$paWorld = new \Dimx\World('pick_all_test', 'Pick All Test');
+$paRoom = new \Dimx\Room($paWorld, 'Cave Floor', 'cave_floor', 'A rocky floor.');
+$paWorld->addRoom($paRoom);
+$paEngine = new \Dimx\GameEngine($pm, 'pick_all_test');
+$paPlayer = new \Dimx\Player($paWorld, 'FloorPicker', 'p_pa_1');
+$paPlayer->capacity = 5;
+$paPlayer->move($paRoom);
+$paWorld->addPlayer($paPlayer);
+
+$paSword = new \Dimx\Item($paWorld, 'Iron Sword', 'pa_sword', '', null, 'pickable=1,volume=3');
+$paSword->move($paRoom);
+$paWorld->addItem($paSword);
+
+$paBoulder = new \Dimx\Item($paWorld, 'Heavy Boulder', 'pa_boulder', '', null, 'pickable=1,volume=4');
+$paBoulder->move($paRoom);
+$paWorld->addItem($paBoulder);
+
+$paCoin = new \Dimx\Item($paWorld, 'Gold Coin', 'pa_coin', '', null, 'pickable=1,volume=1');
+$paCoin->move($paRoom);
+$paWorld->addItem($paCoin);
+
+$paHiddenKey = new \Dimx\Item($paWorld, 'Secret Key', 'pa_hkey', '', null, 'pickable=1,hidden=1,volume=1');
+$paHiddenKey->move($paRoom);
+$paWorld->addItem($paHiddenKey);
+
+$paStatue = new \Dimx\Item($paWorld, 'Stone Statue', 'pa_statue', '', null, 'pickable=0,volume=1');
+$paStatue->move($paRoom);
+$paWorld->addItem($paStatue);
+
+$paNpc = new \Dimx\Character($paWorld, 'Cave Bat', 'pa_bat');
+$paNpc->move($paRoom);
+$paWorld->addCharacter($paNpc);
+
+$paPlayer->drainConsole();
+$paEngine->executeCommandAction($paWorld, $paPlayer, 'pick', '*', '');
+$paMsgs = implode(' | ', $paPlayer->drainConsole());
+
+assertTest($paSword->container === $paPlayer, "pick(*,) picked up Iron Sword (volume 3, remaining space 2)");
+assertTest($paBoulder->container === $paRoom, "pick(*,) skipped Heavy Boulder (volume 4 > remaining space 2)");
+assertTest($paCoin->container === $paPlayer, "pick(*,) still picked up Gold Coin (volume 1 <= remaining space 2)");
+assertTest($paHiddenKey->container === $paRoom, "pick(*,) skipped hidden item Secret Key");
+assertTest($paStatue->container === $paRoom, "pick(*,) skipped non-pickable Stone Statue");
+assertTest(!str_contains($paMsgs, 'no longer available'), "pick(*,) does not emit 'The item is no longer available.'");
+assertTest(!str_contains($paMsgs, "It's hidden"), "pick(*,) does not reveal hidden items");
+assertTest(!str_contains($paMsgs, 'Could not take with me'), "pick(*,) does not spam non-pickable errors");
+assertTest(!str_contains($paMsgs, 'inventory full'), "pick(*,) does not spam inventory full errors");
 }
 
 // -------------------------------------------------------------
