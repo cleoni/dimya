@@ -32,7 +32,7 @@
 240 IF IN$ = "/HELP" OR IN$ = "HELP" THEN GOSUB 850 : GOTO 210
 250 GOSUB 650 : REM PARSE COMMAND, PARAM, TARGET
 252 IF CM$ = "READ" AND P1$ = "" AND MC = 0 THEN GOTO 200
-253 IF CM$ = "READ" AND P1$ = "" THEN IB = 1 : GOSUB 880 : GOTO 210
+253 IF CM$ = "READ" AND P1$ = "" THEN IB = 1 : GOSUB 884 : GOTO 210
 254 IF CM$ = "READ" AND P1$ <> "" THEN GOTO 310
 255 IF CM$ = "IMAGE" THEN GOSUB 1000 : GOTO 210
 256 IB = 0
@@ -42,6 +42,9 @@
 263 IF CM$ = "W" THEN PRINT "go west" : P1$ = "W" : CM$ = "GO"
 264 IF CM$ = "U" THEN PRINT "go up" : P1$ = "U" : CM$ = "GO"
 265 IF CM$ = "D" THEN PRINT "go down" : P1$ = "D" : CM$ = "GO"
+266 IF CM$ = "ROTL" THEN PRINT "rotate left" : P1$ = "" : P2$ = ""
+267 IF CM$ = "ROTR" THEN PRINT "rotate right" : P1$ = "" : P2$ = ""
+268 IF CM$ = "REV" THEN PRINT "reverse" : P1$ = "" : P2$ = ""
 270 IF CM$ = "L" THEN CM$ = "LOOK"
 280 IF CM$ = "I" THEN CM$ = "INV"
 282 IF CM$ = "SAY" OR IC = 0 THEN GOTO 290
@@ -69,7 +72,7 @@
 340 PT$ = "/SESSION_ID" : GOSUB 500 : SI$ = V$ : IF SI$ = "(N/A)" THEN SI$ = ""
 342 IF SC$ <> "LOGIN" THEN CM$ = SC$ : P1$ = Q1$ : P2$ = Q2$ : GOSUB 400
 360 IF ST$ <> "200" AND ST$ <> "401" THEN PRINT "{RED}SERVER ERROR: "; ST$ : IB = 0 : GOTO 200
-365 IF IB = 1 THEN GOSUB 870 : IF MC > 0 THEN GOSUB 880 : GOTO 210
+365 IF IB = 1 THEN GOSUB 875 : IF MC > 0 THEN GOSUB 884 : GOTO 210
 366 GOTO 200
 370 PRINT "{WHT}LOGGING OUT..."
 380 CM$ = "LOGOUT" : P1$ = "" : P2$ = "" : GOSUB 400 : CLOSE CN
@@ -148,7 +151,7 @@
 730 PT$ = "/CONSOLE/0" : GOSUB 500
 732 IF LEN(V$) < 3 OR V$ = "G" OR RIGHT$(V$, 1) = "G" OR LEFT$(V$, 1) = "G" THEN GOTO 740
 734 PRINT "{YEL}"; V$
-740 GOSUB 870
+740 GOSUB 875
 742 IF MC > 0 THEN PRINT "{GRN}"; MID$(STR$(MC), 2); " MESSAGES"
 750 HD = 0 : I = 0
 752 PT$ = "/ROOM/EXITS/" + MID$(STR$(I), 2) + "/DIRECTION" : GOSUB 500 : ED$ = V$
@@ -193,7 +196,7 @@
 856 PRINT "       DIMENSIONEY COMMANDS HELP        "
 857 PRINT "========================================"
 858 PRINT "{YEL}DIRECTIONS : {WHT}N, S, E, W, U, D (OR GO <D>)"
-859 PRINT "{YEL}LOOK/INSPECT: {WHT}LOOK (OR L), LOOK <OBJ>"
+859 PRINT "{YEL}ROTATE VIEW: {WHT}ROTL, ROTR, REV"
 860 PRINT "{YEL}INVENTORY  : {WHT}INV (OR I)"
 861 PRINT "{YEL}ITEMS      : {WHT}PICK/DROP/OPEN <#|ID>"
 862 PRINT "{YEL}INTERACTION: {WHT}USE <#|ID>, USE2 <#1> <#2>"
@@ -202,26 +205,31 @@
 865 PRINT "{YEL}INBOX/READ : {WHT}READ, READ <1-5>"
 866 PRINT "{YEL}OTHER      : {WHT}SEARCH, SAVE, IMAGE"
 867 PRINT "{YEL}QUIT GAME  : {WHT}LOGOUT (OR QUIT)"
-868 PRINT "{WHT}========================================"
-869 RETURN
-870 REM --- FETCH INBOX (UP TO 5 MESSAGES) ---
-871 MC = 0 : M = 0
-872 PT$ = "/MSGS/" + MID$(STR$(M), 2) + "/TEXT" : GOSUB 500
-873 IF LEN(V$) < 3 OR V$ = "G" OR RIGHT$(V$, 1) = "G" OR LEFT$(V$, 1) = "G" THEN GOTO 878
-874 MT$(M) = V$
-875 PT$ = "/MSGS/" + MID$(STR$(M), 2) + "/SENDER" : GOSUB 500 : MS$(M) = V$
-876 PT$ = "/MSGS/" + MID$(STR$(M), 2) + "/ID" : GOSUB 500 : MI$(M) = V$
-877 MC = MC + 1 : M = M + 1 : IF M < 5 THEN GOTO 872
-878 RETURN
-880 REM --- LOCAL INBOX DISPLAY ---
-881 IF MC = 0 THEN RETURN
-882 PRINT "{CLR}{WHT}========================================"
-883 PRINT "       INBOX ("; MID$(STR$(MC), 2); " MESSAGE"; : IF MC <> 1 THEN PRINT "S";
-884 PRINT ")"
-885 PRINT "========================================"
-886 FOR K = 0 TO MC - 1
-887 PRINT "{WHT}"; MID$(STR$(K + 1), 2); ". {CYN}<"; MS$(K); "> {WHT}"; MT$(K)
-888 NEXT K
+868 HD = 0 : I = 0
+869 PT$ = "/COMMANDS/" + MID$(STR$(I), 2) : GOSUB 500 : IF LEN(V$) >= 2 THEN IF HD = 0 THEN PRINT "{WHT}AVAILABLE COMMANDS:{CYN} "; : HD = 1
+870 IF LEN(V$) >= 2 THEN IF I > 0 THEN PRINT ", ";
+871 IF LEN(V$) >= 2 THEN PRINT V$; : I = I + 1 : IF I < 30 THEN GOTO 869
+872 IF HD = 1 THEN PRINT
+873 PRINT "{WHT}========================================"
+874 RETURN
+875 REM --- FETCH INBOX (UP TO 5 MESSAGES) ---
+876 MC = 0 : M = 0
+877 PT$ = "/MSGS/" + MID$(STR$(M), 2) + "/TEXT" : GOSUB 500
+878 IF LEN(V$) < 3 OR V$ = "G" OR RIGHT$(V$, 1) = "G" OR LEFT$(V$, 1) = "G" THEN GOTO 883
+879 MT$(M) = V$
+880 PT$ = "/MSGS/" + MID$(STR$(M), 2) + "/SENDER" : GOSUB 500 : MS$(M) = V$
+881 PT$ = "/MSGS/" + MID$(STR$(M), 2) + "/ID" : GOSUB 500 : MI$(M) = V$
+882 MC = MC + 1 : M = M + 1 : IF M < 5 THEN GOTO 877
+883 RETURN
+884 REM --- LOCAL INBOX DISPLAY ---
+885 IF MC = 0 THEN RETURN
+886 PRINT "{CLR}{WHT}========================================"
+887 PRINT "       INBOX ("; MID$(STR$(MC), 2); " MESSAGE"; : IF MC <> 1 THEN PRINT "S";
+888 PRINT ")"
+889 PRINT "========================================"
+890 FOR K = 0 TO MC - 1
+891 PRINT "{WHT}"; MID$(STR$(K + 1), 2); ". {CYN}<"; MS$(K); "> {WHT}"; MT$(K)
+892 NEXT K
 895 PRINT "{WHT}----------------------------------------"
 896 PRINT "{YEL}TYPE: <1-"; MID$(STR$(MC), 2); "> TO READ & DISMISS"
 897 PRINT "{CYN}(PRESS RETURN FOR ROOM VIEW)"

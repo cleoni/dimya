@@ -12,6 +12,7 @@
 # BUILD / DIST / ASSETS COMPILATI
 # ==========================================
 /_backups/
+/_diagnose/
 /dimx/
 *.min.js
 *.min.css

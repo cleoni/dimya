@@ -160,6 +160,19 @@ class UIjson extends UI
         bool $loggedOut,
         bool $lockError
     ): array {
+        $activePanels = $player->getActivePanels();
+        if (empty($activePanels) && $panel !== null) {
+            $activePanels = [$panel];
+        }
+        $panelCommands = [];
+        foreach ($activePanels as $ap) {
+            foreach ($ap->getAvailableCommands() as $c) {
+                if (!in_array($c, $panelCommands, true)) {
+                    $panelCommands[] = $c;
+                }
+            }
+        }
+
         $response = [
             'success'      => !$lockError,
             'status'       => $status,
@@ -176,7 +189,7 @@ class UIjson extends UI
             ],
             'panel'      => [
                 'id'       => $panel?->id ?? 'default',
-                'commands' => $panel?->getAvailableCommands() ?? [],
+                'commands' => $panelCommands,
             ],
             'player'     => $this->buildPlayerStatus($player),
             'room'       => $loggedOut ? null : $this->buildRoomSnapshot($room, $player),

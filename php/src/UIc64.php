@@ -487,9 +487,19 @@ class UIc64 extends UIbot
             $invRecords[] = chr($invFlags) . self::packL8($idB) . self::packL8($nameB);
         }
 
-        // Section 8 records (Available Panel Commands)
-        $panel = $player->getPanel() ?? $world?->defaultPanel;
-        $availCmds = $panel !== null ? $panel->getAvailableCommands() : [];
+        // Section 8 records (Available Panel Commands across all active panels)
+        $activePanels = $player->getActivePanels();
+        if (empty($activePanels) && $world?->defaultPanel !== null) {
+            $activePanels = [$world->defaultPanel];
+        }
+        $availCmds = [];
+        foreach ($activePanels as $ap) {
+            foreach ($ap->getAvailableCommands() as $c) {
+                if (!in_array($c, $availCmds, true)) {
+                    $availCmds[] = $c;
+                }
+            }
+        }
         $cmdRecords = [];
         foreach ($availCmds as $cmdVerb) {
             $cmdB = self::clampL8($this->encodeString(strtolower(trim((string)$cmdVerb)), false, $useAscii));
