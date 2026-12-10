@@ -195,16 +195,26 @@ class Link extends AdvObject
     }
 
     /**
+     * Normalize legacy serialized links whose name was defaulted to their ID.
+     */
+    public function __wakeup(): void
+    {
+        if ($this->name === $this->id || $this->name === '*') {
+            $this->name = '';
+        }
+    }
+
+    /**
      * Return the link's explicit name if defined, or its extended direction name
      * (relative to $fromRoomId when supplied) when unnamed in DXW/SmallBasic.
      */
     public function getName(?string $fromRoomId = null): string
     {
-        if ($this->name !== '' && $this->name !== '*') {
+        if ($this->name !== '' && $this->name !== '*' && $this->name !== $this->id) {
             return $this->name;
         }
 
-        $dir = ($fromRoomId !== null) ? $this->getDirection($fromRoomId) : $this->direction;
+        $dir = ($fromRoomId !== null && $fromRoomId !== '') ? $this->getDirection($fromRoomId) : $this->direction;
         $ext = self::getExtendedDirectionName($dir);
         return $ext !== '' ? $ext : $this->id;
     }

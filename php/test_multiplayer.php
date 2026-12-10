@@ -5878,6 +5878,62 @@ if (shouldRun(77)) {
 
     // Clean up
     @$pm->resetWorld($sec77WorldId);
+
+    // 3. Multiplayer player death via Living -> removePeople() broadcasts "<Name> has left us." to surviving players without hear() crash
+    $mpDieWorld = new \Dimx\World('sec77_mp_die');
+    $mpDieRoom = new \Dimx\Room($mpDieWorld, 'Catacombs', 'r_cat');
+    $mpDieWorld->addRoom($mpDieRoom);
+    $mpDieWorld->getDefaultCharacter(); // 'a voice...'
+
+    $pVictim = new \Dimx\Player($mpDieWorld, 'Ilboto', 'p_10_victim');
+    $pVictim->setProperty('Salute', 0);
+    $pVictim->move($mpDieRoom, false);
+    $mpDieWorld->addPlayer($pVictim);
+
+    $pSurvivor = new \Dimx\Player($mpDieWorld, 'Cris', 'p_1_survivor');
+    $pSurvivor->setProperty('Salute', 100);
+    $pSurvivor->move($mpDieRoom, false);
+    $mpDieWorld->addPlayer($pSurvivor);
+
+    $mpLivingEv = new \Dimx\Event('Living', 'EVENT');
+    $mpLivingEv->actions = "Return (\$OWNER.Salute > 0)";
+    $mpDieWorld->events['Living'] = $mpLivingEv;
+
+    $mpDieWorld->tick(true);
+
+    assertTest(
+        $pVictim->isDead === true && !isset($mpDieWorld->players[$pVictim->id]) && isset($mpDieWorld->players[$pSurvivor->id]),
+        "Multiplayer tick death removes dying player while keeping surviving player connected"
+    );
+    assertTest(
+        count($pSurvivor->messagesQueue) === 1
+            && ($pSurvivor->messagesQueue[0]['text'] ?? '') === 'Ilboto has left us.'
+            && ($pSurvivor->messagesQueue[0]['sender'] ?? '') === 'a voice...'
+            && $pSurvivor->newMessages === true,
+        "Surviving player receives 'Ilboto has left us.' chat message from defaultCharacter ('a voice...')"
+    );
+    assertTest(
+        count($pVictim->messagesQueue) === 0,
+        "Dying player does not receive their own 'has left us.' broadcast"
+    );
+
+    // 4. AdvObject::moveTo() when onReceiveItem kills $this and returns false (0) does not crash on null $this->world->log()
+    $rDest = new \Dimx\Room($mpDieWorld, 'Incinerator', 'r_incin');
+    $mpDieWorld->addRoom($rDest);
+    $burnItem = new \Dimx\Item($mpDieWorld, 'paper', 'it_paper');
+    $burnItem->move($mpDieRoom, false);
+    $mpDieWorld->addItem($burnItem);
+
+    $incinEv = new \Dimx\Event('r_incin.onReceiveItem', 'EVENT');
+    $incinEv->ownerId = 'r_incin';
+    $incinEv->actions = "Kill \$TARGET\nReturn false";
+    $mpDieWorld->registerEvent($incinEv);
+
+    $moveKilledRes = $burnItem->moveTo($rDest, $pSurvivor, false, true);
+    assertTest(
+        $moveKilledRes === false && $burnItem->world === null && $burnItem->container === null,
+        "moveTo() handles object killed inside cancelling onReceiveItem without null world->log() crash"
+    );
 }
 
 if (shouldRun(78)) {
@@ -8696,6 +8752,42 @@ DXW;
         ($botSnapE['exits'][0]['name'] ?? '') === 'East'
         && ($uSpring['exits'][0]['name'] ?? '') === 'East',
         "Opposite side of unnamed bidirectional link resolves to 'East' in both UIbot and UIc64"
+    );
+
+    // Verify legacy serialized Link whose name was defaulted to its ID normalizes on unserialize and renders direction in UIhtml
+    $legacyLink = new \Dimx\Link($dirWorld, 'w_legacy_east', 'w_legacy_east', $springRoom, $waterfallRoom, true, 'W');
+    $dirWorld->addLink($legacyLink);
+    assertTest(
+        $legacyLink->getName('spring') === 'West' && $legacyLink->getName('waterfall') === 'East',
+        "Link::getName() resolves direction relative to player room even if \$link->name equals \$link->id"
+    );
+    $unserializedLink = unserialize(serialize($legacyLink));
+    assertTest(
+        $unserializedLink instanceof \Dimx\Link && $unserializedLink->name === '',
+        "Link::__wakeup() normalizes legacy serialized link name==id back to ''"
+    );
+
+    ob_start();
+    $uiHtmlCheck = new \Dimx\UIhtml($dirPlayer);
+    $uiHtmlCheck->render([
+        'world'  => $dirWorld,
+        'player' => $dirPlayer,
+        'room'   => $springRoom,
+    ]);
+    $springHtml = ob_get_clean();
+    assertTest(
+        str_contains($springHtml, 'data-obj-name="East"')
+        && str_contains($springHtml, 'data-obj-name="West"')
+        && !str_contains($springHtml, 'data-obj-name="link_waterfall_spring"')
+        && !str_contains($springHtml, 'data-obj-name="w_legacy_east"'),
+        "UIhtml renders unnamed exits using their direction relative to player position, never their raw ID"
+    );
+
+    // Verify inline NAME on LINK / MLINK header line (e.g. 'LINK c1 r1-r2 S NAME cancello')
+    $inlineLinkWorld = $loader->parse("WORLD\nNAME InlineLink\nROOMS\nROOM r1\nNAME R1\nROOM r2\nNAME R2\nEND_ROOMS\nLINKS\nLINK c1 r1-r2 S NAME cancello\nEND_LINKS\nEND_WORLD");
+    assertTest(
+        $inlineLinkWorld->getLink('c1')?->getName('r1') === 'cancello',
+        "DxwLoader parses inline NAME on LINK header line ('cancello')"
     );
 
     // =========================================================================

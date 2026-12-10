@@ -625,28 +625,29 @@ class AdvObject extends DimxObject
         };
 
         if ($oldContainer !== null && $this->world !== null) {
+            $world = $this->world;
             $res = true;
             if ($oldContainer->isaCharacter()) {
-                $r = $this->world->fireEvent('whenDropped', $this, $agent, $where);
+                $r = $world->fireEvent('whenDropped', $this, $agent, $where);
                 if ($isCancelled($r)) {
                     $res = false;
                 }
             } else {
-                $r = $this->world->fireEvent('onExit', $this, $agent, $where);
+                $r = $world->fireEvent('onExit', $this, $agent, $where);
                 if ($isCancelled($r)) {
                     $res = false;
                 }
             }
 
-            if ($res || !$checkEvents) {
+            if (($res || !$checkEvents) && $this->world !== null) {
                 if ($this->isanItem()) {
-                    $r = $this->world->fireEvent('onLooseItem', $oldContainer, $agent, $this);
+                    $r = $world->fireEvent('onLooseItem', $oldContainer, $agent, $this);
                     if ($isCancelled($r)) {
                         $res = false;
                     }
                 } else {
                     $looseTarget = ($agent !== null) ? $where : $this;
-                    $r = $this->world->fireEvent('onLoose', $oldContainer, $agent, $looseTarget);
+                    $r = $world->fireEvent('onLoose', $oldContainer, $agent, $looseTarget);
                     if ($isCancelled($r)) {
                         $res = false;
                     }
@@ -654,7 +655,10 @@ class AdvObject extends DimxObject
             }
 
             if ($checkEvents && !$res) {
-                $this->world->log("WARNING: Move of {$this->id} from its container failed");
+                $world->log("WARNING: Move of {$this->id} from its container failed");
+                return false;
+            }
+            if ($this->world === null) {
                 return false;
             }
         }
@@ -671,27 +675,28 @@ class AdvObject extends DimxObject
         }
 
         if ($this->world !== null) {
+            $world = $this->world;
             $placeRes = true;
             if ($where->isaCharacter()) {
-                $r = $this->world->fireEvent('whenPicked', $this, $agent, $where);
+                $r = $world->fireEvent('whenPicked', $this, $agent, $where);
                 if ($isCancelled($r)) {
                     $placeRes = false;
                 }
             } else {
-                $r = $this->world->fireEvent('onEnter', $this, $agent, $where);
+                $r = $world->fireEvent('onEnter', $this, $agent, $where);
                 if ($isCancelled($r)) {
                     $placeRes = false;
                 }
             }
 
-            if ($placeRes || !$checkEvents) {
+            if (($placeRes || !$checkEvents) && $this->world !== null) {
                 if ($this->isanItem()) {
-                    $r = $this->world->fireEvent('onReceiveItem', $where, $agent, $this);
+                    $r = $world->fireEvent('onReceiveItem', $where, $agent, $this);
                     if ($isCancelled($r)) {
                         $placeRes = false;
                     }
                 } else {
-                    $r = $this->world->fireEvent('onReceive', $where, $agent, $this);
+                    $r = $world->fireEvent('onReceive', $where, $agent, $this);
                     if ($isCancelled($r)) {
                         $placeRes = false;
                     }
@@ -699,11 +704,11 @@ class AdvObject extends DimxObject
             }
 
             if ($checkEvents && !$placeRes) {
-                $stillAlive = ($this->world !== null && $this->world->getObjectExt($this->id) !== null);
+                $stillAlive = ($this->world !== null && $world->getObjectExt($this->id) !== null);
                 if ($stillAlive && $oldContainer !== null && $this->container === $where) {
                     $this->move($oldContainer, false);
                 }
-                $this->world->log("WARNING: Placing {$this->id} into {$where->id} failed.");
+                $world->log("WARNING: Placing {$this->id} into {$where->id} failed.");
                 return false;
             }
         }

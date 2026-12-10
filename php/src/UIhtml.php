@@ -1502,14 +1502,17 @@ class UIhtml extends UI
                           // Clamp to keep within visible scene boundaries
                           $focusPosX = max(0, min($focusPosX, $scaledRoomW - $focusDispW));
                           $focusPosY = max(0, min($focusPosY, $scaledRoomH - $focusDispH));
+                          $focusName = ($focusObj instanceof \Dimx\Link && $currentRoom !== null)
+                            ? $focusObj->getDisplayName($currentRoom->id)
+                            : $focusObj->name;
                         ?>
                         <img src="<?= htmlspecialchars($focusImg->src) ?>"
-                             alt="<?= htmlspecialchars($focusObj->name) ?>"
-                             title="<?= htmlspecialchars($focusObj->name) ?>"
+                             alt="<?= htmlspecialchars($focusName) ?>"
+                             title="<?= htmlspecialchars($focusName) ?>"
                              class="dimx-onscreen-obj"
                              data-obj-id="<?= htmlspecialchars($focusObj->id) ?>"
                              data-obj-type="<?= htmlspecialchars($focusObj->getTypePrefix()) ?>"
-                             data-obj-name="<?= htmlspecialchars($focusObj->name) ?>"
+                             data-obj-name="<?= htmlspecialchars($focusName) ?>"
                              style="position:absolute;left:<?= $focusPosX ?>px;top:<?= $focusPosY ?>px;width:<?= $focusDispW ?>px;height:<?= $focusDispH ?>px;cursor:pointer;z-index:256;"
                              onclick="clickObject(this)" />
                       <?php endif; ?>
@@ -1775,13 +1778,14 @@ class UIhtml extends UI
                           <?php
                             $dir = $link->getDirection($currentRoom->id);
                             $dirExtended = \Dimx\Link::getExtendedDirectionName($dir);
-                            $otherIcon = $link->getResolvedIcon($skin->getWayIcon($dir));
+                            $relIconDir = \Dimx\Character::getRelativeDirection($dir, $facing);
+                            $otherIcon = $link->getResolvedIcon($skin->getWayIcon($relIconDir !== '' ? $relIconDir : $dir));
                             $linkDisplayName = ($link instanceof \Dimx\Link)
                               ? $link->getDisplayName($currentRoom->id)
                               : (!empty($link->name) && $link->name !== ($link->id ?? '') ? $link->name : $dirExtended);
                           ?>
-                          <button type="button" class="dimx-btn dimx-onscreen-obj" data-obj-id="<?= htmlspecialchars(!empty($link->id) ? $link->id : $dir) ?>" data-obj-type="w" data-obj-name="<?= htmlspecialchars($linkDisplayName) ?>" title="<?= htmlspecialchars($dirExtended) ?>" onclick="sendCmd('go','<?= htmlspecialchars(!empty($link->id) ? $link->id : $dir) ?>');if(window.event){window.event.stopPropagation();}">
-                            <img src="<?= htmlspecialchars($otherIcon) ?>" width="16" height="16" alt="<?= htmlspecialchars($dirExtended) ?>" title="<?= htmlspecialchars($dirExtended) ?>" style="vertical-align:middle;border:0" />
+                          <button type="button" class="dimx-btn dimx-onscreen-obj" data-obj-id="<?= htmlspecialchars(!empty($link->id) ? $link->id : $dir) ?>" data-obj-type="w" data-obj-name="<?= htmlspecialchars($linkDisplayName) ?>" data-dir="<?= htmlspecialchars($dir) ?>" title="<?= htmlspecialchars($linkDisplayName) ?>" onclick="sendCmd('go','<?= htmlspecialchars(!empty($link->id) ? $link->id : $dir) ?>');if(window.event){window.event.stopPropagation();}">
+                            <img src="<?= htmlspecialchars($otherIcon) ?>" width="16" height="16" alt="<?= htmlspecialchars($linkDisplayName) ?>" title="<?= htmlspecialchars($linkDisplayName) ?>" style="vertical-align:middle;border:0" />
                             <?= htmlspecialchars($linkDisplayName) ?>
                           </button>
                         <?php endforeach; ?>

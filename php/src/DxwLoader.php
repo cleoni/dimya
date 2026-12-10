@@ -765,7 +765,22 @@ class DxwLoader
                     if ($directive === 'LINK' || $directive === 'MLINK') {
                         $linkId = $tokens[1] ?? 'link_' . count($world->links);
                         $fromTo = $tokens[2] ?? '';
-                        $dir = $tokens[3] ?? 'N';
+                        $dir = 'N';
+                        $inlineName = '';
+                        if (isset($tokens[3])) {
+                            if (strtoupper($tokens[3]) === 'NAME') {
+                                if (preg_match('/\bNAME\s+(.+)$/i', $line, $nm)) {
+                                    $inlineName = trim($nm[1]);
+                                }
+                            } else {
+                                $dir = $tokens[3];
+                                if (isset($tokens[4]) && strtoupper($tokens[4]) === 'NAME') {
+                                    if (preg_match('/\bNAME\s+(.+)$/i', $line, $nm)) {
+                                        $inlineName = trim($nm[1]);
+                                    }
+                                }
+                            }
+                        }
                         $isBidir = ($directive === 'LINK');
 
                         $parts = explode('-', $fromTo);
@@ -775,7 +790,7 @@ class DxwLoader
                         $fromRoom = $world->getRoom($fromId);
                         $toRoom = $world->getRoom($toId);
 
-                        $link = new Link($world, '', $linkId, $fromRoom, $toRoom, $isBidir, $dir);
+                        $link = new Link($world, $inlineName, $linkId, $fromRoom, $toRoom, $isBidir, $dir);
                         $i++;
                         while ($i < $total) {
                             $subLine = $cleanLines[$i];

@@ -639,9 +639,10 @@ class World extends DimxObject
             if ($c->isPlayer()) {
                 unset($this->players[$c->id]);
                 $message = $altMessage ?? ($c->getName() . " has left us.");
-                foreach ($this->players as $otherPlayer) {
-                    $otherPlayer->hear(null, $message);
-                }
+                $sender = ($this->defaultCharacter !== null && $this->defaultCharacter->name !== '')
+                    ? $this->defaultCharacter->name
+                    : 'a voice...';
+                $this->postChatMessage($sender, $message);
             }
         } else {
             $this->log("Character {$c->id} goes to limbo.");
