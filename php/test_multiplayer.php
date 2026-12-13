@@ -6023,6 +6023,35 @@ if (shouldRun(77)) {
         $itHeavy->container === $rTeahouse && $itFan->container === $vSmall,
         "removePlayer() drops fitting item into current Vehicle and falls back to enclosing Room when Vehicle lacks capacity"
     );
+
+    // 7. loadOrSeedWorld(true) (e.g. login page / view=players) persists world state when stale players are pruned
+    $pruneWid = 'test_w_sec77_prune_' . uniqid();
+    $pruneEngine = new \Dimx\GameEngine($pm, $pruneWid, null, '', ['playerTimeout' => 90]);
+    $pw = $pruneEngine->loadOrSeedWorld(false);
+    $pRoom = (!empty($pw->defaultRoom) ? $pw->getRoom($pw->defaultRoom) : null) ?? reset($pw->rooms);
+    $staleP = new \Dimx\Player($pw, 'Cris20Stale', 'p_stale_1');
+    $staleP->move($pRoom, false);
+    $staleP->recordInteraction(time() - 120); // idle 120s >= 90s
+    $pw->addPlayer($staleP);
+    $staleItem = new \Dimx\Item($pw, 'Stale Fan', 'it_stale_fan');
+    $staleItem->move($staleP, false);
+    $pw->addItem($staleItem);
+    $pm->saveWorld($pw);
+
+    // Trigger loadOrSeedWorld(true) WITHOUT calling saveWorld() afterward (simulating login page load)
+    $pwAfterPrune = $pruneEngine->loadOrSeedWorld(true);
+    assertTest(
+        empty($pwAfterPrune->players) && $pwAfterPrune->getItem('it_stale_fan')?->container?->id === $pRoom->id,
+        "loadOrSeedWorld(true) prunes stale player and drops their carried item into the room"
+    );
+
+    // Reload from persistence with pruneStale=false to prove the prune was persisted
+    $pwReloaded = $pruneEngine->loadOrSeedWorld(false);
+    assertTest(
+        empty($pwReloaded->players) && $pwReloaded->getItem('it_stale_fan')?->container?->id === $pRoom->id,
+        "loadOrSeedWorld(true) persisted the pruned world state so stale player is gone on reload"
+    );
+    @$pm->resetWorld($pruneWid);
 }
 
 if (shouldRun(78)) {

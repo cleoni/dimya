@@ -106,6 +106,14 @@ class WorldLock
     }
 
     /**
+     * Check whether this WorldLock instance currently holds the lock for $worldId.
+     */
+    public function isHeld(string $worldId): bool
+    {
+        return !empty($this->held[$worldId]);
+    }
+
+    /**
      * Release all held locks (call on shutdown / error paths).
      */
     public function releaseAll(): void

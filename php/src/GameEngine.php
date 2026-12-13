@@ -487,8 +487,36 @@ class GameEngine
                 $world->disableAutoRestore = (bool)$this->config['disableAutoRestore'];
             }
             $world->playerTimeout = $this->playerTimeout;
-            if ($pruneStale) {
-                $this->pruneStalePlayers($world);
+            if ($pruneStale && $this->hasStalePlayers($world)) {
+                if ($this->pdo !== null && $this->lock !== null && !$this->lock->isHeld($this->worldId)) {
+                    $lockedWorld = $this->lock->executeAtomic($this->worldId, function (\PDO $pdo): ?World {
+                        $fresh = $this->pm->loadWorld($this->worldId);
+                        if ($fresh === null) {
+                            return null;
+                        }
+                        $fresh->persistence = $this->pm;
+                        $fresh->engine      = $this;
+                        unset($fresh->imagesFolderPublic, $fresh->imagesFolderLocal);
+                        if (isset($this->config['tickLength']) && is_numeric($this->config['tickLength'])) {
+                            $fresh->tickLength = max(1, (int)$this->config['tickLength']);
+                        }
+                        if (array_key_exists('disableAutoRestore', $this->config)) {
+                            $fresh->disableAutoRestore = (bool)$this->config['disableAutoRestore'];
+                        }
+                        $fresh->playerTimeout = $this->playerTimeout;
+                        if ($this->pruneStalePlayers($fresh) > 0) {
+                            $this->pm->saveWorld($fresh);
+                        }
+                        return $fresh;
+                    });
+                    if ($lockedWorld instanceof World) {
+                        return $lockedWorld;
+                    }
+                } else {
+                    if ($this->pruneStalePlayers($world) > 0) {
+                        $this->pm->saveWorld($world);
+                    }
+                }
             }
             return $world;
         }
@@ -565,11 +593,32 @@ class GameEngine
     }
 
     /**
-     * Remove players that have exceeded the inactivity timeout.
+     * Check whether any player currently in the world has exceeded the inactivity timeout.
      */
-    protected function pruneStalePlayers(World $world): void
+    protected function hasStalePlayers(World $world): bool
     {
         $now = time();
+        foreach ($world->players as $p) {
+            if (!$p instanceof Player) {
+                continue;
+            }
+            $last = (int)($p->lastInteraction ?: $p->lastActive ?: $p->getProperty('lastInteraction') ?: $p->getProperty('lastActive') ?: 0);
+            if ($last > 0 && ($now - $last) >= $this->playerTimeout) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Remove players that have exceeded the inactivity timeout.
+     *
+     * @return int Number of pruned players
+     */
+    protected function pruneStalePlayers(World $world): int
+    {
+        $now = time();
+        $pruned = 0;
         $playersToCheck = array_values($world->players);
         foreach ($playersToCheck as $p) {
             if (!$p instanceof Player) {
@@ -583,8 +632,10 @@ class GameEngine
                 $world->forceDropCharacterItems($p);
                 $p->die(true, 1);
                 $world->removePlayer($p);
+                $pruned++;
             }
         }
+        return $pruned;
     }
 
     /**

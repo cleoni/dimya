@@ -611,7 +611,14 @@ class World extends DimxObject
         }
 
         $primaryDest = ($c->container instanceof AdvObject) ? $c->container : $c->getRoom();
-        $fallbackRoom = $c->getRoom() ?? $this->getDefaultRoom();
+        $defaultRoomObj = !empty($this->defaultRoom) ? $this->getRoom($this->defaultRoom) : null;
+        if ($defaultRoomObj === null && !empty($this->rooms)) {
+            $firstRoom = reset($this->rooms);
+            if ($firstRoom instanceof Room) {
+                $defaultRoomObj = $firstRoom;
+            }
+        }
+        $fallbackRoom = $c->getRoom() ?? $defaultRoomObj;
 
         foreach (array_reverse(array_values($c->contents)) as $item) {
             if (!$item instanceof AdvObject || $item->container !== $c || $item->world === null) {
