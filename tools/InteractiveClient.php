@@ -1,8 +1,15 @@
 <?php
 /**
  * InteractiveClient.php - CLI Terminal Client for DimensioneY (UIbot)
- * Updated with accumulated message history (/m), dynamic help (/help),
- * directional shorthands (n, s, e, w, u, d), and raw backend debug logging (/debug on|off).
+ *
+ * Mirrors the C64 client (tools/c64/prog2fast.bas) interaction scheme:
+ *  - Directional shorthands (n, s, e, w, u, d) and view rotation (rotl, rotr, rev / reverse)
+ *  - Indexed references for room characters (c1, c2, ...), room items (1, 2, ...),
+ *    and inventory items (i1, i2, ...), including give 1 c2 / give i1 c2
+ *  - Dynamic help showing all currently available panel commands
+ *  - Room image download (image -> image.jpg / image.png in current folder)
+ *  - Clean exit listing without exit IDs, inbox management (read), message history (/m),
+ *    and raw backend debug logging (/debug on|off).
  */
 
 declare(strict_types=1);
@@ -24,8 +31,18 @@ class InteractiveClient
     protected array $inbox = [];
     protected array $dismissedMessageIds = [];
 
-    // Latest commands permitted by the game server
-    private array $availableEngineCommands = [];
+    // Latest commands permitted by the game server (current panel)
+    protected array $availableEngineCommands = [];
+
+    // Indexed entities for C64-style shorthand references (c#, #, i#)
+    protected array $roomCharacters = [];
+    protected array $roomItems = [];
+    protected array $inventoryItems = [];
+    protected bool $hasInventorySnapshot = false;
+
+    // Latest player stats and room image URL
+    protected array $playerStats = [];
+    protected string $currentRoomImage = '';
 
     // Debug flag to print raw backend responses
     private bool $debug = false;
@@ -77,7 +94,7 @@ class InteractiveClient
         }
 
         echo "[+] Successfully logged in as '{$username}'!\n";
-        echo "Tip: Type /help for available commands, 'read' for inbox, or /debug on for raw responses.\n";
+        echo "Tip: Type 'help' for available commands, 'read' for inbox, 'image' to save scene image, or '/debug on' for raw responses.\n";
 
         $this->recordAndRenderState($loginResp);
 
@@ -86,19 +103,46 @@ class InteractiveClient
             $input = $this->prompt("\n> ");
             $input = trim($input);
 
+            // Empty Enter refreshes room view (like C64 client)
             if ($input === '') {
+                $state = $this->sendPayload([
+                    'cmd'    => 'look',
+                    'param'  => '',
+                    'target' => ''
+                ]);
+                $this->recordAndRenderState($state);
                 continue;
             }
 
-            // Handle client special commands
+            // Handle client local commands
             $cmdLower = strtolower($input);
             if ($cmdLower === '/m') {
                 $this->showMessages();
                 continue;
             }
 
-            if ($cmdLower === '/help') {
+            if ($cmdLower === 'help' || $cmdLower === '/help') {
                 $this->showHelp();
+                continue;
+            }
+
+            if ($cmdLower === 'cmds' || $cmdLower === '/cmds') {
+                $this->showAvailableCommands();
+                continue;
+            }
+
+            if ($cmdLower === 'stats' || $cmdLower === '/stats') {
+                $this->showStats();
+                continue;
+            }
+
+            if (($cmdLower === 'i' || $cmdLower === 'inv') && $this->hasInventorySnapshot) {
+                $this->showInventoryAndStats();
+                continue;
+            }
+
+            if ($cmdLower === 'image') {
+                $this->handleImageCommand();
                 continue;
             }
 
@@ -143,9 +187,45 @@ class InteractiveClient
         }
     }
 
-    private function parseInput(string $input): array
+    /**
+     * Resolve C64-style shorthand references to actual engine object IDs:
+     *  - c1, c2, ... -> room character IDs
+     *  - i1, i2, ... -> inventory item IDs
+     *  - 1, 2, ...   -> room item IDs
+     */
+    protected function resolveRef(string $token): string
     {
-        $tokens = preg_split('/\s+/', trim($input), 3);
+        if (preg_match('/^c(\d+)$/i', $token, $m)) {
+            $n = (int)$m[1];
+            if ($n >= 1 && $n <= count($this->roomCharacters)) {
+                return (string)$this->roomCharacters[$n - 1]['id'];
+            }
+            return $token;
+        }
+
+        if (preg_match('/^i(\d+)$/i', $token, $m)) {
+            $n = (int)$m[1];
+            if ($n >= 1 && $n <= count($this->inventoryItems)) {
+                return (string)$this->inventoryItems[$n - 1]['id'];
+            }
+            return $token;
+        }
+
+        if (preg_match('/^(\d+)$/', $token, $m)) {
+            $n = (int)$m[1];
+            if ($n >= 1 && $n <= count($this->roomItems)) {
+                return (string)$this->roomItems[$n - 1]['id'];
+            }
+            return $token;
+        }
+
+        return $token;
+    }
+
+    protected function parseInput(string $input): array
+    {
+        $trimmed = trim($input);
+        $tokens  = preg_split('/\s+/', $trimmed, 3);
 
         $cmd    = $tokens[0] ?? '';
         $param  = $tokens[1] ?? '';
@@ -154,31 +234,23 @@ class InteractiveClient
         $cmdLower   = strtolower($cmd);
         $paramLower = strtolower($param);
 
-        // Direction shorthands and mappings
+        // Direction shorthands (only N, S, E, W, U, D; no diagonals)
         $directions = [
-            'n'         => 'n',
-            's'         => 's',
-            'e'         => 'e',
-            'w'         => 'w',
-            'u'         => 'u',
-            'd'         => 'd',
-            'ne'        => 'ne',
-            'nw'        => 'nw',
-            'se'        => 'se',
-            'sw'        => 'sw',
-            'north'     => 'n',
-            'south'     => 's',
-            'east'      => 'e',
-            'west'      => 'w',
-            'up'        => 'u',
-            'down'      => 'd',
-            'northeast' => 'ne',
-            'northwest' => 'nw',
-            'southeast' => 'se',
-            'southwest' => 'sw',
+            'n'     => 'n',
+            's'     => 's',
+            'e'     => 'e',
+            'w'     => 'w',
+            'u'     => 'u',
+            'd'     => 'd',
+            'north' => 'n',
+            'south' => 's',
+            'east'  => 'e',
+            'west'  => 'w',
+            'up'    => 'u',
+            'down'  => 'd',
         ];
 
-        // Standalone directional shorthands (e.g., "n", "s", "e", "w", "u", "d") expand to "go <dir>"
+        // Standalone directional shorthands expand to "go <dir>"
         if ($param === '' && $target === '' && isset($directions[$cmdLower])) {
             return [
                 'cmd'    => 'go',
@@ -187,15 +259,75 @@ class InteractiveClient
             ];
         }
 
-        // Normalize /html command so it is sent to UIbot
-        if ($cmdLower === '/html') {
+        // View rotation commands: rotl, rotr, rev / reverse
+        if ($cmdLower === 'rotl' || $cmdLower === 'rotr' || $cmdLower === 'rev' || $cmdLower === 'reverse') {
+            return [
+                'cmd'    => ($cmdLower === 'reverse') ? 'rev' : $cmdLower,
+                'param'  => '',
+                'target' => ''
+            ];
+        }
+
+        // C64 command shorthands
+        if ($cmdLower === 'l') {
+            $cmd      = 'look';
+            $cmdLower = 'look';
+        } elseif ($cmdLower === 'i') {
+            $cmd      = 'inv';
+            $cmdLower = 'inv';
+        } elseif ($cmdLower === 'quit') {
+            $cmd      = 'logout';
+            $cmdLower = 'logout';
+        } elseif ($cmdLower === '/html') {
             $cmd      = 'html';
             $cmdLower = 'html';
         }
 
+        // Speech: "say [c#] <message>"
+        if ($cmdLower === 'say') {
+            $rest = trim((string)preg_replace('/^\S+\s*/', '', $trimmed));
+            if ($rest !== '' && preg_match('/^c(\d+)\s+(.+)$/i', $rest, $m)) {
+                $n = (int)$m[1];
+                if ($n >= 1 && $n <= count($this->roomCharacters)) {
+                    return [
+                        'cmd'    => 'say',
+                        'param'  => $m[2],
+                        'target' => (string)$this->roomCharacters[$n - 1]['id']
+                    ];
+                }
+            }
+            return [
+                'cmd'    => 'say',
+                'param'  => $rest,
+                'target' => ''
+            ];
+        }
+
         // Normalize direction parameters when using explicit "go" (e.g. "go north" -> "go n")
-        if ($cmdLower === 'go' && isset($directions[$paramLower])) {
-            $param = $directions[$paramLower];
+        if ($cmdLower === 'go') {
+            if (isset($directions[$paramLower])) {
+                $param = $directions[$paramLower];
+            }
+            return [
+                'cmd'    => 'go',
+                'param'  => $param,
+                'target' => $target
+            ];
+        }
+
+        // Support optional "to" in "give <item> to <char>" (e.g. "give 1 to c2" or "give i1 to c2")
+        if ($cmdLower === 'give' && $target !== '' && preg_match('/^to\s+(.+)$/i', $target, $m)) {
+            $target = trim($m[1]);
+        }
+
+        // Resolve C64-style index tokens (#, c#, i#) for object-targeting commands
+        if ($cmdLower !== 'html') {
+            if ($param !== '') {
+                $param = $this->resolveRef($param);
+            }
+            if ($target !== '') {
+                $target = $this->resolveRef($target);
+            }
         }
 
         return [
@@ -205,11 +337,43 @@ class InteractiveClient
         ];
     }
 
-    private function recordAndRenderState(array $data): void
+    protected function recordAndRenderState(array $data): void
     {
-        // Update permitted command list if returned by engine
-        if (!empty($data['commands']) && is_array($data['commands'])) {
-            $this->availableEngineCommands = $data['commands'];
+        // Update permitted command list (current panel) if returned by engine
+        if (isset($data['commands']) && is_array($data['commands'])) {
+            $this->availableEngineCommands = array_values($data['commands']);
+        } elseif (isset($data['panel']['commands']) && is_array($data['panel']['commands'])) {
+            $this->availableEngineCommands = array_values($data['panel']['commands']);
+        }
+
+        // Update player stats if returned
+        if (isset($data['stats']) && is_array($data['stats'])) {
+            $this->playerStats = $data['stats'];
+        }
+
+        // Update indexed inventory list (i1, i2, ...) if returned by UIbot or UIjson
+        $invSource = null;
+        if (isset($data['inventory']) && is_array($data['inventory'])) {
+            $invSource = $data['inventory'];
+        } elseif (isset($data['player']['inventory']) && is_array($data['player']['inventory'])) {
+            $invSource = $data['player']['inventory'];
+        }
+        if ($invSource !== null) {
+            $this->hasInventorySnapshot = true;
+            $this->inventoryItems = [];
+            foreach ($invSource as $invItem) {
+                if (!is_array($invItem)) {
+                    continue;
+                }
+                $entry = [
+                    'id'   => (string)($invItem['id'] ?? ($invItem['name'] ?? '')),
+                    'name' => (string)($invItem['name'] ?? ($invItem['id'] ?? 'Unknown')),
+                ];
+                if (array_key_exists('open', $invItem)) {
+                    $entry['open'] = (bool)$invItem['open'];
+                }
+                $this->inventoryItems[] = $entry;
+            }
         }
 
         // 1. Process incoming messages into inbox (holds up to 5 messages)
@@ -280,7 +444,10 @@ class InteractiveClient
         echo "\n" . str_repeat('-', 65) . "\n";
 
         $room = $data['room'] ?? null;
-        if (!$room) {
+        if (!is_array($room)) {
+            $this->currentRoomImage = '';
+            $this->roomCharacters   = [];
+            $this->roomItems        = [];
             if (!empty($data['console']) && is_array($data['console'])) {
                 foreach ($data['console'] as $cMsg) {
                     $t = trim((string)$cMsg);
@@ -293,13 +460,46 @@ class InteractiveClient
             return;
         }
 
-        // 1. First, Room Name
-        $roomName = $room['name'] ?? 'Unknown Area';
-        $facing   = $room['facing'] ?? ($data['facing'] ?? '');
-        $roomId   = $room['id'] ?? '';
-        $tag      = ($facing !== '') ? $facing : $roomId;
-        $tagStr   = ($tag !== '') ? " [{$tag}]" : '';
-        echo "=== {$roomName}{$tagStr} ===\n";
+        // Store current room image URL for the "image" command
+        $this->currentRoomImage = is_string($room['image'] ?? null) ? trim($room['image']) : '';
+
+        // Rebuild indexed room characters (c1, c2, ...) and room items (1, 2, ...)
+        $this->roomCharacters = [];
+        if (!empty($room['occupants']) && is_array($room['occupants'])) {
+            foreach ($room['occupants'] as $occ) {
+                if (!is_array($occ)) {
+                    continue;
+                }
+                $this->roomCharacters[] = [
+                    'id'   => (string)($occ['id'] ?? ($occ['name'] ?? '')),
+                    'name' => (string)($occ['name'] ?? ($occ['id'] ?? 'Unknown')),
+                ];
+            }
+        }
+
+        $this->roomItems = [];
+        if (!empty($room['items']) && is_array($room['items'])) {
+            foreach ($room['items'] as $item) {
+                if (!is_array($item)) {
+                    continue;
+                }
+                $entry = [
+                    'id'   => (string)($item['id'] ?? ($item['name'] ?? '')),
+                    'name' => (string)($item['name'] ?? ($item['id'] ?? 'Unknown')),
+                ];
+                if (array_key_exists('open', $item)) {
+                    $entry['open'] = (bool)$item['open'];
+                }
+                $this->roomItems[] = $entry;
+            }
+        }
+
+        // 1. First, Room Name & Facing
+        $roomName = (string)($room['name'] ?? 'Unknown Area');
+        $facing   = (string)($room['facing'] ?? ($data['facing'] ?? ''));
+        $tagStr   = ($facing !== '') ? " [{$facing}]" : '';
+        $panoStr  = !empty($room['has_several_faces']) ? ' (360)' : '';
+        echo "=== {$roomName}{$tagStr}{$panoStr} ===\n";
 
         // 2. Second, Room description
         if (!empty($room['description'])) {
@@ -324,36 +524,227 @@ class InteractiveClient
             echo "\nInbox: {$inboxCount} {$msgLabel}\n";
         }
 
-        // 5. Fifth, Exits
-        if (!empty($room['exits'])) {
+        // 5. Fifth, Exits (no exit IDs shown)
+        if (!empty($room['exits']) && is_array($room['exits'])) {
             echo "\nExits:\n";
             foreach ($room['exits'] as $exit) {
-                $dir    = $exit['direction'] ?? '?';
-                $linkId = $exit['link_id'] ?? '';
-                $name   = $exit['name'] ?? '';
-                $open   = (isset($exit['open']) && !$exit['open']) ? ' [CLOSED]' : '';
-                echo "  * {$dir} ({$linkId}) -> {$name}{$open}\n";
+                if (!is_array($exit)) {
+                    continue;
+                }
+                $dir  = (string)($exit['direction'] ?? '?');
+                $name = (string)($exit['name'] ?? '');
+                $open = (isset($exit['open']) && !$exit['open']) ? ' (closed)' : '';
+                echo "  [{$dir}] -> {$name}{$open}\n";
             }
         }
 
-        // 6. Sixth, Characters, if any
-        if (!empty($room['occupants'])) {
-            echo "\nPresent characters:\n";
-            foreach ($room['occupants'] as $occ) {
-                echo "  * [{$occ['id']}] {$occ['name']}\n";
+        // 6. Sixth, Characters (indexed c1, c2, ...)
+        if (!empty($this->roomCharacters)) {
+            echo "\nCharacters here:\n";
+            foreach ($this->roomCharacters as $idx => $occ) {
+                $num = $idx + 1;
+                echo "  c{$num}. {$occ['name']}\n";
             }
         }
 
-        // 7. Seventh, Items, if any
-        if (!empty($room['items'])) {
+        // 7. Seventh, Items (indexed 1, 2, 3, ...)
+        if (!empty($this->roomItems)) {
             echo "\nItems here:\n";
-            foreach ($room['items'] as $item) {
+            foreach ($this->roomItems as $idx => $item) {
+                $num    = $idx + 1;
                 $status = isset($item['open']) ? ($item['open'] ? ' (open)' : ' (closed)') : '';
-                echo "  * [{$item['id']}] {$item['name']}{$status}\n";
+                echo "  {$num}. {$item['name']}{$status}\n";
             }
         }
 
         echo str_repeat('-', 65) . "\n";
+    }
+
+    protected function showInventoryAndStats(): void
+    {
+        if (empty($this->inventoryItems)) {
+            echo "\nInventory empty.\n";
+        } else {
+            echo "\nInventory:\n";
+            foreach ($this->inventoryItems as $idx => $item) {
+                $num    = $idx + 1;
+                $status = isset($item['open']) ? ($item['open'] ? ' (open)' : ' (closed)') : '';
+                echo "  i{$num}. {$item['name']}{$status}\n";
+            }
+        }
+
+        $this->showStats();
+    }
+
+    protected function showStats(): void
+    {
+        if (empty($this->playerStats)) {
+            echo "No attributes.\n";
+            return;
+        }
+        echo "\nAttributes:\n";
+        foreach ($this->playerStats as $key => $val) {
+            $valStr = is_scalar($val) ? (string)$val : json_encode($val);
+            echo "  {$key}: {$valStr}\n";
+        }
+    }
+
+    protected function showAvailableCommands(): void
+    {
+        echo "\nAvailable commands (current panel):\n";
+        if (!empty($this->availableEngineCommands)) {
+            $cmdChunks = array_chunk($this->availableEngineCommands, 6);
+            foreach ($cmdChunks as $chunk) {
+                echo "  " . implode(', ', $chunk) . "\n";
+            }
+        } else {
+            echo "  (none reported yet)\n";
+        }
+    }
+
+    protected function resolveImageUrl(string $rawUrl): string
+    {
+        $url = trim($rawUrl);
+        if ($url === '') {
+            return '';
+        }
+
+        if (preg_match('/^https?:\/\//i', $url)) {
+            return $url;
+        }
+
+        $parts  = parse_url($this->endpoint);
+        $scheme = $parts['scheme'] ?? 'https';
+        $host   = $parts['host'] ?? '';
+        $port   = isset($parts['port']) ? ':' . $parts['port'] : '';
+
+        if (str_starts_with($url, '//')) {
+            return $scheme . ':' . $url;
+        }
+
+        if ($host === '') {
+            return $url;
+        }
+
+        if (str_starts_with($url, '/')) {
+            return "{$scheme}://{$host}{$port}{$url}";
+        }
+
+        $path = $parts['path'] ?? '/';
+        $dir  = rtrim(dirname($path), '/\\');
+        return "{$scheme}://{$host}{$port}{$dir}/{$url}";
+    }
+
+    protected function detectImageExtension(string $contentType, string $body, string $url): string
+    {
+        $mime = strtolower(trim(explode(';', $contentType)[0]));
+        if ($mime === 'image/png') {
+            return 'png';
+        }
+        if ($mime === 'image/jpeg' || $mime === 'image/jpg') {
+            return 'jpg';
+        }
+        if ($mime === 'image/gif') {
+            return 'gif';
+        }
+        if ($mime === 'image/webp') {
+            return 'webp';
+        }
+
+        // Magic-byte fallback
+        if (str_starts_with($body, "\x89PNG\r\n\x1a\n")) {
+            return 'png';
+        }
+        if (str_starts_with($body, "\xFF\xD8\xFF")) {
+            return 'jpg';
+        }
+        if (str_starts_with($body, 'GIF87a') || str_starts_with($body, 'GIF89a')) {
+            return 'gif';
+        }
+        if (strlen($body) >= 12 && substr($body, 0, 4) === 'RIFF' && substr($body, 8, 4) === 'WEBP') {
+            return 'webp';
+        }
+
+        // URL path extension fallback
+        $urlPath = (string)(parse_url($url, PHP_URL_PATH) ?? '');
+        $urlExt  = strtolower(pathinfo($urlPath, PATHINFO_EXTENSION));
+        if ($urlExt === 'png') {
+            return 'png';
+        }
+        if ($urlExt === 'jpeg' || $urlExt === 'jpg') {
+            return 'jpg';
+        }
+        if ($urlExt === 'gif') {
+            return 'gif';
+        }
+        if ($urlExt === 'webp') {
+            return 'webp';
+        }
+
+        return 'jpg';
+    }
+
+    protected function downloadBinary(string $url): array
+    {
+        $ch = curl_init($url);
+
+        $cookieHeader = '';
+        foreach ($this->extraCookies as $name => $val) {
+            $cookieHeader .= "{$name}={$val}; ";
+        }
+
+        curl_setopt_array($ch, [
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_FOLLOWLOCATION => true,
+            CURLOPT_COOKIEJAR      => $this->cookieFile,
+            CURLOPT_COOKIEFILE     => $this->cookieFile,
+            CURLOPT_COOKIE         => rtrim($cookieHeader, '; '),
+            CURLOPT_TIMEOUT        => 20,
+            CURLOPT_USERAGENT      => $this->userAgent,
+        ]);
+
+        $body        = curl_exec($ch);
+        $httpCode    = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        $contentType = (string)curl_getinfo($ch, CURLINFO_CONTENT_TYPE);
+        $curlErr     = curl_error($ch);
+        curl_close($ch);
+
+        return [
+            'http_code'    => $httpCode,
+            'content_type' => $contentType,
+            'body'         => is_string($body) ? $body : '',
+            'error'        => $curlErr,
+        ];
+    }
+
+    protected function handleImageCommand(): void
+    {
+        if ($this->currentRoomImage === '') {
+            echo "No image for this room.\n";
+            return;
+        }
+
+        $url = $this->resolveImageUrl($this->currentRoomImage);
+        echo "Downloading room image from {$url}...\n";
+
+        $resp = $this->downloadBinary($url);
+        if ($resp['http_code'] !== 200 || $resp['body'] === '') {
+            $err = $resp['error'] !== '' ? $resp['error'] : "HTTP {$resp['http_code']}";
+            echo "[-] Image download failed ({$err}).\n";
+            return;
+        }
+
+        $ext      = $this->detectImageExtension($resp['content_type'], $resp['body'], $url);
+        $filename = "image.{$ext}";
+        $destPath = getcwd() . DIRECTORY_SEPARATOR . $filename;
+
+        $written = @file_put_contents($destPath, $resp['body']);
+        if ($written === false) {
+            echo "[-] Failed to save image to {$destPath}.\n";
+            return;
+        }
+
+        echo "[+] Saved room image to {$filename} ({$written} bytes).\n";
     }
 
     private function handleReadCommand(string $input): void
@@ -484,38 +875,36 @@ class InteractiveClient
         echo str_repeat('=', 65) . "\n";
     }
 
-    private function showHelp(): void
+    protected function showHelp(): void
     {
         echo "\n" . str_repeat('=', 65) . "\n";
-        echo "                       AVAILABLE COMMANDS (/help)\n";
+        echo "                    DIMENSIONEY COMMANDS HELP\n";
         echo str_repeat('=', 65) . "\n";
 
-        echo "Client Local Commands:\n";
-        echo "  read                 - Enter inbox mode to view and read messages\n";
-        echo "  read <1-5>           - Read and dismiss message N from inbox (returns to normal mode)\n";
-        echo "  /m                   - List all messages and dialogue history recorded\n";
-        echo "  /debug on            - Enable raw backend response printout\n";
-        echo "  /debug off           - Disable raw backend response printout\n";
-        echo "  /help                - Show this help summary\n\n";
+        echo "Directions : n, s, e, w, u, d (or go <dir>)\n";
+        echo "Rotate View: rotl, rotr, rev (or reverse)\n";
+        echo "Look/Info  : l, look [<#|c#|i#>], i/inv, stats, cmds\n";
+        echo "Items      : pick <#>, drop <i#>, open <#>, close <#>\n";
+        echo "Interaction: use <#|i#>, use2 <#|i#> <#|c#|i#>, give <#|i#> <c#>\n";
+        echo "Speech     : say [c#] <message>\n";
+        echo "Inbox/Read : read, read <1-5>, /m (history)\n";
+        echo "Other      : search, save, image (saves image.jpg/.png)\n";
+        echo "Client/UI  : /debug on|off, html on|off, help, logout (or quit)\n";
 
-        echo "UIbot Configuration Commands:\n";
-        echo "  html on | html off   - Enable or disable HTML tags in #console output (also /html on|off)\n\n";
-
-        echo "Game Engine Commands (Permitted in this world):\n";
+        echo "\nAvailable Commands (Current Panel):\n";
         if (!empty($this->availableEngineCommands)) {
             $cmdChunks = array_chunk($this->availableEngineCommands, 6);
             foreach ($cmdChunks as $chunk) {
                 echo "  " . implode(', ', $chunk) . "\n";
             }
         } else {
-            echo "  go, look, pick, drop, open, close, search, give, use, use2, say, inv, logout\n";
+            echo "  (none reported yet)\n";
         }
 
-        echo "\nInput Formats:\n";
-        echo "  <cmd>                (e.g., look, inv, search, logout)\n";
-        echo "  <cmd> <param>        (e.g., go N, look switch1, use switch1, open bag, say hello)\n";
-        echo "  <cmd> <param> <target> (e.g., use2 screwd switch2, give apple tommy)\n";
-        echo "  n, s, e, w, u, d     (shorthand for go n, go s, go e, etc.)\n";
+        echo "\nIndexing:\n";
+        echo "  1, 2, 3...   Room items      (e.g., pick 1, give 1 c2)\n";
+        echo "  c1, c2, ...  Room characters (e.g., look c1, say c2 hello)\n";
+        echo "  i1, i2, ...  Inventory items (e.g., drop i1, give i1 c2)\n";
         echo str_repeat('=', 65) . "\n";
     }
 

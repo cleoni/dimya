@@ -210,10 +210,28 @@ class UIbot extends UIjson
     }
 
     /**
+     * Build fair-play player inventory snapshot for bots, omitting internal
+     * physical properties ('pickable', 'volume', 'type') and hidden items.
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    public function buildPlayerInventory(Player $player): array
+    {
+        $inventory = [];
+        foreach ($player->contents as $item) {
+            if (!($item instanceof Item) || $item->isHidden()) {
+                continue;
+            }
+            $inventory[] = $this->buildItemSnapshot($item, $player);
+        }
+        return $inventory;
+    }
+
+    /**
      * Build bot-specific response payload:
      *  - Filters 'world' to only 'name' and 'tick_length'.
      *  - Replaces internal 'panel' structure with a simplified top-level 'commands' list.
-     *  - Replaces 'player' structure with 'stats' (capitalized attributes only).
+     *  - Replaces 'player' structure with 'stats' (capitalized attributes only), 'facing', and 'inventory'.
      *
      * @param array<string, mixed> $context
      * @return array<string, mixed>
@@ -250,6 +268,7 @@ class UIbot extends UIjson
             } elseif ($key === 'player') {
                 $botPayload['stats'] = $this->buildPlayerStats($player);
                 $botPayload['facing'] = $player->facing ?? 'N';
+                $botPayload['inventory'] = $this->buildPlayerInventory($player);
             } elseif ($key === 'messages' || $key === 'console') {
                 $console = is_array($value) ? $value : [];
                 if (!$this->htmlTolerant) {
