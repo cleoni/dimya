@@ -5934,6 +5934,95 @@ if (shouldRun(77)) {
         $moveKilledRes === false && $burnItem->world === null && $burnItem->container === null,
         "moveTo() handles object killed inside cancelling onReceiveItem without null world->log() crash"
     );
+
+    // 5. Player disappearance (World::removePlayer / stale eviction) force-drops all carried items
+    //    into the player's current container and triggers all 4 drop events (whenDropped, onLooseItem,
+    //    onEnter, onReceiveItem) while ignoring false/0 cancellation outcomes.
+    $dropWorld = new \Dimx\World('sec77_force_drop');
+    $rTeahouse = new \Dimx\Room($dropWorld, 'Village Teahouse', 'r_teahouse');
+    $dropWorld->addRoom($rTeahouse);
+
+    $pCris64 = new \Dimx\Player($dropWorld, 'Cris64', 'p_66_old');
+    $pCris64->move($rTeahouse, false);
+    $dropWorld->addPlayer($pCris64);
+
+    $itFan = new \Dimx\Item($dropWorld, 'Silk Folding Fan', 'it_fan');
+    $itFan->move($pCris64, false);
+    $dropWorld->addItem($itFan);
+
+    $itBrush = new \Dimx\Item($dropWorld, 'Bamboo Calligraphy Brush', 'it_brush');
+    $itBrush->move($pCris64, false);
+    $dropWorld->addItem($itBrush);
+
+    // Register all 4 drop events, EVERY ONE returning false to attempt cancellation
+    foreach ([
+        ['it_fan.whenDropped', 'it_fan', '$WORLD.ev_log = $WORLD.ev_log & "whenDropped,"'],
+        ['onLooseItem', null, '$WORLD.ev_log = $WORLD.ev_log & "onLooseItem:" & $TARGET.id & ","'],
+        ['it_fan.onEnter', 'it_fan', '$WORLD.ev_log = $WORLD.ev_log & "onEnter,"'],
+        ['r_teahouse.onReceiveItem', 'r_teahouse', '$WORLD.ev_log = $WORLD.ev_log & "onReceiveItem:" & $TARGET.id & ","'],
+    ] as [$evId, $evOwner, $evLine]) {
+        $ev = new \Dimx\Event($evId, 'EVENT');
+        $ev->ownerId = $evOwner;
+        $ev->actions = $evLine . "\nReturn false";
+        $dropWorld->registerEvent($ev);
+    }
+    $dropWorld->setProperty('ev_log', '');
+
+    // Verify normal drop IS cancelled by Return false
+    $normalDropRes = $pCris64->actDrop($itFan, $rTeahouse);
+    assertTest(
+        $normalDropRes === false && $itFan->container === $pCris64,
+        "Normal actDrop() respects Return false from whenDropped and keeps item in inventory"
+    );
+
+    // Reset event log and remove player (as happens on stale session eviction / disconnect)
+    $dropWorld->setProperty('ev_log', '');
+    $dropWorld->removePlayer($pCris64);
+
+    $evLog = (string)$dropWorld->getProperty('ev_log');
+    assertTest(
+        !isset($dropWorld->players[$pCris64->id]) && empty($pCris64->contents),
+        "removePlayer() removes player from world and empties player->contents"
+    );
+    assertTest(
+        $itFan->container === $rTeahouse && $itBrush->container === $rTeahouse,
+        "removePlayer() force-drops all carried items into current room despite Return false in drop events"
+    );
+    assertTest(
+        str_contains($evLog, 'whenDropped,')
+            && str_contains($evLog, 'onLooseItem:it_fan,')
+            && str_contains($evLog, 'onEnter,')
+            && str_contains($evLog, 'onReceiveItem:it_fan,')
+            && str_contains($evLog, 'onLooseItem:it_brush,')
+            && str_contains($evLog, 'onReceiveItem:it_brush,'),
+        "removePlayer() fires all 4 normal drop events (whenDropped, onLooseItem, onEnter, onReceiveItem): '{$evLog}'"
+    );
+
+    // Verify re-login restoreTo() now succeeds on the dropped item (no longer trapped in orphaned Player)
+    unset($dropWorld->events['onLooseItem']);
+    $pCris64New = new \Dimx\Player($dropWorld, 'Cris64', 'p_66_new');
+    $pCris64New->move($rTeahouse, false);
+    $dropWorld->addPlayer($pCris64New);
+    assertTest(
+        $itFan->restoreTo($pCris64New, $dropWorld) === true && $itFan->container === $pCris64New,
+        "After removePlayer() force-drop, Item::restoreTo() succeeds for the reconnecting player"
+    );
+
+    // 6. Vehicle-full fallback: if player's immediate container (Vehicle) lacks free space, forceDrop falls back to enclosing Room
+    // Player default volume is 10, so capacity=11 leaves 1 free space (fits it_fan vol=1, overflows it_heavy vol=2 to Room)
+    $vSmall = new \Dimx\Vehicle($dropWorld, 'Tiny Boat', 'v_boat', 'Small boat', null, 'capacity=11,open=1', 11, 5);
+    $vSmall->move($rTeahouse, false);
+    $dropWorld->addItem($vSmall);
+    $pCris64New->move($vSmall, false);
+    $itHeavy = new \Dimx\Item($dropWorld, 'Heavy Crate', 'it_heavy', 'Heavy', null, 'pickable=1,volume=2', 0, 2);
+    $itHeavy->move($pCris64New, false);
+    $dropWorld->addItem($itHeavy);
+
+    $dropWorld->removePlayer($pCris64New);
+    assertTest(
+        $itHeavy->container === $rTeahouse && $itFan->container === $vSmall,
+        "removePlayer() drops fitting item into current Vehicle and falls back to enclosing Room when Vehicle lacks capacity"
+    );
 }
 
 if (shouldRun(78)) {

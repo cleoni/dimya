@@ -599,13 +599,48 @@ class World extends DimxObject
     }
 
     /**
+     * Force-drop all items carried by a character into their current container
+     * (falling back to their enclosing room or the default room if needed).
+     * Fires all normal drop events (whenDropped, onLooseItem, onEnter, onReceiveItem)
+     * while ignoring false/0 cancellation outcomes so items always fall.
+     */
+    public function forceDropCharacterItems(Character $c): void
+    {
+        if (empty($c->contents)) {
+            return;
+        }
+
+        $primaryDest = ($c->container instanceof AdvObject) ? $c->container : $c->getRoom();
+        $fallbackRoom = $c->getRoom() ?? $this->getDefaultRoom();
+
+        foreach (array_reverse(array_values($c->contents)) as $item) {
+            if (!$item instanceof AdvObject || $item->container !== $c || $item->world === null) {
+                continue;
+            }
+            $dropped = false;
+            if ($primaryDest instanceof AdvObject) {
+                $dropped = $item->moveTo($primaryDest, $c, false, false);
+            }
+            if (!$dropped && $item->container === $c && $item->world !== null
+                && $fallbackRoom instanceof AdvObject && $fallbackRoom !== $primaryDest
+            ) {
+                $item->moveTo($fallbackRoom, $c, false, false);
+            }
+        }
+    }
+
+    /**
      * Remove a player from world registry and their current room/container.
+     * Force-drops any remaining carried items to the player's current container first
+     * (firing drop events while ignoring cancellation outcomes) so items are never
+     * orphaned inside a disconnected player.
      */
     public function removePlayer(Player|string $player): ?Player
     {
         $id = is_string($player) ? $player : $player->id;
         $p  = $this->players[$id] ?? null;
         if ($p !== null) {
+            $this->forceDropCharacterItems($p);
             unset($this->players[$id]);
             unset($this->characters[$id]);
             unset($this->contents[$id]);
@@ -622,13 +657,8 @@ class World extends DimxObject
      */
     public function removePeople(Character $c, bool $stayZombie = false, bool $dropItems = true, ?string $altMessage = null): bool
     {
-        if ($dropItems && $c->container instanceof AdvObject) {
-            $items = array_reverse(array_values($c->contents));
-            foreach ($items as $what) {
-                if ($what instanceof AdvObject) {
-                    $what->moveTo($c->container, $c, false, false);
-                }
-            }
+        if ($dropItems) {
+            $this->forceDropCharacterItems($c);
         }
 
         if (!$stayZombie) {
@@ -996,14 +1026,7 @@ class World extends DimxObject
             $last = (int)($player->lastInteraction ?: $player->lastActive ?: $player->getProperty('lastInteraction') ?: $player->getProperty('lastActive') ?: 0);
             if ($last > 0 && ($now - $last) >= $this->playerTimeout) {
                 $this->log("Player {$player->name} ({$player->id}) timed out after " . ($now - $last) . "s of inactivity - killing player.");
-                $dropDest = ($player->container instanceof AdvObject) ? $player->container : $player->getRoom();
-                if ($dropDest instanceof AdvObject) {
-                    foreach (array_reverse(array_values($player->contents)) as $item) {
-                        if ($item instanceof AdvObject) {
-                            $item->moveTo($dropDest, $player, false, false);
-                        }
-                    }
-                }
+                $this->forceDropCharacterItems($player);
                 $player->die(true, 1);
                 $this->removePlayer($player);
             }
