@@ -984,8 +984,8 @@ class UIhtml extends UI
             .dimx-portrait .dimx-row-top {
               display: flex !important;
               flex-direction: column !important;
-              height: 85vh !important;
-              flex: 1 1 85vh !important;
+              height: 82vh !important;
+              flex: 1 1 82vh !important;
               min-height: 0 !important;
               width: 100% !important;
             }
@@ -1001,21 +1001,21 @@ class UIhtml extends UI
               display: flex !important;
               flex-direction: column !important;
             }
-            /* Cell B (Controls frame): gets approx 35% of total height */
+            /* Cell B (Controls frame): gets approx 32% of total height */
             .dimx-portrait #ctrls {
               width: 100% !important;
-              flex: 0 0 35vh !important;
-              height: 35vh !important;
-              max-height: 35vh !important;
+              flex: 0 0 32vh !important;
+              height: 32vh !important;
+              max-height: 32vh !important;
               min-height: 0 !important;
               border-right: none !important;
               border-bottom: 2px solid #808080 !important;
               overflow-y: auto !important;
             }
-            /* Row 2 / Cell C (Messages frame): gets approx 15% of total height */
+            /* Row 2 / Cell C (Messages frame): gets approx 18% of total height */
             .dimx-portrait .dimx-row-bottom {
-              height: 15vh !important;
-              flex: 0 0 15vh !important;
+              height: 18vh !important;
+              flex: 0 0 18vh !important;
               min-height: 0 !important;
               width: 100% !important;
               display: flex !important;
@@ -1024,6 +1024,7 @@ class UIhtml extends UI
               width: 100% !important;
               height: 100% !important;
               overflow-y: auto !important;
+              padding: 4px 8px !important;
             }
             /* Subcells D (left) and E (right) stay in a row */
             .dimx-portrait .dimx-inner-row {
@@ -1065,8 +1066,8 @@ class UIhtml extends UI
               .dimx-row-top {
                 display: flex !important;
                 flex-direction: column !important;
-                height: 85vh !important;
-                flex: 1 1 85vh !important;
+                height: 82vh !important;
+                flex: 1 1 82vh !important;
                 min-height: 0 !important;
                 width: 100% !important;
               }
@@ -1083,17 +1084,17 @@ class UIhtml extends UI
               }
               #ctrls {
                 width: 100% !important;
-                flex: 0 0 35vh !important;
-                height: 35vh !important;
-                max-height: 35vh !important;
+                flex: 0 0 32vh !important;
+                height: 32vh !important;
+                max-height: 32vh !important;
                 min-height: 0 !important;
                 border-right: none !important;
                 border-bottom: 2px solid #808080 !important;
                 overflow-y: auto !important;
               }
               .dimx-row-bottom {
-                height: 15vh !important;
-                flex: 0 0 15vh !important;
+                height: 18vh !important;
+                flex: 0 0 18vh !important;
                 min-height: 0 !important;
                 width: 100% !important;
                 display: flex !important;
@@ -1102,6 +1103,7 @@ class UIhtml extends UI
                 width: 100% !important;
                 height: 100% !important;
                 overflow-y: auto !important;
+                padding: 4px 8px !important;
               }
               .dimx-inner-row {
                 display: flex !important;
