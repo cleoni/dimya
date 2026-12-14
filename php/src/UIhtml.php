@@ -989,7 +989,7 @@ class UIhtml extends UI
               min-height: 0 !important;
               width: 100% !important;
             }
-            /* Cell A (Scene frame): gets dynamic remaining height (*, approx 54%) and scrolls vertically */
+            /* Cell A (Scene frame): gets dynamic remaining height (*, approx 50%) and scrolls vertically */
             .dimx-portrait #scene {
               width: 100% !important;
               flex: 1 1 auto !important;
@@ -1003,12 +1003,12 @@ class UIhtml extends UI
               display: flex !important;
               flex-direction: column !important;
             }
-            /* Cell B (Controls frame): gets approx 28% of total height */
+            /* Cell B (Controls frame): gets approx 32% of total height */
             .dimx-portrait #ctrls {
               width: 100% !important;
-              flex: 0 0 28vh !important;
-              height: 28vh !important;
-              max-height: 28vh !important;
+              flex: 0 0 32vh !important;
+              height: 32vh !important;
+              max-height: 32vh !important;
               min-height: 0 !important;
               border-right: none !important;
               border-bottom: 2px solid #808080 !important;
@@ -1087,9 +1087,9 @@ class UIhtml extends UI
               }
               #ctrls {
                 width: 100% !important;
-                flex: 0 0 28vh !important;
-                height: 28vh !important;
-                max-height: 28vh !important;
+                flex: 0 0 32vh !important;
+                height: 32vh !important;
+                max-height: 32vh !important;
                 min-height: 0 !important;
                 border-right: none !important;
                 border-bottom: 2px solid #808080 !important;
