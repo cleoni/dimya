@@ -800,9 +800,6 @@ class UIhtml extends UI
               overflow-y: auto;
               box-sizing: border-box;
             }
-            .dimx-console-line {
-              margin-bottom: 4px;
-            }
             .dimx-room-desc {
               margin-bottom: 4px;
             }
@@ -1528,9 +1525,7 @@ class UIhtml extends UI
                         <div class="dimx-room-desc"><?= nl2br($activeContainerDesc) ?></div>
                       <?php endif; ?>
                       <?php if (!empty($consoleMessages)): ?>
-                        <?php foreach ($consoleMessages as $line): ?>
-                          <div class="dimx-console-line"><?= nl2br($line) ?></div>
-                        <?php endforeach; ?>
+                        <?= nl2br(implode("\n", $consoleMessages)) ?>
                       <?php endif; ?>
                     </div>
                     </td>
