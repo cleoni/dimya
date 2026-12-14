@@ -989,7 +989,7 @@ class UIhtml extends UI
               min-height: 0 !important;
               width: 100% !important;
             }
-            /* Cell A (Scene frame): gets dynamic remaining height (*) */
+            /* Cell A (Scene frame): gets dynamic remaining height (*, approx 54%) and scrolls vertically */
             .dimx-portrait #scene {
               width: 100% !important;
               flex: 1 1 auto !important;
@@ -997,20 +997,23 @@ class UIhtml extends UI
               height: auto !important;
               border-right: none !important;
               border-bottom: 2px solid #808080 !important;
-              overflow: hidden !important;
+              overflow-y: auto !important;
+              overflow-x: auto !important;
+              -webkit-overflow-scrolling: touch;
               display: flex !important;
               flex-direction: column !important;
             }
-            /* Cell B (Controls frame): gets approx 32% of total height */
+            /* Cell B (Controls frame): gets approx 28% of total height */
             .dimx-portrait #ctrls {
               width: 100% !important;
-              flex: 0 0 32vh !important;
-              height: 32vh !important;
-              max-height: 32vh !important;
+              flex: 0 0 28vh !important;
+              height: 28vh !important;
+              max-height: 28vh !important;
               min-height: 0 !important;
               border-right: none !important;
               border-bottom: 2px solid #808080 !important;
               overflow-y: auto !important;
+              -webkit-overflow-scrolling: touch;
             }
             /* Row 2 / Cell C (Messages frame): gets approx 18% of total height */
             .dimx-portrait .dimx-row-bottom {
@@ -1035,23 +1038,21 @@ class UIhtml extends UI
               width: 100% !important;
             }
             .dimx-portrait #display {
-              flex: 1 1 60% !important;
+              width: 60% !important;
               min-width: 0 !important;
-              height: 100% !important;
-              overflow-y: auto !important;
-              overflow-x: auto !important;
+              height: auto !important;
+              overflow: visible !important;
               padding: 8px !important;
-              display: flex !important;
-              flex-direction: column !important;
+              vertical-align: top !important;
             }
             .dimx-portrait #dashboard {
-              flex: 0 0 40% !important;
               width: 40% !important;
               max-width: 40% !important;
               min-width: 120px !important;
-              height: 100% !important;
-              overflow-y: auto !important;
+              height: auto !important;
+              overflow: visible !important;
               padding: 8px !important;
+              vertical-align: top !important;
               border-left: 1px solid #444466 !important;
               border-top: none !important;
               background: #000040 !important;
@@ -1078,19 +1079,22 @@ class UIhtml extends UI
                 height: auto !important;
                 border-right: none !important;
                 border-bottom: 2px solid #808080 !important;
-                overflow: hidden !important;
+                overflow-y: auto !important;
+                overflow-x: auto !important;
+                -webkit-overflow-scrolling: touch;
                 display: flex !important;
                 flex-direction: column !important;
               }
               #ctrls {
                 width: 100% !important;
-                flex: 0 0 32vh !important;
-                height: 32vh !important;
-                max-height: 32vh !important;
+                flex: 0 0 28vh !important;
+                height: 28vh !important;
+                max-height: 28vh !important;
                 min-height: 0 !important;
                 border-right: none !important;
                 border-bottom: 2px solid #808080 !important;
                 overflow-y: auto !important;
+                -webkit-overflow-scrolling: touch;
               }
               .dimx-row-bottom {
                 height: 18vh !important;
@@ -1113,23 +1117,21 @@ class UIhtml extends UI
                 width: 100% !important;
               }
               #display {
-                flex: 1 1 60% !important;
+                width: 60% !important;
                 min-width: 0 !important;
-                height: 100% !important;
-                overflow-y: auto !important;
-                overflow-x: auto !important;
+                height: auto !important;
+                overflow: visible !important;
                 padding: 8px !important;
-                display: flex !important;
-                flex-direction: column !important;
+                vertical-align: top !important;
               }
               #dashboard {
-                flex: 0 0 40% !important;
                 width: 40% !important;
                 max-width: 40% !important;
                 min-width: 120px !important;
-                height: 100% !important;
-                overflow-y: auto !important;
+                height: auto !important;
+                overflow: visible !important;
                 padding: 8px !important;
+                vertical-align: top !important;
                 border-left: 1px solid #444466 !important;
                 border-top: none !important;
                 background: transparent !important;

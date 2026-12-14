@@ -2086,8 +2086,12 @@ if (shouldRun(19)) {
     assertTest($pMobile->isPortrait === true, "Player isPortrait is true when screenWidth < screenHeight (390 < 844)");
     assertTest(str_contains($mobileHtml, 'dimx-root dimx-portrait'), "UIhtml renders 'dimx-root dimx-portrait' class when in portrait mode");
     assertTest(str_contains($mobileHtml, '.dimx-portrait #ctrls'), "UIhtml CSS defines .dimx-portrait #ctrls");
-    assertTest(str_contains($mobileHtml, '32vh'), "UIhtml CSS specifies 32vh height for Ctrls (#ctrls) in portrait");
+    assertTest(str_contains($mobileHtml, '28vh'), "UIhtml CSS specifies 28vh height for Ctrls (#ctrls) in portrait");
     assertTest(str_contains($mobileHtml, '18vh'), "UIhtml CSS specifies 18vh height for Msgs (#msgs) in portrait");
+    assertTest(
+        preg_match('/\.dimx-portrait\s+#scene\s*\{[^}]*overflow-y:\s*auto/s', $mobileHtml) === 1,
+        "UIhtml CSS makes #scene vertically scrollable (overflow-y: auto) in portrait"
+    );
     assertTest(str_contains($mobileHtml, '.dimx-portrait .dimx-inner-row') && str_contains($mobileHtml, 'flex-direction: row'), "UIhtml CSS preserves row disposition for Display DIV (#display) and Dashboard (#dashboard) in portrait");
     assertTest(str_contains($mobileHtml, '.dimx-portrait #display'), "UIhtml CSS styles Display DIV (#display) in portrait at left");
     assertTest(str_contains($mobileHtml, '.dimx-portrait #dashboard'), "UIhtml CSS styles Dashboard (#dashboard) in portrait at right");
