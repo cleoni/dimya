@@ -191,7 +191,7 @@ class Link extends AdvObject
             'OUT'        => 'Out',
         ];
 
-        return $names[$dirUpper] ?? ucfirst(strtolower($dir));
+        return isset($names[$dirUpper]) ? I18n::t($names[$dirUpper]) : ucfirst(strtolower($dir));
     }
 
     /**

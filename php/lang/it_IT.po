@@ -1,0 +1,1064 @@
+# DimensioneY Game Engine Italian Translation (it_IT.po)
+#
+# How to translate with Poedit or POEditor:
+#   1. Copy this file to `php/lang/<locale>.po` (e.g. `php/lang/it_IT.po`).
+#   2. Open it in Poedit / POEditor, fill in the translations, and save
+#      (Poedit compiles `php/lang/<locale>.mo` automatically).
+#   3. Set `'language' => 'it_IT'` in `php/config.php`.
+#
+msgid ""
+msgstr ""
+"Project-Id-Version: DimensioneY 1.0\n"
+"POT-Creation-Date: 2026-12-14 11:42+0000\n"
+"PO-Revision-Date: 2026-12-14 11:53+0000\n"
+"Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
+"Language-Team: Italian <it@li.org>\n"
+"Language: it_IT\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+
+#: php/src/Character.php:325
+#: php/src/Character.php:365
+msgid "You cannot reach that."
+msgstr "L'oggetto indicato non è raggiungibile."
+
+#: php/src/Character.php:334
+#, php-format
+msgid "<b>%s</b> cannot be opened."
+msgstr "<b>%s</b> non può essere aperto."
+
+#: php/src/Character.php:339
+#, php-format
+msgid "You opened <b>%s</b>."
+msgstr "Ho aperto <b>%s</b>."
+
+#: php/src/Character.php:351
+#: php/src/GameEngine.php:1465
+#, php-format
+msgid "Containing: %s"
+msgstr "Contiene: %s"
+
+#: php/src/Character.php:374
+#, php-format
+msgid "<b>%s</b> cannot be closed."
+msgstr "<b>%s</b> non si può chiudere."
+
+#: php/src/Character.php:379
+#, php-format
+msgid "<b>%s</b> is already closed."
+msgstr "<b>%s</b> è già chiuso."
+
+#: php/src/Character.php:384
+#, php-format
+msgid "You closed <b>%s</b>."
+msgstr "Ho chiuso <b>%s</b>."
+
+#: php/src/Character.php:398
+#: php/src/Character.php:424
+msgid "I can only use reachable items."
+msgstr "Posso solo usare gli oggetti che sono a portata di mano."
+
+#: php/src/Character.php:405
+#: php/src/Character.php:435
+msgid "Done!"
+msgstr "Fatto!"
+
+#: php/src/Character.php:413
+#, php-format
+msgid "Using %s had no obvious effect."
+msgstr "Usare %s non ha prodotto alcun effetto evidente."
+
+#: php/src/Character.php:440
+msgid "Nothing happens."
+msgstr "Non succede nulla."
+
+#: php/src/Character.php:454
+#: php/src/Character.php:511
+#: php/src/GameEngine.php:1712
+msgid "I found nothing new."
+msgstr "Non ho scoperto nulla di nuovo."
+
+#: php/src/Character.php:459
+#: php/src/Character.php:581
+#: php/src/Character.php:589
+#: php/src/Character.php:1024
+#: php/src/Character.php:1078
+msgid "I could not do that."
+msgstr "Non posso farlo."
+
+#: php/src/Character.php:503
+#, php-format
+msgid "I found %s!!"
+msgstr "Ho trovato %s!!"
+
+#: php/src/Character.php:526
+msgid "The selected item does not exist."
+msgstr "L'oggetto indicato non esiste."
+
+#: php/src/Character.php:556
+#: php/src/Character.php:754
+#: php/src/Character.php:857
+#: php/src/Character.php:969
+#: php/src/GameEngine.php:1705
+#: php/src/GameEngine.php:1724
+#: php/src/GameEngine.php:1755
+#: php/src/GameEngine.php:1911
+msgid "The selected item does not exist anymore."
+msgstr "L'oggetto non esiste più."
+
+#: php/src/Character.php:563
+msgid "Can't hide it"
+msgstr "Non si può nascondere."
+
+#: php/src/Character.php:575
+#, php-format
+msgid "I've hidden %s."
+msgstr "Ho nascosto %s."
+
+#: php/src/Character.php:605
+#: php/src/GameEngine.php:1604
+msgid "You are not carrying that item."
+msgstr "Non posso lasciare qualcosa che non ho."
+
+#: php/src/Character.php:611
+#: php/src/Character.php:792
+#: php/src/Character.php:820
+#: php/src/Character.php:908
+#: php/src/Character.php:991
+msgid "There's not enough room."
+msgstr "Non c'è abbastanza spazio."
+
+#: php/src/Character.php:645
+#: php/src/Character.php:657
+#, php-format
+msgid "You dropped the <b>%s</b>."
+msgstr "Ho lasciato <b>%s</b>."
+
+#: php/src/Character.php:652
+#, php-format
+msgid "Could not drop <b>%s</b>."
+msgstr "Non è stato possibile lasciare <b>%s</b>."
+
+#: php/src/Character.php:668
+msgid "It's hidden."
+msgstr "È nascosto."
+
+#: php/src/Character.php:673
+msgid "You are already carrying that."
+msgstr "Ce l'ho già."
+
+#: php/src/Character.php:678
+#: php/src/GameEngine.php:1587
+msgid "The item is no longer available."
+msgstr "L'oggetto non è più disponibile."
+
+#: php/src/Character.php:683
+#: php/src/Character.php:699
+#: php/src/Character.php:710
+#: php/src/Character.php:782
+#: php/src/Character.php:896
+#, php-format
+msgid "Could not take with me %s"
+msgstr "Non posso portare con me %s"
+
+#: php/src/Character.php:688
+#: php/src/Character.php:721
+#, php-format
+msgid "You cannot carry the %s (inventory full)."
+msgstr "Non puoi portare %s (inventario pieno)."
+
+#: php/src/Character.php:743
+#, php-format
+msgid "You picked up the <b>%s</b>."
+msgstr "Ho preso <b>%s</b>."
+
+#: php/src/Character.php:766
+#: php/src/GameEngine.php:1767
+msgid "I can only give items."
+msgstr "Posso solo dare oggetti."
+
+#: php/src/Character.php:771
+#: php/src/Character.php:777
+#: php/src/Character.php:874
+msgid "I can't, they both should be accessible."
+msgstr "Non posso farlo, devono essere accessibili entrambi."
+
+#: php/src/Character.php:787
+msgid "Does not accept it."
+msgstr "Non lo vuole."
+
+#: php/src/Character.php:843
+#, php-format
+msgid "%1$s gave me %2$s!!"
+msgstr "%1$s mi ha dato %2$s!!"
+
+#: php/src/Character.php:844
+#, php-format
+msgid "I gave %1$s to %2$s."
+msgstr "Ho dato %1$s a %2$s."
+
+#: php/src/Character.php:869
+msgid "Cannot put object into itself!"
+msgstr "Non posso mettere un oggetto dentro se stesso!"
+
+#: php/src/Character.php:879
+msgid "I can just put items into other items."
+msgstr "Posso solo mettere oggetti dentro altri oggetti."
+
+#: php/src/Character.php:884
+msgid "Could not move it."
+msgstr "Non posso spostarlo."
+
+#: php/src/Character.php:892
+#: php/src/Character.php:903
+#: php/src/Character.php:986
+#: php/src/Character.php:1040
+msgid "It's closed."
+msgstr "È chiuso."
+
+#: php/src/Character.php:925
+#: php/src/Character.php:935
+#: php/src/Character.php:952
+#, php-format
+msgid "I cannot put %1$s into %2$s."
+msgstr "Non posso mettere %1$s dentro %2$s."
+
+#: php/src/Character.php:957
+#, php-format
+msgid "You put the <b>%1$s</b> into the <b>%2$s</b>."
+msgstr "Ho messo <b>%1$s</b> dentro <b>%2$s</b>."
+
+#: php/src/Character.php:981
+msgid "You can only enter vehicles."
+msgstr "Puoi entrare solo nei veicoli."
+
+#: php/src/Character.php:1013
+#, php-format
+msgid "You enter %s."
+msgstr "Entri in %s."
+
+#: php/src/Character.php:1017
+#, php-format
+msgid "<b>%1$s</b> enters %2$s."
+msgstr "<b>%1$s</b> entra in %2$s."
+
+#: php/src/Character.php:1035
+msgid "You are not inside any vehicle."
+msgstr "Non sei dentro alcun veicolo."
+
+#: php/src/Character.php:1046
+msgid "You cannot exit right now."
+msgstr "Non puoi uscire in questo momento."
+
+#: php/src/Character.php:1067
+#, php-format
+msgid "You exit %s."
+msgstr "Esci da %s."
+
+#: php/src/Character.php:1071
+#, php-format
+msgid "<b>%1$s</b> steps out of %2$s."
+msgstr "<b>%1$s</b> esce da %2$s."
+
+#: php/src/AdvObject.php:441
+#, php-format
+msgid "<b>%s</b> is already open."
+msgstr "<b>%s</b> è già aperto."
+
+#: php/src/AdvObject.php:448
+msgid "It's locked."
+msgstr "È chiuso a chiave."
+
+#: php/src/AdvObject.php:836
+#, php-format
+msgid "%s is open."
+msgstr "%s è aperto."
+
+#: php/src/AdvObject.php:837
+#: php/src/GameEngine.php:1550
+#, php-format
+msgid "%s is closed."
+msgstr "%s è chiuso."
+
+#: php/src/World.php:284
+#, php-format
+msgid "<b>%s</b> has reached the goal!"
+msgstr "<b>%s</b> ha raggiunto l'obiettivo!"
+
+#: php/src/World.php:678
+#, php-format
+msgid "%s has left us."
+msgstr "%s se ne è andato."
+
+#: php/src/ActionsRunner.php:2114
+msgid "Everything I was carrying just slipped from my hands!"
+msgstr "Tutto ciò che avevo mi è sfuggito di mano!"
+
+#: php/src/ActionsRunner.php:2194
+#, php-format
+msgid "You have been killed by %s"
+msgstr "Sei stato ucciso da %s"
+
+#: php/src/PersistenceManager.php:904
+msgid "Player nickname cannot be empty."
+msgstr "Il nickname del giocatore non può essere vuoto."
+
+#: php/src/PersistenceManager.php:946
+#: php/src/PersistenceManager.php:1010
+#, php-format
+msgid "Incorrect password for player \"%s\"."
+msgstr "Password non corretta per il giocatore \"%s\"."
+
+#: php/src/GameEngine.php:992
+#: php/src/GameEngine.php:1209
+#: php/src/GameEngine.php:1219
+msgid "Invalid nickname - choose another"
+msgstr "Nickname non valido - scegline un altro"
+
+#: php/src/GameEngine.php:1415
+#, php-format
+msgid "Command '%1$s' is not allowed in current panel (%2$s)."
+msgstr "Il comando '%1$s' non è consentito nel pannello corrente (%2$s)."
+
+#: php/src/GameEngine.php:1513
+msgid "Situation"
+msgstr "Situazione"
+
+#: php/src/GameEngine.php:1518
+msgid "Carrying:"
+msgstr "Porta con sé:"
+
+#: php/src/GameEngine.php:1529
+#: php/src/GameEngine.php:1622
+#: php/src/GameEngine.php:1636
+msgid "You do not see that here."
+msgstr "Non mi sembra di vederlo."
+
+#: php/src/GameEngine.php:1539
+msgid "You are in the void."
+msgstr "Sei nel vuoto."
+
+#: php/src/GameEngine.php:1554
+msgid "You cannot go that way."
+msgstr "Non puoi andare da quella parte."
+
+#: php/src/GameEngine.php:1557
+msgid "Specify a direction to travel."
+msgstr "Per quale via?"
+
+#: php/src/GameEngine.php:1590
+msgid "Specify an item to pick up."
+msgstr "Specifica un oggetto da prendere."
+
+#: php/src/GameEngine.php:1607
+msgid "Specify an item to drop."
+msgstr "Specifica un oggetto da lasciare."
+
+#: php/src/GameEngine.php:1625
+msgid "Specify what you want to open."
+msgstr "Specifica cosa vuoi aprire."
+
+#: php/src/GameEngine.php:1639
+msgid "Specify what you want to close."
+msgstr "Specifica cosa vuoi chiudere."
+
+#: php/src/GameEngine.php:1660
+msgid "Item not found."
+msgstr "Oggetto non trovato."
+
+#: php/src/GameEngine.php:1663
+msgid "Specify an item to use."
+msgstr "Specifica un oggetto da usare."
+
+#: php/src/GameEngine.php:1683
+msgid "Specify two objects to use together."
+msgstr "Specifica due oggetti da usare insieme."
+
+#: php/src/GameEngine.php:1691
+#: php/src/GameEngine.php:1804
+msgid "One of the selected items does not exist anymore."
+msgstr "Uno degli oggetti indicati non esiste più."
+
+#: php/src/GameEngine.php:1747
+msgid "Specify an item to give and a recipient."
+msgstr "Specifica un oggetto da dare e un destinatario."
+
+#: php/src/GameEngine.php:1772
+msgid "I can only give objects to other actors."
+msgstr "Posso solo dare oggetti ad altre persone."
+
+#: php/src/GameEngine.php:1796
+msgid "Specify an item to put and a container."
+msgstr "Specifica un oggetto da mettere e un contenitore."
+
+#: php/src/GameEngine.php:1837
+#, php-format
+msgid "You say to <b>%1$s</b>: %2$s"
+msgstr "Dici a <b>%1$s</b>: %2$s"
+
+#: php/src/GameEngine.php:1839
+#, php-format
+msgid "<b>%1$s</b> says to you: %2$s"
+msgstr "<b>%1$s</b> ti dice: %2$s"
+
+#: php/src/GameEngine.php:1873
+msgid "Your inventory is empty."
+msgstr "Il tuo inventario è vuoto."
+
+#: php/src/GameEngine.php:1879
+#, php-format
+msgid "You are carrying: %s"
+msgstr "Stai portando: %s"
+
+#: php/src/GameEngine.php:1889
+#, php-format
+msgid "<b>%s</b> has left the game."
+msgstr "<b>%s</b> ha lasciato il gioco."
+
+#: php/src/GameEngine.php:1900
+#, php-format
+msgid "You have logged out of <b>%s</b>. Goodbye!"
+msgstr "Ti sei disconnesso da <b>%s</b>. Arrivederci!"
+
+#: php/src/GameEngine.php:1916
+msgid "Specify a vehicle to enter."
+msgstr "Specifica un veicolo in cui entrare."
+
+#: php/src/GameEngine.php:1933
+msgid "Game saved!"
+msgstr "Gioco salvato."
+
+#: php/src/GameEngine.php:2000
+#, php-format
+msgid "Unknown command: %s"
+msgstr "Comando sconosciuto: %s"
+
+#: php/multiplayer.php:219
+#: php/multiplayer.php:221
+#, php-format
+msgid "Password is required for player '%s'."
+msgstr "È richiesta la password per il giocatore '%s'."
+
+#: php/multiplayer.php:238
+#: php/multiplayer.php:240
+msgid "Authentication failed."
+msgstr "Autenticazione fallita."
+
+#: php/src/UIhtml.php:81
+#, php-format
+msgid "%s — Login"
+msgstr "%s — Accesso"
+
+#: php/src/UIhtml.php:122
+#, php-format
+msgid "by %s"
+msgstr "di %s"
+
+#: php/src/UIhtml.php:125
+#, php-format
+msgid "ver. %s"
+msgstr "ver. %s"
+
+#: php/src/UIhtml.php:132
+msgid "Enter the World"
+msgstr "Entra nel Mondo"
+
+#: php/src/UIhtml.php:133
+msgid "Log in with your nickname or create a new account."
+msgstr "Accedi con il tuo nickname o crea un nuovo account."
+
+#: php/src/UIhtml.php:142
+msgid "Nickname"
+msgstr "Nickname"
+
+#: php/src/UIhtml.php:143
+msgid "Your nickname…"
+msgstr "Il tuo nickname…"
+
+#: php/src/UIhtml.php:145
+msgid "Password"
+msgstr "Password"
+
+#: php/src/UIhtml.php:146
+msgid "Your password…"
+msgstr "La tua password…"
+
+#: php/src/UIhtml.php:151
+msgid "Sounds"
+msgstr "Suoni"
+
+#: php/src/UIhtml.php:155
+msgid "Music"
+msgstr "Musica"
+
+#: php/src/UIhtml.php:159
+msgid "Skin"
+msgstr "Tema"
+
+#: php/src/UIhtml.php:167
+msgid "Play"
+msgstr "Gioca"
+
+#: php/src/UIhtml.php:177
+msgid "If the nickname does not exist, an account will be created automatically."
+msgstr "Se il nickname non esiste, verrà creato automaticamente un nuovo account."
+
+#: php/src/UIhtml.php:178
+#, php-format
+msgid "Powered by %s"
+msgstr "Sviluppato su %s"
+
+#: php/src/UIhtml.php:200
+msgid "DimensioneX — Error"
+msgstr "DimensioneX — Errore"
+
+#: php/src/UIhtml.php:210
+msgid "Notice"
+msgstr "Avviso"
+
+#: php/src/UIhtml.php:212
+msgid "Back to Game"
+msgstr "Ritorna al gioco"
+
+#: php/src/UIhtml.php:248
+#, php-format
+msgid "%s - Players"
+msgstr "%s - Giocatori"
+
+#: php/src/UIhtml.php:261
+#, php-format
+msgid "%d players"
+msgstr "%d giocatori"
+
+#: php/src/UIhtml.php:263
+msgid "Server up!"
+msgstr "Server attivo!"
+
+#: php/src/UIhtml.php:272
+#, php-format
+msgid "<b>%s</b> is in NOWHERE"
+msgstr "<b>%s</b> è nel NULLA"
+
+#: php/src/UIhtml.php:275
+#, php-format
+msgid "<b>%1$s</b> is in %2$s"
+msgstr "<b>%1$s</b> è in %2$s"
+
+#: php/src/UIhtml.php:311
+#, php-format
+msgid "%s - Hall of Fame"
+msgstr "%s - Vincitori"
+
+#: php/src/UIhtml.php:325
+#, php-format
+msgid "version %s"
+msgstr "versione %s"
+
+#: php/src/UIhtml.php:327
+msgid "Hall of Fame"
+msgstr "Vincitori"
+
+#: php/src/UIhtml.php:330
+msgid "Nobody was able to finish this game yet."
+msgstr "Nessuno è ancora riuscito a completare questo gioco."
+
+#: php/src/UIhtml.php:334
+msgid "Date"
+msgstr "Data"
+
+#: php/src/UIhtml.php:335
+msgid "Player"
+msgstr "Giocatore"
+
+#: php/src/UIhtml.php:336
+msgid "Version"
+msgstr "Versione"
+
+#: php/src/UIhtml.php:337
+msgid "Message"
+msgstr "Messaggio"
+
+#: php/src/UIhtml.php:357
+msgid "Back to game"
+msgstr "Ritorna al gioco"
+
+#: php/src/UIhtml.php:396
+#, php-format
+msgid "%s — World Reset"
+msgstr "%s — Reset del Mondo"
+
+#: php/src/UIhtml.php:408
+msgid "World Reset"
+msgstr "Reset del Mondo"
+
+#: php/src/UIhtml.php:409
+#, php-format
+msgid "The game world <b>%s</b> has been reset and restarted."
+msgstr "Il mondo di gioco <b>%s</b> è stato resettato e riavviato."
+
+#: php/src/UIhtml.php:410
+msgid "Log In"
+msgstr "Entra"
+
+#: php/src/UIhtml.php:429
+#, php-format
+msgid "%s — Logged Out"
+msgstr "%s — Disconnesso"
+
+#: php/src/UIhtml.php:441
+#, php-format
+msgid "Goodbye, %s"
+msgstr "Arrivederci, %s"
+
+#: php/src/UIhtml.php:442
+#, php-format
+msgid "Your game was saved and you have safely left <b>%s</b>."
+msgstr "La partita è stata salvata e sei uscito da <b>%s</b>."
+
+#: php/src/UIhtml.php:443
+msgid "Play Again"
+msgstr "Gioca ancora"
+
+#: php/src/UIhtml.php:468
+#, php-format
+msgid "%s — You are dead!"
+msgstr "%s — Sei morto!"
+
+#: php/src/UIhtml.php:481
+msgid "You are dead!"
+msgstr "Sei morto!"
+
+#: php/src/UIhtml.php:487
+#, php-format
+msgid "Your adventure in <b>%s</b> has come to an end."
+msgstr "La tua avventura in <b>%s</b> è giunta al termine."
+
+#: php/src/UIhtml.php:488
+msgid "Return to Login"
+msgstr "Torna al Login"
+
+#: php/src/UIhtml.php:1154
+msgid "Lock busy"
+msgstr "Server occupato"
+
+#: php/src/UIhtml.php:1685
+msgid "Rotate Left"
+msgstr "Girati a sinistra"
+
+#: php/src/UIhtml.php:1716
+msgid "Rotate Right"
+msgstr "Girati a destra"
+
+#: php/src/UIhtml.php:1750
+msgid "Reverse"
+msgstr "Voltati"
+
+#: php/src/UIhtml.php:1802
+msgid "No visible exits."
+msgstr "Nessuna uscita visibile."
+
+#: php/src/UIhtml.php:1810
+msgid "People"
+msgstr "Persone"
+
+#: php/src/UIhtml.php:1844
+msgid "Items"
+msgstr "Oggetti"
+
+#: php/src/UIhtml.php:1870
+msgid "Inventory"
+msgstr "Inventario"
+
+#: php/src/UIhtml.php:1884
+msgid "Click to select this item"
+msgstr "Clicca per selezionare questo oggetto"
+
+#: php/src/UIhtml.php:1895
+msgid "Empty."
+msgstr "Vuoto."
+
+#: php/src/UIhtml.php:1900
+msgid "Stats"
+msgstr "Statistiche"
+
+#: php/src/UIhtml.php:1920
+msgid "None."
+msgstr "Nessuna."
+
+#: php/src/UIhtml.php:1948
+msgid "Click to cancel pending command"
+msgstr "Clicca per annullare il comando in corso"
+
+#: php/src/UIhtml.php:1981
+#: php/src/UIhtml.php:2001
+msgid "Dismiss message"
+msgstr "Chiudi messaggio"
+
+#: php/src/UIhtml.php:2002
+#, php-format
+msgid "Select target object for %s (Click to cancel)"
+msgstr "Seleziona un oggetto per %s (Clicca per annullare)"
+
+#: php/src/UIhtml.php:2003
+#, php-format
+msgid "👉 Use %s WITH ... (click target object)"
+msgstr "👉 Usa %s CON ... (clicca oggetto di destinazione)"
+
+#: php/src/UIhtml.php:2004
+#, php-format
+msgid "👉 Give %s TO ... (click recipient character)"
+msgstr "👉 Dai %s A ... (clicca personaggio destinatario)"
+
+#: php/src/UIhtml.php:2005
+#, php-format
+msgid "👉 Put %s IN ... (click target container)"
+msgstr "👉 Metti %s IN ... (clicca contenitore di destinazione)"
+
+#: php/src/UIhtml.php:2012
+msgid "Use ..."
+msgstr "Usa ..."
+
+#: php/src/UIhtml.php:2013
+msgid "👉 Click an object on screen to USE (or click another command to cancel)"
+msgstr "👉 Clicca un oggetto sullo schermo da USARE (o clicca un altro comando per annullare)"
+
+#: php/src/UIhtml.php:2019
+#: php/src/UIhtml.php:2026
+msgid "Use ... With ..."
+msgstr "Usa ... Con ..."
+
+#: php/src/UIhtml.php:2020
+#: php/src/UIhtml.php:2027
+msgid "👉 Click an item to USE, then click an object to use it WITH"
+msgstr "👉 Clicca un oggetto da USARE, poi clicca un oggetto CON cui usarlo"
+
+#: php/src/UIhtml.php:2033
+#: php/src/Panel.php:24
+msgid "Look ..."
+msgstr "Guarda ..."
+
+#: php/src/UIhtml.php:2034
+msgid "👉 Click an object to LOOK at (or click Look again to inspect the room)"
+msgstr "👉 Clicca un oggetto da GUARDARE (o clicca di nuovo Guarda per guardarti intorno)"
+
+#: php/src/UIhtml.php:2040
+msgid "Click ..."
+msgstr "Clicca ..."
+
+#: php/src/UIhtml.php:2046
+msgid "PickUp ..."
+msgstr "Prendi ..."
+
+#: php/src/UIhtml.php:2047
+msgid "👉 Click an item to PICK UP (or click PickUp again to pick everything)"
+msgstr "👉 Clicca un oggetto da PRENDERE (o clicca di nuovo Prendi per prendere tutto)"
+
+#: php/src/UIhtml.php:2053
+msgid "Drop ..."
+msgstr "Lascia ..."
+
+#: php/src/UIhtml.php:2054
+msgid "👉 Click an item in inventory to DROP"
+msgstr "👉 Clicca un oggetto nell'inventario da LASCIARE"
+
+#: php/src/UIhtml.php:2060
+msgid "Open ..."
+msgstr "Apri ..."
+
+#: php/src/UIhtml.php:2061
+msgid "👉 Click an object or door to OPEN"
+msgstr "👉 Clicca un oggetto o una porta da APRIRE"
+
+#: php/src/UIhtml.php:2067
+msgid "Close ..."
+msgstr "Chiudi ..."
+
+#: php/src/UIhtml.php:2068
+msgid "👉 Click an object or door to CLOSE"
+msgstr "👉 Clicca un oggetto o una porta da CHIUDERE"
+
+#: php/src/UIhtml.php:2070
+#: php/src/Panel.php:110
+msgid "Search"
+msgstr "Cerca"
+
+#: php/src/UIhtml.php:2075
+msgid "Put ... In ..."
+msgstr "Metti ... In ..."
+
+#: php/src/UIhtml.php:2076
+msgid "👉 Click an item to PUT, then click a container to put it IN"
+msgstr "👉 Clicca un oggetto da METTERE, poi clicca il contenitore IN cui metterlo"
+
+#: php/src/UIhtml.php:2082
+msgid "Give ... To ..."
+msgstr "Dai ... A ..."
+
+#: php/src/UIhtml.php:2083
+msgid "👉 Click an item to GIVE, then click a character to give it TO"
+msgstr "👉 Clicca un oggetto da DARE, poi clicca il personaggio A cui darlo"
+
+#: php/src/UIhtml.php:2089
+msgid "Enter ..."
+msgstr "Entra in ..."
+
+#: php/src/UIhtml.php:2090
+msgid "👉 Click a vehicle to ENTER"
+msgstr "👉 Clicca un veicolo in cui ENTRARE"
+
+#: php/src/UIhtml.php:2092
+#: php/src/Panel.php:118
+msgid "Help"
+msgstr "Aiuto"
+
+#: php/src/UIhtml.php:2093
+#: php/src/Panel.php:119
+#: php/src/Panel.php:136
+msgid "Save"
+msgstr "Salva"
+
+#: php/src/UIhtml.php:2094
+#: php/src/Panel.php:120
+#: php/src/Panel.php:137
+msgid "Disconnect"
+msgstr "Disconnetti"
+
+#: php/src/UIhtml.php:2095
+#: php/src/Panel.php:115
+msgid "Exit"
+msgstr "Esci da"
+
+#: php/src/UIhtml.php:2096
+msgid "Clear"
+msgstr "Pulisci"
+
+#: php/src/UIhtml.php:2101
+msgid "Say ... To ..."
+msgstr "Dì ... A ..."
+
+#: php/src/UIhtml.php:2102
+msgid "👉 Click a character to SPEAK TO (or click Say again to speak aloud)"
+msgstr "👉 Clicca un personaggio a cui PARLARE (o clicca di nuovo Dì a per parlare a tutti)"
+
+#: php/src/Link.php:166
+#: php/src/Link.php:174
+msgid "North"
+msgstr "Nord"
+
+#: php/src/Link.php:167
+#: php/src/Link.php:175
+msgid "South"
+msgstr "Sud"
+
+#: php/src/Link.php:168
+#: php/src/Link.php:176
+msgid "East"
+msgstr "Est"
+
+#: php/src/Link.php:169
+#: php/src/Link.php:177
+msgid "West"
+msgstr "Ovest"
+
+#: php/src/Link.php:170
+#: php/src/Link.php:178
+#: php/src/Link.php:182
+msgid "Northeast"
+msgstr "Nord-Est"
+
+#: php/src/Link.php:171
+#: php/src/Link.php:179
+#: php/src/Link.php:183
+msgid "Northwest"
+msgstr "Nord-Ovest"
+
+#: php/src/Link.php:172
+#: php/src/Link.php:180
+#: php/src/Link.php:184
+msgid "Southeast"
+msgstr "Sud-Est"
+
+#: php/src/Link.php:173
+#: php/src/Link.php:181
+#: php/src/Link.php:185
+msgid "Southwest"
+msgstr "Sud-Ovest"
+
+#: php/src/Link.php:186
+#: php/src/Link.php:187
+msgid "Up"
+msgstr "Su"
+
+#: php/src/Link.php:188
+#: php/src/Link.php:189
+msgid "Down"
+msgstr "Giù"
+
+#: php/src/Link.php:190
+msgid "In"
+msgstr "Dentro"
+
+#: php/src/Link.php:191
+msgid "Out"
+msgstr "Fuori"
+
+#: php/src/Panel.php:23
+#: php/src/Panel.php:103
+msgid "Go"
+msgstr "Vai"
+
+#: php/src/Panel.php:23
+msgid "Go ..."
+msgstr "Vai ..."
+
+#: php/src/Panel.php:24
+#: php/src/Panel.php:101
+#: php/src/Panel.php:131
+msgid "Look"
+msgstr "Guarda"
+
+#: php/src/Panel.php:101
+#: php/src/Panel.php:131
+msgid "Look around or inspect object"
+msgstr "Guardati intorno o osserva un oggetto"
+
+#: php/src/Panel.php:102
+#: php/src/Panel.php:132
+msgid "Click"
+msgstr "Clicca"
+
+#: php/src/Panel.php:102
+#: php/src/Panel.php:132
+msgid "Inspect or interact with object"
+msgstr "Osserva o interagisci con un oggetto"
+
+#: php/src/Panel.php:103
+msgid "Travel in a direction or passage"
+msgstr "Spostati in una direzione o passaggio"
+
+#: php/src/Panel.php:104
+#: php/src/Panel.php:133
+msgid "Use"
+msgstr "Usa"
+
+#: php/src/Panel.php:104
+msgid "Use an item"
+msgstr "Usa un oggetto"
+
+#: php/src/Panel.php:105
+msgid "Use with"
+msgstr "Usa con"
+
+#: php/src/Panel.php:105
+msgid "Use an item with another object"
+msgstr "Usa un oggetto con un altro oggetto"
+
+#: php/src/Panel.php:106
+msgid "Open"
+msgstr "Apri"
+
+#: php/src/Panel.php:106
+msgid "Open a container or door"
+msgstr "Apri un contenitore o una porta"
+
+#: php/src/Panel.php:107
+msgid "Close"
+msgstr "Chiudi"
+
+#: php/src/Panel.php:107
+msgid "Close a container or door"
+msgstr "Chiudi un contenitore o una porta"
+
+#: php/src/Panel.php:108
+msgid "PickUp"
+msgstr "Prendi"
+
+#: php/src/Panel.php:108
+msgid "Pick up item"
+msgstr "Prendi un oggetto"
+
+#: php/src/Panel.php:109
+msgid "Drop"
+msgstr "Lascia"
+
+#: php/src/Panel.php:109
+msgid "Drop an item"
+msgstr "Lascia un oggetto"
+
+#: php/src/Panel.php:110
+msgid "Search for hidden items"
+msgstr "Cerca oggetti nascosti"
+
+#: php/src/Panel.php:111
+msgid "Hide"
+msgstr "Nascondi"
+
+#: php/src/Panel.php:111
+msgid "Hide an item"
+msgstr "Nascondi un oggetto"
+
+#: php/src/Panel.php:112
+msgid "Put"
+msgstr "Metti"
+
+#: php/src/Panel.php:112
+msgid "Put an item into something"
+msgstr "Metti un oggetto dentro qualcosa"
+
+#: php/src/Panel.php:113
+msgid "Give"
+msgstr "Dai"
+
+#: php/src/Panel.php:113
+msgid "Give an item to another character"
+msgstr "Dai un oggetto a un altro personaggio"
+
+#: php/src/Panel.php:114
+msgid "Enter"
+msgstr "Entra in"
+
+#: php/src/Panel.php:114
+msgid "Enter vehicle"
+msgstr "Entra nel veicolo"
+
+#: php/src/Panel.php:115
+msgid "Exit vehicle"
+msgstr "Esci dal veicolo"
+
+#: php/src/Panel.php:116
+msgid "Enter speech or action..."
+msgstr "Scrivi qui e batti INVIO per parlare..."
+
+#: php/src/Panel.php:117
+#: php/src/Panel.php:135
+msgid "Say"
+msgstr "Dì a"
+
+#: php/src/Panel.php:117
+#: php/src/Panel.php:135
+msgid "Speak to characters in the room"
+msgstr "Parla ai personaggi nella stanza"
+
+#: php/src/Panel.php:118
+msgid "Show help instructions"
+msgstr "Mostra le istruzioni di aiuto"
+
+#: php/src/Panel.php:119
+#: php/src/Panel.php:136
+msgid "Save current player data"
+msgstr "Salva la situazione attuale del giocatore"
+
+#: php/src/Panel.php:120
+#: php/src/Panel.php:137
+msgid "Logout from the world"
+msgstr "Disconnettiti dal mondo"
+
+#: php/src/Panel.php:133
+msgid "Use an item or activate mechanism"
+msgstr "Usa un oggetto o attiva un meccanismo"
+
+#: php/src/Panel.php:134
+msgid "Enter speech..."
+msgstr "Scrivi qui e batti INVIO per parlare..."

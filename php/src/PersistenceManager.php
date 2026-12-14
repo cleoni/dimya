@@ -901,7 +901,7 @@ class PersistenceManager
     ): array {
         $playerName = trim($playerName);
         if ($playerName === '') {
-            return ['success' => false, 'error' => 'Player nickname cannot be empty.', 'code' => 'empty_username'];
+            return ['success' => false, 'error' => I18n::t('Player nickname cannot be empty.'), 'code' => 'empty_username'];
         }
 
         if ($this->isConnected()) {
@@ -943,7 +943,7 @@ class PersistenceManager
                     if (!$valid) {
                         return [
                             'success' => false,
-                            'error'   => 'Incorrect password for player "' . $playerName . '".',
+                            'error'   => I18n::t('Incorrect password for player "%s".', $playerName),
                             'code'    => 'invalid_password',
                         ];
                     }
@@ -1007,7 +1007,7 @@ class PersistenceManager
             if (!$valid) {
                 return [
                     'success' => false,
-                    'error'   => 'Incorrect password for player "' . $playerName . '".',
+                    'error'   => I18n::t('Incorrect password for player "%s".', $playerName),
                     'code'    => 'invalid_password',
                 ];
             }

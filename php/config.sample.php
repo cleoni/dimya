@@ -33,6 +33,14 @@ return [
     'debugTo' => 'none',
 
     // -------------------------------------------------------------------------
+    // Engine Language / Locale
+    // -------------------------------------------------------------------------
+    // Default and base language is "en". To load a translation catalog from
+    // `php/lang/<locale>.mo` (or `.po` fallback), specify a locale such as
+    // "it_IT" (or "IT_it", "it"). See `php/lang/dimy.po` for the template.
+    'language' => 'en',
+
+    // -------------------------------------------------------------------------
     // Database Connection Settings
     // -------------------------------------------------------------------------
     // Configure your MySQL / MariaDB connection credentials here.

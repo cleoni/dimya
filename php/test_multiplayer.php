@@ -83,6 +83,7 @@ $sections = [
     80 => ['title' => 'Testing SmallBasic NOT(), IsItem(), and Urlencode() Functions & test_not_isitem_urlencode.dxw...', 'keywords' => ['not', 'isitem', 'urlencode', 'test_not_isitem_urlencode.dxw']],
     81 => ['title' => 'Testing DxwLoader Include Directive (.dxl DimensioneX Libraries, Parallel Line Counting, Panels & it_underworld.dxw)...', 'keywords' => ['include', 'dxl', 'library', 'it_underworld', 'it_uwpanels', 'it_commons', 'initchoice', 'initial', 'dxwloader']],
     82 => ['title' => 'Testing UIc64 & UIvic20 CBMCOMM v1 Binary Protocol (PRG Header, Offsets, PETSCII/ASCII, Fair-Play, Truncation & Gateway)...', 'keywords' => ['uic64', 'uivic20', 'vic20', 'cbmcomm', 'cbm', 'c64', 'petscii', 'binary']],
+    83 => ['title' => 'Testing Multilingual I18n Support (config language, .mo/.po loader, GameEngine, Panel/Ctrl, UIhtml & dimy.po)...', 'keywords' => ['i18n', 'lang', 'language', 'locale', 'gettext', 'mo', 'po', 'multilingual', 'translation']],
 ];
 
 // CLI Options parsing
@@ -9115,6 +9116,203 @@ DXW;
 
     @$pm->resetWorld('cbm_e2e_test');
     @unlink($runnerScript);
+}
+
+// =========================================================================
+// 83. Multilingual I18n Support (.mo / .po loader, config language, UIhtml)
+// =========================================================================
+if (shouldRun(83)) {
+    echo "\n83. Testing Multilingual I18n Support (config language, .mo/.po loader, GameEngine, Panel/Ctrl, UIhtml & dimy.po)...\n";
+    // Helper to compile a valid GNU gettext binary .mo file in pure PHP
+    $buildMoBinary = static function (array $entries, bool $bigEndian = false): string {
+        ksort($entries, SORT_STRING);
+        $fmt   = $bigEndian ? 'N' : 'V';
+        $magic = 0x950412de;
+        $count = count($entries);
+
+        $origTableOffset  = 28;
+        $transTableOffset = $origTableOffset + ($count * 8);
+        $stringsOffset    = $transTableOffset + ($count * 8);
+
+        $origOffsets  = [];
+        $transOffsets = [];
+        $origBlob     = '';
+        $transBlob    = '';
+
+        $cursor = $stringsOffset;
+        foreach ($entries as $orig => $trans) {
+            $len = strlen($orig);
+            $origOffsets[] = [$len, $cursor];
+            $origBlob .= $orig . "\0";
+            $cursor += $len + 1;
+        }
+        foreach ($entries as $orig => $trans) {
+            $len = strlen($trans);
+            $transOffsets[] = [$len, $cursor];
+            $transBlob .= $trans . "\0";
+            $cursor += $len + 1;
+        }
+
+        $bin = pack("{$fmt}7", $magic, 0, $count, $origTableOffset, $transTableOffset, 0, 0);
+        foreach ($origOffsets as [$len, $off]) {
+            $bin .= pack("{$fmt}2", $len, $off);
+        }
+        foreach ($transOffsets as [$len, $off]) {
+            $bin .= pack("{$fmt}2", $len, $off);
+        }
+        $bin .= $origBlob . $transBlob;
+        return $bin;
+    };
+
+    $tmpLangDir = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'dimy_i18n_test_' . uniqid();
+    @mkdir($tmpLangDir, 0777, true);
+
+    try {
+        // 1. Default base English
+        \Dimx\I18n::reset();
+        assertTest(\Dimx\I18n::getLocale() === 'en', 'Default I18n locale is "en"');
+        assertTest(\Dimx\I18n::getHtmlLang() === 'en', 'Default HTML lang is "en"');
+        assertTest(
+            \Dimx\I18n::t('Could not take with me %s', 'rock') === 'Could not take with me rock',
+            'Base English I18n::t() interpolates %s placeholder'
+        );
+
+        // 2. Locale normalization
+        assertTest(\Dimx\I18n::normalizeLocale('IT_it') === 'it_IT', 'normalizeLocale("IT_it") => "it_IT"');
+        assertTest(\Dimx\I18n::normalizeLocale('fr-fr.UTF-8') === 'fr_FR', 'normalizeLocale("fr-fr.UTF-8") => "fr_FR"');
+
+        // 3. Little-endian .mo loading with IT_it config -> it_IT.mo resolution
+        $itCatalog = [
+            '' => "Content-Type: text/plain; charset=UTF-8\n",
+            'Could not take with me %s' => 'Non posso portare con me %s',
+            'I gave %1$s to %2$s.' => 'Ho dato %1$s a %2$s.',
+            'North' => 'Nord',
+            'PickUp' => 'Prendi',
+            'Pick up item' => 'Raccogli un oggetto',
+            'Enter the World' => 'Entra nel Mondo',
+            'Play' => 'Gioca',
+            'Broken %s %s' => 'Rotto %s %s %s',
+        ];
+        file_put_contents($tmpLangDir . DIRECTORY_SEPARATOR . 'it_IT.mo', $buildMoBinary($itCatalog, false));
+
+        $loaded = \Dimx\I18n::load('IT_it', $tmpLangDir);
+        assertTest($loaded === true, 'I18n::load("IT_it") resolves and loads it_IT.mo');
+        assertTest(\Dimx\I18n::getLocale() === 'it_IT', 'Active locale normalized to "it_IT"');
+        assertTest(\Dimx\I18n::getHtmlLang() === 'it-IT', 'HTML lang formatted as "it-IT"');
+        assertTest(
+            \Dimx\I18n::t('Could not take with me %s', 'pietra') === 'Non posso portare con me pietra',
+            'Little-endian .mo translates string with %s placeholder'
+        );
+        assertTest(
+            \Dimx\I18n::t('I gave %1$s to %2$s.', 'chiave', 'Marco') === 'Ho dato chiave a Marco.',
+            'Little-endian .mo translates positional %1$s / %2$s placeholders'
+        );
+        assertTest(
+            \Dimx\I18n::t('Untranslated fallback string') === 'Untranslated fallback string',
+            'Untranslated string falls back cleanly to English msgid'
+        );
+        assertTest(
+            \Dimx\I18n::t('Broken %s %s', 'A', 'B') === 'Broken A B',
+            'Malformed format specifiers in translation safely fall back to English template'
+        );
+
+        // 4. Big-endian .mo loading
+        file_put_contents(
+            $tmpLangDir . DIRECTORY_SEPARATOR . 'fr_FR.mo',
+            $buildMoBinary(['Done!' => 'Fait !'], true)
+        );
+        assertTest(\Dimx\I18n::load('fr_FR', $tmpLangDir) === true, 'Big-endian fr_FR.mo loads successfully');
+        assertTest(\Dimx\I18n::t('Done!') === 'Fait !', 'Big-endian .mo translates correctly');
+
+        // 5. .po fallback loading (when .mo is absent), multiline strings, escapes & fuzzy skipping
+        $poContent = <<<'PO'
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+
+msgid "Game saved!"
+msgstr "Partita salvata!"
+
+msgid ""
+"You dropped the "
+"<b>%s</b>."
+msgstr ""
+"Hai lasciato "
+"<b>%s</b>."
+
+#, fuzzy
+msgid "Nothing happens."
+msgstr "Traduzione fuzzy ignorata."
+
+msgid "Empty translation"
+msgstr ""
+PO;
+        file_put_contents($tmpLangDir . DIRECTORY_SEPARATOR . 'es_ES.po', $poContent);
+        assertTest(\Dimx\I18n::load('es_ES', $tmpLangDir) === true, 'I18n::load("es_ES") falls back to es_ES.po when .mo is absent');
+        assertTest(\Dimx\I18n::t('Game saved!') === 'Partita salvata!', '.po fallback translates simple string');
+        assertTest(\Dimx\I18n::t('You dropped the <b>%s</b>.', 'spada') === 'Hai lasciato <b>spada</b>.', '.po fallback handles multiline msgid/msgstr');
+        assertTest(\Dimx\I18n::t('Nothing happens.') === 'Nothing happens.', '.po fallback ignores #, fuzzy entries');
+        assertTest(\Dimx\I18n::t('Empty translation') === 'Empty translation', '.po fallback ignores empty msgstr');
+
+        // 6. End-to-end integration with GameEngine, Character, Link, Panel/Ctrl, UIhtml
+        \Dimx\I18n::load('IT_it', $tmpLangDir);
+        assertTest(\Dimx\Link::getExtendedDirectionName('N') === 'Nord', 'Link::getExtendedDirectionName() uses I18n');
+
+        $panel = \Dimx\Panel::createDefaultPanel();
+        $pickBtn = $panel->getButton('pick');
+        $pickHtml = $pickBtn ? $pickBtn->toHtml() : '';
+        assertTest(
+            str_contains($pickHtml, 'Prendi') && str_contains($pickHtml, 'Raccogli un oggetto'),
+            'Ctrl::toHtml() translates default Panel button caption and tooltip at render time'
+        );
+
+        $wI18n = new \Dimx\World('i18n_test', 'TestWorld');
+        $rI18n = new \Dimx\Room($wI18n, 'r1', 'Room 1');
+        $wI18n->addRoom($rI18n);
+        $pI18n = new \Dimx\Player($wI18n, 'p1', 'Tester');
+        $wI18n->addPlayer($pI18n);
+        $rI18n->addObject($pI18n);
+        $heavyItem = new \Dimx\Item($wI18n, 'pietra', 'rock');
+        $heavyItem->pickable = false;
+        $wI18n->addItem($heavyItem);
+        $rI18n->addObject($heavyItem);
+        $pI18n->actPick($heavyItem);
+        assertTest(
+            in_array('Non posso portare con me pietra', $pI18n->clientConsole, true),
+            'Character::actPick() displays translated message when locale is active'
+        );
+
+        $uiHtml = new \Dimx\UIhtml();
+        ob_start();
+        $uiHtml->renderLogin(null, null, null);
+        $loginOut = ob_get_clean();
+        assertTest(
+            str_contains($loginOut, 'lang="it-IT"') && str_contains($loginOut, 'Entra nel Mondo') && str_contains($loginOut, '>Gioca<'),
+            'UIhtml::renderLogin() outputs translated HTML lang and login labels'
+        );
+
+        // 7. Verify shipped php/lang/dimy.po sample template
+        $samplePoPath = __DIR__ . DIRECTORY_SEPARATOR . 'lang' . DIRECTORY_SEPARATOR . 'dimy.po';
+        assertTest(is_file($samplePoPath), 'Sample template php/lang/dimy.po exists');
+        $sampleRaw = (string)@file_get_contents($samplePoPath);
+        assertTest(
+            str_contains($sampleRaw, 'msgid "Could not take with me %s"')
+            && str_contains($sampleRaw, 'msgid "PickUp"')
+            && str_contains($sampleRaw, 'msgid "Enter the World"'),
+            'php/lang/dimy.po contains core gameplay, Panel, and UIhtml entries'
+        );
+        $parsedTemplate = \Dimx\I18n::parsePoFile($samplePoPath);
+        assertTest(
+            is_array($parsedTemplate) && count($parsedTemplate) === 0,
+            'php/lang/dimy.po parses cleanly as an untranslated template (all msgstr empty)'
+        );
+    } finally {
+        \Dimx\I18n::reset();
+        foreach (['it_IT.mo', 'fr_FR.mo', 'es_ES.po'] as $f) {
+            @unlink($tmpLangDir . DIRECTORY_SEPARATOR . $f);
+        }
+        @rmdir($tmpLangDir);
+    }
 }
 
 // Clean up test worlds

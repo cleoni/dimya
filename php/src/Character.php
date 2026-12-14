@@ -322,7 +322,7 @@ class Character extends AdvObject
     public function actOpen(AdvObject $obj): bool
     {
         if (!$obj->isAccessibleFrom($this)) {
-            $this->display("You cannot reach that.");
+            $this->display(I18n::t("You cannot reach that."));
             return false;
         }
 
@@ -331,12 +331,12 @@ class Character extends AdvObject
             : $obj->getName();
 
         if (!$obj->isOpenable()) {
-            $this->display("<b>{$objName}</b> cannot be opened.");
+            $this->display(I18n::t("<b>%s</b> cannot be opened.", $objName));
             return false;
         }
 
         if ($obj->open($this)) {
-            $this->display("You opened <b>{$objName}</b>.");
+            $this->display(I18n::t("You opened <b>%s</b>.", $objName));
             $contents = $obj->getContents(true);
             if (!empty($contents)) {
                 $itemLinks = [];
@@ -348,7 +348,7 @@ class Character extends AdvObject
                         : "📦 ";
                     $itemLinks[] = "<a href=\"javascript:void(0)\" class=\"dimx-onscreen-obj\" data-obj-id=\"" . htmlspecialchars($it->id) . "\" data-obj-type=\"i\" data-obj-name=\"" . htmlspecialchars($it->name) . "\" onclick=\"clickObject(this)\" style=\"color:#38bdf8;text-decoration:none;display:inline-flex;align-items:center;cursor:pointer;\">{$iconImg}<b>" . htmlspecialchars($it->name) . "</b></a>";
                 }
-                $this->display("Containing: " . implode(', ', $itemLinks));
+                $this->display(I18n::t("Containing: %s", implode(', ', $itemLinks)));
             }
             return true;
         }
@@ -362,7 +362,7 @@ class Character extends AdvObject
     public function actClose(AdvObject $obj): bool
     {
         if (!$obj->isAccessibleFrom($this)) {
-            $this->display("You cannot reach that.");
+            $this->display(I18n::t("You cannot reach that."));
             return false;
         }
 
@@ -371,17 +371,17 @@ class Character extends AdvObject
             : $obj->getName();
 
         if (!$obj->isOpenable()) {
-            $this->display("<b>{$objName}</b> cannot be closed.");
+            $this->display(I18n::t("<b>%s</b> cannot be closed.", $objName));
             return false;
         }
 
         if (!$obj->isOpen()) {
-            $this->display("<b>{$objName}</b> is already closed.");
+            $this->display(I18n::t("<b>%s</b> is already closed.", $objName));
             return false;
         }
 
         if ($obj->close($this)) {
-            $this->display("You closed <b>{$objName}</b>.");
+            $this->display(I18n::t("You closed <b>%s</b>.", $objName));
             return true;
         }
 
@@ -395,14 +395,14 @@ class Character extends AdvObject
     {
         if (!$obj->isAccessibleFrom($this)) {
             $this->world?->log("itemUse: The item does not exist: {$obj->id}");
-            $this->display("I can only use reachable items.");
+            $this->display(I18n::t("I can only use reachable items."));
             return false;
         }
 
         if ($this->world !== null) {
             $res = $this->world->fireEvent('onUse', $obj, $this, null, [], null);
             if ($res !== false && $res !== null && $res !== 0 && $res !== '0') {
-                $this->display("Done!");
+                $this->display(I18n::t("Done!"));
                 return true;
             }
         }
@@ -410,7 +410,7 @@ class Character extends AdvObject
         $objName = ($obj instanceof Link && ($r = $this->getRoom()) !== null)
             ? $obj->getName($r->id)
             : $obj->getName();
-        $this->display("Using {$objName} had no obvious effect.");
+        $this->display(I18n::t("Using %s had no obvious effect.", $objName));
         return false;
     }
 
@@ -421,7 +421,7 @@ class Character extends AdvObject
     {
         if (!$obj1->isAccessibleFrom($this) || !$obj2->isAccessibleFrom($this)) {
             $this->world?->log("One of the selected items ({$obj1->id},{$obj2->id}) does not exist");
-            $this->display("I can only use reachable items.");
+            $this->display(I18n::t("I can only use reachable items."));
             return false;
         }
 
@@ -432,12 +432,12 @@ class Character extends AdvObject
                 $res = $this->world->fireEvent('onUseWith', $obj2, $this, $obj1, [], false);
             }
             if ($res !== false && $res !== null && $res !== 0 && $res !== '0') {
-                $this->display("Done!");
+                $this->display(I18n::t("Done!"));
                 return true;
             }
         }
 
-        $this->display("Nothing happens.");
+        $this->display(I18n::t("Nothing happens."));
         return false;
     }
 
@@ -451,12 +451,12 @@ class Character extends AdvObject
         }
 
         if ($targetObj === null) {
-            $this->display("I found nothing new.");
+            $this->display(I18n::t("I found nothing new."));
             return false;
         }
 
         if (!$targetObj->isAccessibleFrom($this) && $targetObj !== $this->container && $targetObj !== $this->getRoom()) {
-            $this->display("I could not do that.");
+            $this->display(I18n::t("I could not do that."));
             return false;
         }
 
@@ -500,7 +500,7 @@ class Character extends AdvObject
                         $x->setProperty('visible', 1);
 
                         $name = !empty($x->name) ? $x->name : $x->id;
-                        $this->display("I found {$name}!!");
+                        $this->display(I18n::t("I found %s!!", $name));
                         $found++;
                     }
                 }
@@ -508,7 +508,7 @@ class Character extends AdvObject
         }
 
         if ($found === 0) {
-            $this->display("I found nothing new.");
+            $this->display(I18n::t("I found nothing new."));
         }
 
         return true;
@@ -523,7 +523,7 @@ class Character extends AdvObject
             $obj = $this->world?->getObject($target) ?? $this->world?->contents[$target] ?? null;
             if ($obj === null) {
                 $this->world?->log("The selected item does not exist: {$target}");
-                $this->display("The selected item does not exist.");
+                $this->display(I18n::t("The selected item does not exist."));
                 return false;
             }
             return $this->actSearch($obj);
@@ -553,14 +553,14 @@ class Character extends AdvObject
             $obj = $this->world?->getObjectExt($cleanId) ?? $this->world?->getObject($cleanId);
             if (!$obj instanceof AdvObject) {
                 $this->world?->log("The selected item does not exist: {$target}");
-                $this->display("The selected item does not exist anymore.");
+                $this->display(I18n::t("The selected item does not exist anymore."));
                 return false;
             }
             $target = $obj;
         }
 
         if (!$target->isanItem()) {
-            $this->display("Can't hide it");
+            $this->display(I18n::t("Can't hide it"));
             return false;
         }
 
@@ -572,13 +572,13 @@ class Character extends AdvObject
         if ($target->container === $this->container || ($target->container instanceof Item && $target->isAccessibleFrom($this))) {
             $errMsg = '';
             if ($existsInWorld && $target->hide($errMsg)) {
-                $this->display("I've hidden {$target->name}.");
+                $this->display(I18n::t("I've hidden %s.", $target->name));
                 if ($this->container instanceof Room) {
                     $this->world?->sendCmd('refresh!scene', $this->container);
                 }
                 return true;
             }
-            $msg = "I could not do that.";
+            $msg = I18n::t("I could not do that.");
             if ($errMsg !== '') {
                 $msg .= " ({$errMsg})";
             }
@@ -586,7 +586,7 @@ class Character extends AdvObject
             return false;
         }
 
-        $this->display("I could not do that.");
+        $this->display(I18n::t("I could not do that."));
         return false;
     }
 
@@ -602,13 +602,13 @@ class Character extends AdvObject
         }
 
         if ($item->container !== $this) {
-            $this->display("You are not carrying that item.");
+            $this->display(I18n::t("You are not carrying that item."));
             return false;
         }
 
         if ($dest->getFreeSpace() < $item->volume) {
             $this->world?->log("AdvObject.objPlace: Not enough capacity in {$dest->id}");
-            $this->display("There's not enough room.");
+            $this->display(I18n::t("There's not enough room."));
             return false;
         }
 
@@ -642,19 +642,19 @@ class Character extends AdvObject
             if (!$res) {
                 if (!isset($this->world->contents[$item->id])) {
                     // Item was killed (e.g. vanishing item) during onEnter/onReceiveItem
-                    $this->display("You dropped the <b>{$item->name}</b>.");
+                    $this->display(I18n::t("You dropped the <b>%s</b>.", $item->name));
                     return true;
                 }
                 if ($item->container === $dest) {
                     $dest->removeObject($item);
                 }
                 $this->addObject($item);
-                $this->display("Could not drop <b>{$item->name}</b>.");
+                $this->display(I18n::t("Could not drop <b>%s</b>.", $item->name));
                 return false;
             }
         }
 
-        $this->display("You dropped the <b>{$item->name}</b>.");
+        $this->display(I18n::t("You dropped the <b>%s</b>.", $item->name));
         return true;
     }
 
@@ -665,27 +665,27 @@ class Character extends AdvObject
     public function actPick(AdvObject $item): bool
     {
         if ($item->isHidden()) {
-            $this->display("It's hidden.");
+            $this->display(I18n::t("It's hidden."));
             return false;
         }
 
         if ($item->container === $this) {
-            $this->display("You are already carrying that.");
+            $this->display(I18n::t("You are already carrying that."));
             return false;
         }
 
         if (!$item->isAccessibleFrom($this)) {
-            $this->display("The item is no longer available.");
+            $this->display(I18n::t("The item is no longer available."));
             return false;
         }
 
         if (!$item->isPickable()) {
-            $this->display("Could not take with me " . $item->name);
+            $this->display(I18n::t("Could not take with me %s", $item->name));
             return false;
         }
 
         if ($this->capacity > 0 && $this->getFreeSpace() < $item->volume) {
-            $this->display("You cannot carry the {$item->name} (inventory full).");
+            $this->display(I18n::t("You cannot carry the %s (inventory full).", $item->name));
             return false;
         }
 
@@ -696,7 +696,7 @@ class Character extends AdvObject
         if ($origCont !== null) {
             if (($origCont->isOpenable() && !$origCont->isOpen()) || $origCont->isaCharacter()) {
                 $this->world?->log("Character.itemPick: Unable to move {$item->id} ({$item->name})");
-                $this->display("Could not take with me " . $item->name);
+                $this->display(I18n::t("Could not take with me %s", $item->name));
                 return false;
             }
 
@@ -707,7 +707,7 @@ class Character extends AdvObject
                 }
                 if (!$res) {
                     $this->world->log("Character.itemPick: Unable to move {$item->id} ({$item->name})");
-                    $this->display("Could not take with me " . $item->name);
+                    $this->display(I18n::t("Could not take with me %s", $item->name));
                     return false;
                 }
                 if ($item->container !== $origCont) {
@@ -718,7 +718,7 @@ class Character extends AdvObject
 
         // objPlace phase on character (checkOpen = false, checkEvents = true)
         if (!$item->move($this, false)) {
-            $this->display("You cannot carry the {$item->name} (inventory full).");
+            $this->display(I18n::t("You cannot carry the %s (inventory full).", $item->name));
             return false;
         }
 
@@ -740,7 +740,7 @@ class Character extends AdvObject
             }
         }
 
-        $this->display("You picked up the <b>{$item->name}</b>.");
+        $this->display(I18n::t("You picked up the <b>%s</b>.", $item->name));
         return true;
     }
 
@@ -751,7 +751,7 @@ class Character extends AdvObject
     {
         $itemObj = is_string($item) ? ($this->world?->getItem($item) ?? $this->world?->getObjectExt($item) ?? $this->world?->contents[$item] ?? null) : $item;
         if (!($itemObj instanceof AdvObject)) {
-            $this->display("The selected item does not exist anymore.");
+            $this->display(I18n::t("The selected item does not exist anymore."));
             return false;
         }
         return $this->actPick($itemObj);
@@ -763,33 +763,33 @@ class Character extends AdvObject
     public function actGive(AdvObject $item, Character $recipient): bool
     {
         if (!$item->isanItem()) {
-            $this->display("I can only give items.");
+            $this->display(I18n::t("I can only give items."));
             return false;
         }
 
         if (!$item->isAccessibleFrom($this)) {
-            $this->display("I can't, they both should be accessible.");
+            $this->display(I18n::t("I can't, they both should be accessible."));
             return false;
         }
 
         // Recipient must be in the same room (near)
         if ($this->container === null || $recipient->container !== $this->container) {
-            $this->display("I can't, they both should be accessible.");
+            $this->display(I18n::t("I can't, they both should be accessible."));
             return false;
         }
 
         if (!$item->isPickable()) {
-            $this->display("Could not take with me {$item->name}");
+            $this->display(I18n::t("Could not take with me %s", $item->name));
             return false;
         }
 
         if ($item instanceof Item && !$recipient->canAccept($item)) {
-            $this->display("Does not accept it.");
+            $this->display(I18n::t("Does not accept it."));
             return false;
         }
 
         if ($recipient->capacity > 0 && $recipient->getFreeSpace() < $item->volume) {
-            $this->display("There's not enough room.");
+            $this->display(I18n::t("There's not enough room."));
             return false;
         }
 
@@ -817,7 +817,7 @@ class Character extends AdvObject
 
         // objPlace phase on recipient
         if (!$item->move($recipient, false)) {
-            $this->display("There's not enough room.");
+            $this->display(I18n::t("There's not enough room."));
             return false;
         }
 
@@ -840,8 +840,8 @@ class Character extends AdvObject
         }
 
         // Notifications
-        $recipient->display("{$this->name} gave me {$item->name}!!");
-        $this->display("I gave {$item->name} to {$recipient->name}.");
+        $recipient->display(I18n::t("%1\$s gave me %2\$s!!", $this->name, $item->name));
+        $this->display(I18n::t("I gave %1\$s to %2\$s.", $item->name, $recipient->name));
 
         return true;
     }
@@ -854,7 +854,7 @@ class Character extends AdvObject
         $itemObj = is_string($item) ? ($this->world?->getItem($item) ?? $this->world?->getObjectExt($item) ?? $this->world?->contents[$item] ?? null) : $item;
         $recipObj = is_string($recipient) ? ($this->world?->getCharacter($recipient) ?? $this->world?->contents[$recipient] ?? null) : $recipient;
         if (!($itemObj instanceof AdvObject) || !($recipObj instanceof Character)) {
-            $this->display("The selected item does not exist anymore.");
+            $this->display(I18n::t("The selected item does not exist anymore."));
             return false;
         }
         return $this->actGive($itemObj, $recipObj);
@@ -866,22 +866,22 @@ class Character extends AdvObject
     public function actPut(AdvObject $what, AdvObject $where): bool
     {
         if ($what === $where) {
-            $this->display("Cannot put object into itself!");
+            $this->display(I18n::t("Cannot put object into itself!"));
             return false;
         }
 
         if (!$what->isAccessibleFrom($this) || !$where->isAccessibleFrom($this)) {
-            $this->display("I can't, they both should be accessible.");
+            $this->display(I18n::t("I can't, they both should be accessible."));
             return false;
         }
 
         if (!$what->isanItem() || !$where->isanItem()) {
-            $this->display("I can just put items into other items.");
+            $this->display(I18n::t("I can just put items into other items."));
             return false;
         }
 
         if (!$what->isPickable()) {
-            $this->display("Could not move it.");
+            $this->display(I18n::t("Could not move it."));
             return false;
         }
 
@@ -889,23 +889,23 @@ class Character extends AdvObject
         $origCont = $what->container;
         if ($origCont instanceof AdvObject && $origCont !== $this) {
             if ($origCont->isOpenable() && !$origCont->isOpen()) {
-                $this->display("It's closed.");
+                $this->display(I18n::t("It's closed."));
                 return false;
             }
             if ($origCont instanceof Character) {
-                $this->display("Could not take with me {$what->name}.");
+                $this->display(I18n::t("Could not take with me %s", $what->name));
                 return false;
             }
         }
 
         // Destination container checks
         if ($where->isOpenable() && !$where->isOpen()) {
-            $this->display("It's closed.");
+            $this->display(I18n::t("It's closed."));
             return false;
         }
 
         if ($where->capacity > 0 && ($where->getFreeSpace() < $what->volume)) {
-            $this->display("There's not enough room.");
+            $this->display(I18n::t("There's not enough room."));
             return false;
         }
 
@@ -922,7 +922,7 @@ class Character extends AdvObject
                 $res = !$isFalseResult($this->world->fireEvent('onLooseItem', $origCont, $this, $what));
             }
             if (!$res) {
-                $this->display("I cannot put {$what->name} into {$where->name}.");
+                $this->display(I18n::t("I cannot put %1\$s into %2\$s.", $what->name, $where->name));
                 return false;
             }
             if ($what->container !== $origCont) {
@@ -932,7 +932,7 @@ class Character extends AdvObject
 
         // Move the item into destination container (objPlace phase)
         if (!$what->move($where, true)) {
-            $this->display("I cannot put {$what->name} into {$where->name}.");
+            $this->display(I18n::t("I cannot put %1\$s into %2\$s.", $what->name, $where->name));
             return false;
         }
 
@@ -949,12 +949,12 @@ class Character extends AdvObject
                         $where->removeObject($what);
                     }
                 }
-                $this->display("I cannot put {$what->name} into {$where->name}.");
+                $this->display(I18n::t("I cannot put %1\$s into %2\$s.", $what->name, $where->name));
                 return false;
             }
         }
 
-        $this->display("You put the <b>{$what->name}</b> into the <b>{$where->name}</b>.");
+        $this->display(I18n::t("You put the <b>%1\$s</b> into the <b>%2\$s</b>.", $what->name, $where->name));
         return true;
     }
 
@@ -966,7 +966,7 @@ class Character extends AdvObject
         $whatObj = is_string($what) ? ($this->world?->getObject($what) ?? $this->world?->contents[$what] ?? null) : $what;
         $whereObj = is_string($where) ? ($this->world?->getObject($where) ?? $this->world?->contents[$where] ?? null) : $where;
         if (!($whatObj instanceof AdvObject) || !($whereObj instanceof AdvObject)) {
-            $this->display("The selected item does not exist anymore.");
+            $this->display(I18n::t("The selected item does not exist anymore."));
             return false;
         }
         return $this->actPut($whatObj, $whereObj);
@@ -978,17 +978,17 @@ class Character extends AdvObject
     public function actEnter(AdvObject $target): bool
     {
         if (!$target->isVehicle()) {
-            $this->display("You can only enter vehicles.");
+            $this->display(I18n::t("You can only enter vehicles."));
             return false;
         }
 
         if ($target->isOpenable() && !$target->isOpen()) {
-            $this->display("It's closed.");
+            $this->display(I18n::t("It's closed."));
             return false;
         }
 
         if ($target->getFreeSpace() < $this->volume) {
-            $this->display("There's not enough room.");
+            $this->display(I18n::t("There's not enough room."));
             return false;
         }
 
@@ -1010,18 +1010,18 @@ class Character extends AdvObject
                 $this->world->fireEvent('onReceive', $target, $this, $this);
             }
             $targetDesc = (stripos($target->name, 'the ') === 0 || stripos($target->name, 'a ') === 0) ? $target->name : "the {$target->name}";
-            $this->display("You enter {$targetDesc}.");
+            $this->display(I18n::t("You enter %s.", $targetDesc));
             if ($oldContainer instanceof PeopleContainer) {
                 foreach ($oldContainer->getOccupants() as $occ) {
                     if ($occ !== $this) {
-                        $occ->display("<b>{$this->name}</b> enters {$targetDesc}.");
+                        $occ->display(I18n::t("<b>%1\$s</b> enters %2\$s.", $this->name, $targetDesc));
                     }
                 }
             }
             return true;
         }
 
-        $this->display("I could not do that.");
+        $this->display(I18n::t("I could not do that."));
         return false;
     }
 
@@ -1032,18 +1032,18 @@ class Character extends AdvObject
     {
         $vehicle = $this->container;
         if (!($vehicle instanceof AdvObject && $vehicle->isVehicle())) {
-            $this->display("You are not inside any vehicle.");
+            $this->display(I18n::t("You are not inside any vehicle."));
             return false;
         }
 
         if ($vehicle->isOpenable() && !$vehicle->isOpen()) {
-            $this->display("It's closed.");
+            $this->display(I18n::t("It's closed."));
             return false;
         }
 
         $destRoom = $vehicle->container;
         if (!($destRoom instanceof AdvObject)) {
-            $this->display("You cannot exit right now.");
+            $this->display(I18n::t("You cannot exit right now."));
             return false;
         }
 
@@ -1064,18 +1064,18 @@ class Character extends AdvObject
                 $this->world->fireEvent('onReceive', $destRoom, $this, $this);
             }
             $vehDesc = (stripos($vehicle->name, 'the ') === 0 || stripos($vehicle->name, 'a ') === 0) ? $vehicle->name : "the {$vehicle->name}";
-            $this->display("You exit {$vehDesc}.");
+            $this->display(I18n::t("You exit %s.", $vehDesc));
             if ($destRoom instanceof PeopleContainer) {
                 foreach ($destRoom->getOccupants() as $occ) {
                     if ($occ !== $this) {
-                        $occ->display("<b>{$this->name}</b> steps out of {$vehDesc}.");
+                        $occ->display(I18n::t("<b>%1\$s</b> steps out of %2\$s.", $this->name, $vehDesc));
                     }
                 }
             }
             return true;
         }
 
-        $this->display("I could not do that.");
+        $this->display(I18n::t("I could not do that."));
         return false;
     }
 

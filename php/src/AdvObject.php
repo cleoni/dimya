@@ -438,14 +438,14 @@ class AdvObject extends DimxObject
                 $label = ($this instanceof Link && ($r = $agent->getRoom()) !== null)
                     ? $this->getName($r->id)
                     : $this->getName();
-                $agent->display("<b>{$label}</b> is already open.");
+                $agent->display(I18n::t("<b>%s</b> is already open.", $label));
             }
             return false;
         }
 
         if ($this->isLocked()) {
             if ($agent !== null) {
-                $agent->display("It's locked.");
+                $agent->display(I18n::t("It's locked."));
             }
             return false;
         }
@@ -832,11 +832,13 @@ class AdvObject extends DimxObject
             $name = ($this instanceof Link && $agent instanceof Character && ($room = $agent->getRoom()) !== null)
                 ? $this->getDisplayName($room->id)
                 : (!empty($this->name) ? $this->name : $this->id);
-            $status = $this->isOpen() ? 'is open.' : 'is closed.';
+            $statusLine = $this->isOpen()
+                ? I18n::t("%s is open.", $name)
+                : I18n::t("%s is closed.", $name);
             if (!empty($desc)) {
                 $desc .= "\n";
             }
-            $desc .= "{$name} {$status}";
+            $desc .= $statusLine;
         }
 
         return $desc;

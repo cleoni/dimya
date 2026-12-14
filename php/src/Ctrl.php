@@ -63,7 +63,7 @@ class Ctrl extends ManageableObject
         return match ($this->type) {
             self::TYPE_CR => "<br />\n",
             self::TYPE_LABEL => $this->renderLabel($world, $owner, $agent, $target),
-            self::TYPE_TEXTBOX => "<input type=\"text\" name=\"" . htmlspecialchars($this->id, ENT_QUOTES) . "\" id=\"" . htmlspecialchars($this->id, ENT_QUOTES) . "\" class=\"dimx-textbox\" placeholder=\"" . htmlspecialchars($this->tooltip, ENT_QUOTES) . "\" onkeydown=\"if(event.key==='Enter'){sendCmd('say', this.value, '*');event.preventDefault();}\" />\n",
+            self::TYPE_TEXTBOX => "<input type=\"text\" name=\"" . htmlspecialchars($this->id, ENT_QUOTES) . "\" id=\"" . htmlspecialchars($this->id, ENT_QUOTES) . "\" class=\"dimx-textbox\" placeholder=\"" . htmlspecialchars($this->tooltip !== '' ? I18n::t($this->tooltip) : '', ENT_QUOTES) . "\" onkeydown=\"if(event.key==='Enter'){sendCmd('say', this.value, '*');event.preventDefault();}\" />\n",
             self::TYPE_DROPDOWN => $this->renderDropdown($skin, $world, $owner, $agent, $target),
             self::TYPE_CMD => "<!-- Hidden CMD {$this->id} -->\n",
             self::TYPE_GHOST => '',
@@ -95,8 +95,17 @@ class Ctrl extends ManageableObject
     protected function renderButton(?Skin $skin = null, ?World $world = null): string
     {
         $idEsc = htmlspecialchars($this->id, ENT_QUOTES);
-        $titleEsc = htmlspecialchars($this->tooltip ?: $this->caption, ENT_QUOTES);
-        $captionEsc = htmlspecialchars($this->caption, ENT_QUOTES);
+        $captionText = $this->caption !== '' ? I18n::t($this->caption) : '';
+        $isTooltipUrl = ($this->tooltip !== '' && (
+            str_starts_with($this->tooltip, 'http://')
+            || str_starts_with($this->tooltip, 'https://')
+            || str_starts_with($this->tooltip, '/')
+        ));
+        $tooltipText = $this->tooltip !== ''
+            ? ($isTooltipUrl ? $this->tooltip : I18n::t($this->tooltip))
+            : $captionText;
+        $titleEsc = htmlspecialchars($tooltipText, ENT_QUOTES);
+        $captionEsc = htmlspecialchars($captionText, ENT_QUOTES);
         $modelEsc = htmlspecialchars($this->eventModel, ENT_QUOTES);
 
         $isHelp = (strcasecmp($this->id, 'help') === 0);

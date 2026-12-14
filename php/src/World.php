@@ -281,7 +281,7 @@ class World extends DimxObject
 
         $finalMsg = $message;
         if ($finalMsg === null || $finalMsg === '') {
-            $finalMsg = "<b>{$agentName}</b> has reached the goal!";
+            $finalMsg = I18n::t("<b>%s</b> has reached the goal!", $agentName);
         }
 
         $this->broadcast($finalMsg);
@@ -675,7 +675,7 @@ class World extends DimxObject
             unset($this->contents[$c->id]);
             if ($c->isPlayer()) {
                 unset($this->players[$c->id]);
-                $message = $altMessage ?? ($c->getName() . " has left us.");
+                $message = $altMessage ?? I18n::t("%s has left us.", $c->getName());
                 $sender = ($this->defaultCharacter !== null && $this->defaultCharacter->name !== '')
                     ? $this->defaultCharacter->name
                     : 'a voice...';

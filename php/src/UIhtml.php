@@ -74,11 +74,11 @@ class UIhtml extends UI
         $frontpageText = (string)($world?->getProperty('frontpagetext') ?? '');
         ?>
         <!DOCTYPE html>
-        <html lang="en">
+        <html lang="<?= htmlspecialchars(I18n::getHtmlLang()) ?>">
         <head>
           <meta charset="UTF-8">
           <meta name="viewport" content="width=device-width, initial-scale=1.0">
-          <title><?= htmlspecialchars($worldName !== 'DimensioneX' ? $worldName . ' — Login' : 'DimensioneX — Login') ?></title>
+          <title><?= htmlspecialchars(I18n::t('%s — Login', $worldName)) ?></title>
           <style>
             body{background:#0f172a;color:#f8fafc;font-family:system-ui,-apple-system,sans-serif;margin:0;min-height:100vh;position:relative}
             .login-bg-layer{position:fixed;top:0;left:0;width:100%;z-index:0;pointer-events:none;overflow:hidden}
@@ -119,18 +119,18 @@ class UIhtml extends UI
 				<a href="<?= htmlspecialchars($worldSite) ?>" target="_blank" rel="noopener noreferrer"><?php } ?><?= htmlspecialchars($worldName) ?><?php if ($worldSite !== ''){ ?></a><?php } ?></div>
                 <br>
                 <?php if ($worldAuthor !== ''): ?>
-                  <span class="world-author">by <?= htmlspecialchars($worldAuthor) ?></span><br>
+                  <span class="world-author"><?= htmlspecialchars(I18n::t('by %s', $worldAuthor)) ?></span><br>
                 <?php endif; ?>
                 <?php if ($worldVersion !== ''): ?>
-                  <span class="world-version">ver. <?= htmlspecialchars($worldVersion) ?></span><br>
+                  <span class="world-version"><?= htmlspecialchars(I18n::t('ver. %s', $worldVersion)) ?></span><br>
                 <?php endif; ?>
               </div>
               <br>
               <?php if ($frontpageText !== ''): ?>
                 <p class="sub"><?= $frontpageText ?></p>
               <?php else: ?>
-                <h2>Enter the World</h2>
-                <p class="sub">Log in with your nickname or create a new account.</p>
+                <h2><?= htmlspecialchars(I18n::t('Enter the World')) ?></h2>
+                <p class="sub"><?= htmlspecialchars(I18n::t('Log in with your nickname or create a new account.')) ?></p>
               <?php endif; ?>
               <?php if (!empty($errorMessage)): ?>
                 <div class="err"><?= htmlspecialchars($errorMessage) ?></div>
@@ -139,24 +139,24 @@ class UIhtml extends UI
                 <input type="hidden" name="width" id="clientWidth" value="1280">
                 <input type="hidden" name="height" id="clientHeight" value="800">
 
-                <label for="username">Nickname</label>
-                <input type="text" id="username" name="username" placeholder="Your nickname…" required autofocus maxlength="32" value="<?= $valUser ?>" />
+                <label for="username"><?= htmlspecialchars(I18n::t('Nickname')) ?></label>
+                <input type="text" id="username" name="username" placeholder="<?= htmlspecialchars(I18n::t('Your nickname…')) ?>" required autofocus maxlength="32" value="<?= $valUser ?>" />
 
-                <label for="password">Password</label>
-                <input type="password" id="password" name="password" placeholder="Your password…" required />
+                <label for="password"><?= htmlspecialchars(I18n::t('Password')) ?></label>
+                <input type="password" id="password" name="password" placeholder="<?= htmlspecialchars(I18n::t('Your password…')) ?>" required />
 
                 <div class="checkbox-row">
                   <div class="checkbox-item">
                     <input type="checkbox" id="sounds" name="sounds" value="1"<?= $sounds ? ' checked' : '' ?> />
-                    <label for="sounds">Sounds</label>
+                    <label for="sounds"><?= htmlspecialchars(I18n::t('Sounds')) ?></label>
                   </div>
                   <div class="checkbox-item">
                     <input type="checkbox" id="music" name="music" value="1"<?= $music ? ' checked' : '' ?> />
-                    <label for="music">Music</label>
+                    <label for="music"><?= htmlspecialchars(I18n::t('Music')) ?></label>
                   </div>
                 </div>
 
-                <label for="skin">Skin</label>
+                <label for="skin"><?= htmlspecialchars(I18n::t('Skin')) ?></label>
                 <select id="skin" name="skin">
                   <?php foreach ($skinsList as $sk): ?>
                     <?php $isSelected = ($selectedSkin !== null && $selectedSkin !== '') && (strcasecmp($sk->id, $selectedSkin) === 0 || strcasecmp($sk->name, $selectedSkin) === 0); ?>
@@ -164,7 +164,7 @@ class UIhtml extends UI
                   <?php endforeach; ?>
                 </select>
 
-                <button type="submit">Play</button>
+                <button type="submit"><?= htmlspecialchars(I18n::t('Play')) ?></button>
               </form>
               <script>
                 (function() {
@@ -174,8 +174,8 @@ class UIhtml extends UI
                   if (h > 0) document.getElementById('clientHeight').value = h;
                 })();
               </script>
-              <div class="hint">If the nickname does not exist, an account will be created automatically.</div>
-			  <div class="hint credits">Powered by <a target="_blank" href="https://www.dimensionex.net/news/dimensioney/">DimensioneY</a></div>
+              <div class="hint"><?= htmlspecialchars(I18n::t('If the nickname does not exist, an account will be created automatically.')) ?></div>
+			  <div class="hint credits"><?= I18n::t('Powered by %s', '<a target="_blank" href="https://www.dimensionex.net/news/dimensioney/">DimensioneY</a>') ?></div>
             </div>
           </div>
         </body>
@@ -194,10 +194,10 @@ class UIhtml extends UI
         }
         ?>
         <!DOCTYPE html>
-        <html lang="en">
+        <html lang="<?= htmlspecialchars(I18n::getHtmlLang()) ?>">
         <head>
           <meta charset="UTF-8">
-          <title>DimensioneX — Error</title>
+          <title><?= htmlspecialchars(I18n::t('DimensioneX — Error')) ?></title>
           <style>
             body{background:#0f172a;color:#f8fafc;font-family:system-ui;display:flex;align-items:center;justify-content:center;height:100vh;margin:0}
             .box{background:#1e293b;padding:30px;border-radius:8px;border:1px solid #ef4444;max-width:400px;text-align:center}
@@ -207,9 +207,9 @@ class UIhtml extends UI
         </head>
         <body>
           <div class="box">
-            <h3>Notice</h3>
+            <h3><?= htmlspecialchars(I18n::t('Notice')) ?></h3>
             <p><?= htmlspecialchars($message) ?></p>
-            <p><a href="multiplayer.php">Back to Game</a></p>
+            <p><a href="multiplayer.php"><?= htmlspecialchars(I18n::t('Back to Game')) ?></a></p>
           </div>
         </body>
         </html>
@@ -245,7 +245,7 @@ class UIhtml extends UI
         echo "<!DOCTYPE HTML PUBLIC \"-//W3C//DTD HTML 4.01 Transitional//EN\" \"http://www.w3.org/TR/html4/loose.dtd\">\n";
         echo "<html>\n<head>\n";
         echo "<meta charset=\"utf-8\">\n";
-        echo "<title>" . htmlspecialchars($world->getName(), ENT_QUOTES, 'UTF-8') . " - Players</title>\n";
+        echo "<title>" . htmlspecialchars(I18n::t('%s - Players', $world->getName()), ENT_QUOTES, 'UTF-8') . "</title>\n";
         if (!empty($skin->stylesheet)) {
             echo "<link rel=\"stylesheet\" type=\"text/css\" href=\"" . htmlspecialchars($skin->stylesheet, ENT_QUOTES, 'UTF-8') . "\" />\n";
         }
@@ -258,9 +258,9 @@ class UIhtml extends UI
         echo "style=\"font-family: tahoma,Helvetica;font-size:10pt\" >\n";
 
         if ($s > 0) {
-            echo $s . " players\n";
+            echo htmlspecialchars(I18n::t('%d players', $s), ENT_QUOTES, 'UTF-8') . "\n";
         } else {
-            echo "Server up!\n";
+            echo htmlspecialchars(I18n::t('Server up!'), ENT_QUOTES, 'UTF-8') . "\n";
         }
 
         if (strcasecmp($format, 'extended') === 0) {
@@ -269,10 +269,10 @@ class UIhtml extends UI
                 $c = $x->container;
                 $playerName = htmlspecialchars($x->getName(), ENT_QUOTES, 'UTF-8');
                 if ($c === null) {
-                    echo "<b>" . $playerName . "</b> is in NOWHERE<br/>\n";
+                    echo I18n::t('<b>%s</b> is in NOWHERE', $playerName) . "<br/>\n";
                 } else {
                     $roomName = htmlspecialchars($c->getName(), ENT_QUOTES, 'UTF-8');
-                    echo "<b>" . $playerName . "</b> is in " . $roomName . "<br/>\n";
+                    echo I18n::t('<b>%1$s</b> is in %2$s', $playerName, $roomName) . "<br/>\n";
                 }
             }
         }
@@ -308,7 +308,7 @@ class UIhtml extends UI
         echo "<!DOCTYPE HTML PUBLIC \"-//W3C//DTD HTML 4.01 Transitional//EN\" \"http://www.w3.org/TR/html4/loose.dtd\">\n";
         echo "<html>\n<head>\n";
         echo "<meta charset=\"utf-8\">\n";
-        echo "<title>" . $worldName . " - Hall of Fame</title>\n";
+        echo "<title>" . htmlspecialchars(I18n::t('%s - Hall of Fame', $world->getName()), ENT_QUOTES, 'UTF-8') . "</title>\n";
         if (!empty($skin->stylesheet)) {
             echo "<link rel=\"stylesheet\" type=\"text/css\" href=\"" . htmlspecialchars($skin->stylesheet, ENT_QUOTES, 'UTF-8') . "\" />\n";
         }
@@ -322,19 +322,19 @@ class UIhtml extends UI
 
         echo "<h2>" . $worldName . "</h2>\n";
         if ($worldVer !== '') {
-            echo "<p style=\"color:#64748b;margin-top:-6px;\">version " . $worldVer . "</p>\n";
+            echo "<p style=\"color:#64748b;margin-top:-6px;\">" . htmlspecialchars(I18n::t('version %s', (string)($world->version ?? '')), ENT_QUOTES, 'UTF-8') . "</p>\n";
         }
-        echo "<h3>Hall of Fame</h3>\n";
+        echo "<h3>" . htmlspecialchars(I18n::t('Hall of Fame'), ENT_QUOTES, 'UTF-8') . "</h3>\n";
 
         if (empty($goals)) {
-            echo "<p><b>Nobody was able to finish this game yet.</b></p>\n";
+            echo "<p><b>" . htmlspecialchars(I18n::t('Nobody was able to finish this game yet.'), ENT_QUOTES, 'UTF-8') . "</b></p>\n";
         } else {
             echo "<table border=\"1\" cellpadding=\"6\" cellspacing=\"0\" style=\"border-collapse:collapse;width:100%;max-width:850px;background:#ffffff;color:#1e293b;\">\n";
             echo "<thead>\n<tr bgcolor=\"#f1f5f9\" style=\"text-align:left;\">\n";
-            echo "<th style=\"padding:8px;\">Date</th>\n";
-            echo "<th style=\"padding:8px;\">Player</th>\n";
-            echo "<th style=\"padding:8px;\">Version</th>\n";
-            echo "<th style=\"padding:8px;\">Message</th>\n";
+            echo "<th style=\"padding:8px;\">" . htmlspecialchars(I18n::t('Date'), ENT_QUOTES, 'UTF-8') . "</th>\n";
+            echo "<th style=\"padding:8px;\">" . htmlspecialchars(I18n::t('Player'), ENT_QUOTES, 'UTF-8') . "</th>\n";
+            echo "<th style=\"padding:8px;\">" . htmlspecialchars(I18n::t('Version'), ENT_QUOTES, 'UTF-8') . "</th>\n";
+            echo "<th style=\"padding:8px;\">" . htmlspecialchars(I18n::t('Message'), ENT_QUOTES, 'UTF-8') . "</th>\n";
             echo "</tr>\n</thead>\n<tbody>\n";
 
             foreach ($goals as $g) {
@@ -354,7 +354,7 @@ class UIhtml extends UI
             echo "</tbody>\n</table>\n";
         }
 
-        echo "<p style=\"margin-top:20px;\"><a href=\"multiplayer.php\" style=\"color:#0284c7;text-decoration:none;\">&laquo; Back to game</a></p>\n";
+        echo "<p style=\"margin-top:20px;\"><a href=\"multiplayer.php\" style=\"color:#0284c7;text-decoration:none;\">&laquo; " . htmlspecialchars(I18n::t('Back to game'), ENT_QUOTES, 'UTF-8') . "</a></p>\n";
         echo "</body>\n</html>\n";
     }
 
@@ -389,11 +389,11 @@ class UIhtml extends UI
             }
             ?>
             <!DOCTYPE html>
-            <html lang="en">
+            <html lang="<?= htmlspecialchars(I18n::getHtmlLang()) ?>">
             <head>
               <meta charset="UTF-8">
               <meta name="viewport" content="width=device-width, initial-scale=1.0">
-              <title><?= htmlspecialchars($world->name) ?> — World Reset</title>
+              <title><?= htmlspecialchars(I18n::t('%s — World Reset', $world->name)) ?></title>
               <style>
                 body{background:#0f172a;color:#f8fafc;font-family:system-ui;display:flex;align-items:center;justify-content:center;height:100vh;margin:0}
                 .box{background:#1e293b;padding:36px 40px;border-radius:12px;border:1px solid #334155;width:340px;text-align:center;box-shadow:0 10px 25px rgba(0,0,0,0.5)}
@@ -405,9 +405,9 @@ class UIhtml extends UI
             </head>
             <body>
               <div class="box">
-                <h2>World Reset</h2>
-                <p>The game world <b><?= htmlspecialchars($world->name) ?></b> has been reset and restarted.</p>
-                <a href="multiplayer.php" class="btn">Log In</a>
+                <h2><?= htmlspecialchars(I18n::t('World Reset')) ?></h2>
+                <p><?= I18n::t('The game world <b>%s</b> has been reset and restarted.', htmlspecialchars($world->name)) ?></p>
+                <a href="multiplayer.php" class="btn"><?= htmlspecialchars(I18n::t('Log In')) ?></a>
               </div>
             </body>
             </html>
@@ -422,11 +422,11 @@ class UIhtml extends UI
             }
             ?>
             <!DOCTYPE html>
-            <html lang="en">
+            <html lang="<?= htmlspecialchars(I18n::getHtmlLang()) ?>">
             <head>
               <meta charset="UTF-8">
               <meta name="viewport" content="width=device-width, initial-scale=1.0">
-              <title><?= htmlspecialchars($world->name) ?> — Logged Out</title>
+              <title><?= htmlspecialchars(I18n::t('%s — Logged Out', $world->name)) ?></title>
               <style>
                 body{background:#0f172a;color:#f8fafc;font-family:system-ui;display:flex;align-items:center;justify-content:center;height:100vh;margin:0}
                 .box{background:#1e293b;padding:36px 40px;border-radius:12px;border:1px solid #334155;width:340px;text-align:center;box-shadow:0 10px 25px rgba(0,0,0,0.5)}
@@ -438,9 +438,9 @@ class UIhtml extends UI
             </head>
             <body>
               <div class="box">
-                <h2>Goodbye, <?= htmlspecialchars($player->name) ?></h2>
-                <p>Your game was saved and you have safely left <b><?= htmlspecialchars($world->name) ?></b>.</p>
-                <a href="multiplayer.php" class="btn">Play Again</a>
+                <h2><?= htmlspecialchars(I18n::t('Goodbye, %s', $player->name)) ?></h2>
+                <p><?= I18n::t('Your game was saved and you have safely left <b>%s</b>.', htmlspecialchars($world->name)) ?></p>
+                <a href="multiplayer.php" class="btn"><?= htmlspecialchars(I18n::t('Play Again')) ?></a>
               </div>
             </body>
             </html>
@@ -461,11 +461,11 @@ class UIhtml extends UI
             $deathConsole = is_array($context['messages'] ?? null) ? $context['messages'] : [];
             ?>
             <!DOCTYPE html>
-            <html lang="en">
+            <html lang="<?= htmlspecialchars(I18n::getHtmlLang()) ?>">
             <head>
               <meta charset="UTF-8">
               <meta name="viewport" content="width=device-width, initial-scale=1.0">
-              <title><?= htmlspecialchars($world->name) ?> — You are dead!</title>
+              <title><?= htmlspecialchars(I18n::t('%s — You are dead!', $world->name)) ?></title>
               <style>
                 body{background:#0f172a;color:#f8fafc;font-family:system-ui;display:flex;align-items:center;justify-content:center;height:100vh;margin:0}
                 .box{background:#1e293b;padding:36px 40px;border-radius:12px;border:1px solid #7f1d1d;width:360px;text-align:center;box-shadow:0 10px 25px rgba(0,0,0,0.5)}
@@ -478,14 +478,14 @@ class UIhtml extends UI
             </head>
             <body>
               <div class="box">
-                <h2>You are dead!</h2>
+                <h2><?= htmlspecialchars(I18n::t('You are dead!')) ?></h2>
                 <?php foreach ($deathConsole as $dLine): ?>
                   <?php if (trim((string)$dLine) !== ''): ?>
                     <div class="death-msg"><?= $dLine ?></div>
                   <?php endif; ?>
                 <?php endforeach; ?>
-                <p>Your adventure in <b><?= htmlspecialchars($world->name) ?></b> has come to an end.</p>
-                <a href="multiplayer.php" class="btn">Return to Login</a>
+                <p><?= I18n::t('Your adventure in <b>%s</b> has come to an end.', htmlspecialchars($world->name)) ?></p>
+                <a href="multiplayer.php" class="btn"><?= htmlspecialchars(I18n::t('Return to Login')) ?></a>
               </div>
               <?php if (!empty($deathSoundUrl)): ?>
                 <audio id="sndplayer" src="<?= htmlspecialchars($deathSoundUrl) ?>" autoplay hidden style="display:none"><source src="<?= htmlspecialchars($deathSoundUrl) ?>" type="audio/wav"></audio>
@@ -592,7 +592,7 @@ class UIhtml extends UI
         }
         ?>
         <!DOCTYPE html>
-        <html lang="en">
+        <html lang="<?= htmlspecialchars(I18n::getHtmlLang()) ?>">
         <head>
           <meta charset="UTF-8">
           <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -1151,7 +1151,7 @@ class UIhtml extends UI
                 <!-- Title bar: room name and player name -->
                 <div id="dimx-title-bar" class="dimx-title-bar" style="<?= htmlspecialchars($titleStyleDecls) ?>">
                   <span>📍 <b><?= htmlspecialchars($activeContainer->name ?? $currentRoom->name ?? 'Unknown') ?><?= ' - ' . htmlspecialchars(\Dimx\Link::getExtendedDirectionName($player->facing ?? 'N')) ?></b> (👤 <b><?= htmlspecialchars($player->name) ?></b>)</span>
-                  <?php if ($lockError): ?><span style="color:#f87171;font-size:11px">⚠ Lock busy</span><?php endif; ?>
+                  <?php if ($lockError): ?><span style="color:#f87171;font-size:11px">⚠ <?= htmlspecialchars(I18n::t('Lock busy')) ?></span><?php endif; ?>
                 </div>
 
                 <div id="dimx-scene-meta" style="display:none" data-panel-id="<?= htmlspecialchars($panelIdsAttr) ?>" data-sound-url="<?= htmlspecialchars($soundUrl ?? '') ?>" data-bg-src="<?= htmlspecialchars($bgMusic['src'] ?? '') ?>" data-bg-loop="<?= !empty($bgMusic['loop']) ? '1' : '0' ?>" data-bg-triggered="<?= $bgTriggered ? '1' : '0' ?>" data-commands="<?= htmlspecialchars($commands, ENT_QUOTES, 'UTF-8') ?>"></div>
@@ -1682,8 +1682,9 @@ class UIhtml extends UI
                           <td>
                             <?php if ($isMultiface): ?>
                               <?php if ($currentRoom->getExactImage($turnLeftFace) !== null): ?>
-                                <a href="#" class="dimx-nav-btn" title="Rotate Left" onclick="sendCmd('rotl','');return false;">
-                                  <img src="<?= htmlspecialchars($skin->getRotLIcon()) ?>" width="16" height="16" alt="Rotate Left" title="Rotate Left" style="border:0;display:block" />
+                                <?php $rotLeftLabel = htmlspecialchars(I18n::t('Rotate Left')); ?>
+                                <a href="#" class="dimx-nav-btn" title="<?= $rotLeftLabel ?>" onclick="sendCmd('rotl','');return false;">
+                                  <img src="<?= htmlspecialchars($skin->getRotLIcon()) ?>" width="16" height="16" alt="<?= $rotLeftLabel ?>" title="<?= $rotLeftLabel ?>" style="border:0;display:block" />
                                 </a>
                               <?php else: ?>
                                 <img src="<?= htmlspecialchars($skin->getSpacerIcon()) ?>" width="16" height="16" alt="" style="display:block;border:0" />
@@ -1712,8 +1713,9 @@ class UIhtml extends UI
                           <td>
                             <?php if ($isMultiface): ?>
                               <?php if ($currentRoom->getExactImage($turnRightFace) !== null): ?>
-                                <a href="#" class="dimx-nav-btn" title="Rotate Right" onclick="sendCmd('rotr','');return false;">
-                                  <img src="<?= htmlspecialchars($skin->getRotRIcon()) ?>" width="16" height="16" alt="Rotate Right" title="Rotate Right" style="border:0;display:block" />
+                                <?php $rotRightLabel = htmlspecialchars(I18n::t('Rotate Right')); ?>
+                                <a href="#" class="dimx-nav-btn" title="<?= $rotRightLabel ?>" onclick="sendCmd('rotr','');return false;">
+                                  <img src="<?= htmlspecialchars($skin->getRotRIcon()) ?>" width="16" height="16" alt="<?= $rotRightLabel ?>" title="<?= $rotRightLabel ?>" style="border:0;display:block" />
                                 </a>
                               <?php else: ?>
                                 <img src="<?= htmlspecialchars($skin->getSpacerIcon()) ?>" width="16" height="16" alt="" style="display:block;border:0" />
@@ -1745,8 +1747,9 @@ class UIhtml extends UI
                           <td>
                             <?php if ($isMultiface): ?>
                               <?php if ($currentRoom->getExactImage($revFace) !== null): ?>
-                                <a href="#" class="dimx-nav-btn" title="Reverse" onclick="sendCmd('rev','');return false;">
-                                  <img src="<?= htmlspecialchars($skin->getRevIcon()) ?>" width="16" height="16" alt="Reverse" title="Reverse" style="border:0;display:block" />
+                                <?php $revLabel = htmlspecialchars(I18n::t('Reverse')); ?>
+                                <a href="#" class="dimx-nav-btn" title="<?= $revLabel ?>" onclick="sendCmd('rev','');return false;">
+                                  <img src="<?= htmlspecialchars($skin->getRevIcon()) ?>" width="16" height="16" alt="<?= $revLabel ?>" title="<?= $revLabel ?>" style="border:0;display:block" />
                                 </a>
                               <?php else: ?>
                                 <img src="<?= htmlspecialchars($skin->getSpacerIcon()) ?>" width="16" height="16" alt="" style="display:block;border:0" />
@@ -1796,7 +1799,7 @@ class UIhtml extends UI
                       </div>
                     <?php endif; ?>
                     <?php if (empty($links)): ?>
-                      <div style="font-size:12px;color:#64748b;text-align:center;margin-bottom:12px">No visible exits.</div>
+                      <div style="font-size:12px;color:#64748b;text-align:center;margin-bottom:12px"><?= htmlspecialchars(I18n::t('No visible exits.')) ?></div>
                     <?php endif; ?>
 
                     <!-- People in room (offscreen characters) -->
@@ -1804,7 +1807,7 @@ class UIhtml extends UI
                       $offscreenChars = array_filter($occupants, fn($c) => $c !== $player && $c->showmode === \Dimx\AdvObject::SHOW_OFFSCREEN);
                     ?>
                     <?php if (!empty($offscreenChars)): ?>
-                      <div class="dimx-section-title" style="color:#a78bfa">People</div>
+                      <div class="dimx-section-title" style="color:#a78bfa"><?= htmlspecialchars(I18n::t('People')) ?></div>
                       <div style="display:flex;flex-direction:column;gap:4px;margin-bottom:10px">
                         <?php foreach ($offscreenChars as $oc): ?>
                           <?php
@@ -1838,7 +1841,7 @@ class UIhtml extends UI
                       );
                     ?>
                     <?php if (!empty($offscreenItems)): ?>
-                      <div class="dimx-section-title" style="color:#38bdf8">Items</div>
+                      <div class="dimx-section-title" style="color:#38bdf8"><?= htmlspecialchars(I18n::t('Items')) ?></div>
                       <div style="display:flex;flex-direction:column;gap:4px;margin-bottom:10px">
                         <?php foreach ($offscreenItems as $itm): ?>
                           <?php
@@ -1864,7 +1867,7 @@ class UIhtml extends UI
                       </div>
                     <?php endif; ?>
                     <!-- Inventory -->
-                    <div class="dimx-section-title" style="color:#94a3b8;text-transform:uppercase">🎒 Inventory</div>
+                    <div class="dimx-section-title" style="color:#94a3b8;text-transform:uppercase">🎒 <?= htmlspecialchars(I18n::t('Inventory')) ?></div>
                     <div style="display:flex;flex-direction:column;gap:4px;margin-bottom:10px">
                       <?php foreach ($inventory as $item): ?>
                         <?php
@@ -1878,7 +1881,7 @@ class UIhtml extends UI
                              data-obj-name="<?= htmlspecialchars($item->name) ?>"
                              onclick="clickObject(this)"
                              style="color:#e2e8f0;text-decoration:none;cursor:pointer;display:inline-flex;align-items:center;gap:6px"
-                             title="Click to select this item">
+                             title="<?= htmlspecialchars(I18n::t('Click to select this item')) ?>">
                             <?php if (!empty($itemIcon)): ?>
                               <img src="<?= htmlspecialchars($itemIcon) ?>" alt="<?= htmlspecialchars($item->name) ?>" style="width:18px;height:18px;object-fit:contain;vertical-align:middle;border-radius:2px" />
                             <?php else: ?>
@@ -1889,12 +1892,12 @@ class UIhtml extends UI
                         </div>
                       <?php endforeach; ?>
                       <?php if (empty($inventory)): ?>
-                        <span style="font-size:11px;color:#64748b">Empty.</span>
+                        <span style="font-size:11px;color:#64748b"><?= htmlspecialchars(I18n::t('Empty.')) ?></span>
                       <?php endif; ?>
                     </div>
 
                     <!-- Stats -->
-                    <div class="dimx-section-title" style="color:#94a3b8;text-transform:uppercase">📊 Stats</div>
+                    <div class="dimx-section-title" style="color:#94a3b8;text-transform:uppercase">📊 <?= htmlspecialchars(I18n::t('Stats')) ?></div>
                     <div style="font-size:12px;line-height:1.6">
                       <?php
                       $hasStats = false;
@@ -1914,7 +1917,7 @@ class UIhtml extends UI
                           }
                       }
                       if (!$hasStats): ?>
-                        <span style="font-size:11px;color:#64748b">None.</span>
+                        <span style="font-size:11px;color:#64748b"><?= htmlspecialchars(I18n::t('None.')) ?></span>
                       <?php endif; ?>
                     </div>
                     </td>
@@ -1942,7 +1945,7 @@ class UIhtml extends UI
                       }
                   }
                 ?>
-                <div id="cmdPrompt" class="dimx-cmd-prompt" title="Click to cancel pending command" onclick="clearPendingCmd()"></div>
+                <div id="cmdPrompt" class="dimx-cmd-prompt" title="<?= htmlspecialchars(I18n::t('Click to cancel pending command')) ?>" onclick="clearPendingCmd()"></div>
                 <form id="cmdForm" data-panel-id="<?= htmlspecialchars($panelIdsAttr) ?>" method="POST" action="multiplayer.php" style="margin:0" onsubmit="return handleFormSubmit(event)">
                   <input type="hidden" name="cmd"  id="cmdInput"  value="look" />
                   <input type="hidden" name="arg0" id="arg0Input" value="" />
@@ -1975,7 +1978,7 @@ class UIhtml extends UI
                 <div id="chatBox"<?= $inlineListStyle !== '' ? ' style="' . htmlspecialchars($inlineListStyle) . '"' : '' ?>>
                   <?php foreach (($context['chat'] ?? []) as $chatMsg): ?>
                     <div id="msg_<?= htmlspecialchars((string)($chatMsg['id'] ?? '')) ?>" class="chat-line">
-                      <a href="javascript:void(0)" class="chat-pop-btn" onclick="popMsg('<?= htmlspecialchars((string)($chatMsg['id'] ?? '')) ?>')" title="Dismiss message">✕</a>
+                      <a href="javascript:void(0)" class="chat-pop-btn" onclick="popMsg('<?= htmlspecialchars((string)($chatMsg['id'] ?? '')) ?>')" title="<?= htmlspecialchars(I18n::t('Dismiss message')) ?>">✕</a>
                       <span class="chat-line-sender"><?= htmlspecialchars($chatMsg['sender'] ?? '') ?>:</span>
                       <?= ($chatMsg['text'] ?? '') ?>
                     </div>
@@ -1994,102 +1997,109 @@ class UIhtml extends UI
 
           <script>
             // ---- Command definitions and argument models ----
+            const I18N_UI = <?= json_encode([
+              'dismissMessage' => I18n::t('Dismiss message'),
+              'selectTargetFor' => I18n::t('Select target object for %s (Click to cancel)'),
+              'promptUseWith' => I18n::t('👉 Use %s WITH ... (click target object)'),
+              'promptGiveTo' => I18n::t('👉 Give %s TO ... (click recipient character)'),
+              'promptPutIn' => I18n::t('👉 Put %s IN ... (click target container)'),
+            ], JSON_UNESCAPED_UNICODE) ?>;
             const COMMAND_DEFS = {
               'use': {
                 noArgs: 1,
                 model: 'O',
                 allowDouble: false,
-                desc: 'Use ...',
-                prompt: '👉 Click an object on screen to USE (or click another command to cancel)'
+                desc: <?= json_encode(I18n::t('Use ...'), JSON_UNESCAPED_UNICODE) ?>,
+                prompt: <?= json_encode(I18n::t('👉 Click an object on screen to USE (or click another command to cancel)'), JSON_UNESCAPED_UNICODE) ?>
               },
               'use2': {
                 noArgs: 2,
                 model: 'OO',
                 allowDouble: false,
-                desc: 'Use ... With ...',
-                prompt: '👉 Click an item to USE, then click an object to use it WITH'
+                desc: <?= json_encode(I18n::t('Use ... With ...'), JSON_UNESCAPED_UNICODE) ?>,
+                prompt: <?= json_encode(I18n::t('👉 Click an item to USE, then click an object to use it WITH'), JSON_UNESCAPED_UNICODE) ?>
               },
               'usewith': {
                 noArgs: 2,
                 model: 'OO',
                 allowDouble: false,
-                desc: 'Use ... With ...',
-                prompt: '👉 Click an item to USE, then click an object to use it WITH'
+                desc: <?= json_encode(I18n::t('Use ... With ...'), JSON_UNESCAPED_UNICODE) ?>,
+                prompt: <?= json_encode(I18n::t('👉 Click an item to USE, then click an object to use it WITH'), JSON_UNESCAPED_UNICODE) ?>
               },
               'look': {
                 noArgs: 1,
                 model: 'O',
                 allowDouble: true,
-                desc: 'Look ...',
-                prompt: '👉 Click an object to LOOK at (or click Look again to inspect the room)'
+                desc: <?= json_encode(I18n::t('Look ...'), JSON_UNESCAPED_UNICODE) ?>,
+                prompt: <?= json_encode(I18n::t('👉 Click an object to LOOK at (or click Look again to inspect the room)'), JSON_UNESCAPED_UNICODE) ?>
               },
               'click': {
                 noArgs: 1,
                 model: 'O',
                 allowDouble: false,
-                desc: 'Click ...'
+                desc: <?= json_encode(I18n::t('Click ...'), JSON_UNESCAPED_UNICODE) ?>
               },
               'pick': {
                 noArgs: 1,
                 model: 'O',
                 allowDouble: true,
-                desc: 'PickUp ...',
-                prompt: '👉 Click an item to PICK UP (or click PickUp again to pick everything)'
+                desc: <?= json_encode(I18n::t('PickUp ...'), JSON_UNESCAPED_UNICODE) ?>,
+                prompt: <?= json_encode(I18n::t('👉 Click an item to PICK UP (or click PickUp again to pick everything)'), JSON_UNESCAPED_UNICODE) ?>
               },
               'drop': {
                 noArgs: 1,
                 model: 'O',
                 allowDouble: false,
-                desc: 'Drop ...',
-                prompt: '👉 Click an item in inventory to DROP'
+                desc: <?= json_encode(I18n::t('Drop ...'), JSON_UNESCAPED_UNICODE) ?>,
+                prompt: <?= json_encode(I18n::t('👉 Click an item in inventory to DROP'), JSON_UNESCAPED_UNICODE) ?>
               },
               'open': {
                 noArgs: 1,
                 model: 'O',
                 allowDouble: false,
-                desc: 'Open ...',
-                prompt: '👉 Click an object or door to OPEN'
+                desc: <?= json_encode(I18n::t('Open ...'), JSON_UNESCAPED_UNICODE) ?>,
+                prompt: <?= json_encode(I18n::t('👉 Click an object or door to OPEN'), JSON_UNESCAPED_UNICODE) ?>
               },
               'close': {
                 noArgs: 1,
                 model: 'O',
                 allowDouble: false,
-                desc: 'Close ...',
-                prompt: '👉 Click an object or door to CLOSE'
+                desc: <?= json_encode(I18n::t('Close ...'), JSON_UNESCAPED_UNICODE) ?>,
+                prompt: <?= json_encode(I18n::t('👉 Click an object or door to CLOSE'), JSON_UNESCAPED_UNICODE) ?>
               },
-              'search': { noArgs: 0, model: '',  desc: 'Search' },
+              'search': { noArgs: 0, model: '',  desc: <?= json_encode(I18n::t('Search'), JSON_UNESCAPED_UNICODE) ?> },
               'put': {
                 noArgs: 2,
                 model: 'OO',
                 allowDouble: false,
-                desc: 'Put ... In ...',
-                prompt: '👉 Click an item to PUT, then click a container to put it IN'
+                desc: <?= json_encode(I18n::t('Put ... In ...'), JSON_UNESCAPED_UNICODE) ?>,
+                prompt: <?= json_encode(I18n::t('👉 Click an item to PUT, then click a container to put it IN'), JSON_UNESCAPED_UNICODE) ?>
               },
               'give': {
                 noArgs: 2,
                 model: 'OO',
                 allowDouble: false,
-                desc: 'Give ... To ...',
-                prompt: '👉 Click an item to GIVE, then click a character to give it TO'
+                desc: <?= json_encode(I18n::t('Give ... To ...'), JSON_UNESCAPED_UNICODE) ?>,
+                prompt: <?= json_encode(I18n::t('👉 Click an item to GIVE, then click a character to give it TO'), JSON_UNESCAPED_UNICODE) ?>
               },
               'enter': {
                 noArgs: 1,
                 model: 'O',
                 allowDouble: false,
-                desc: 'Enter ...',
-                prompt: '👉 Click a vehicle to ENTER'
+                desc: <?= json_encode(I18n::t('Enter ...'), JSON_UNESCAPED_UNICODE) ?>,
+                prompt: <?= json_encode(I18n::t('👉 Click a vehicle to ENTER'), JSON_UNESCAPED_UNICODE) ?>
               },
-              'help':   { noArgs: 0, model: '',  desc: 'Help' },
-              'save':   { noArgs: 0, model: 'T', desc: 'Save' },
-              'logout': { noArgs: 0, model: '',  desc: 'Disconnect' },
-              'exit':   { noArgs: 0, model: '',  desc: 'Exit' },
-              'clear':  { noArgs: 0, model: '',  desc: 'Clear' },
+              'help':   { noArgs: 0, model: '',  desc: <?= json_encode(I18n::t('Help'), JSON_UNESCAPED_UNICODE) ?> },
+              'save':   { noArgs: 0, model: 'T', desc: <?= json_encode(I18n::t('Save'), JSON_UNESCAPED_UNICODE) ?> },
+              'logout': { noArgs: 0, model: '',  desc: <?= json_encode(I18n::t('Disconnect'), JSON_UNESCAPED_UNICODE) ?> },
+              'exit':   { noArgs: 0, model: '',  desc: <?= json_encode(I18n::t('Exit'), JSON_UNESCAPED_UNICODE) ?> },
+              'clear':  { noArgs: 0, model: '',  desc: <?= json_encode(I18n::t('Clear'), JSON_UNESCAPED_UNICODE) ?> },
               'say': {
                 noArgs: 1,
                 model: 'TO',
                 allowDouble: true,
-                desc: 'Say ... To ...',
-                prompt: '👉 Click a character to SPEAK TO (or click Say again to speak aloud)'
+                desc: <?= json_encode(I18n::t('Say ... To ...'), JSON_UNESCAPED_UNICODE) ?>,
+                prompt: <?= json_encode(I18n::t('👉 Click a character to SPEAK TO (or click Say again to speak aloud)'), JSON_UNESCAPED_UNICODE) ?>
               }
             };
 
@@ -2374,14 +2384,14 @@ class UIhtml extends UI
               }
 
               const def = getCommandDef(pendingCmd);
-              let msg = def.prompt || ('Select target object for ' + pendingCmd.toUpperCase() + ' (Click to cancel)');
+              let msg = def.prompt || I18N_UI.selectTargetFor.replace('%s', pendingCmd.toUpperCase());
               if (pendingNames.length > 0) {
                 if (pendingCmd === 'use2' || pendingCmd === 'usewith') {
-                  msg = '👉 Use ' + pendingNames[0] + ' WITH ... (click target object)';
+                  msg = I18N_UI.promptUseWith.replace('%s', pendingNames[0]);
                 } else if (pendingCmd === 'give') {
-                  msg = '👉 Give ' + pendingNames[0] + ' TO ... (click recipient character)';
+                  msg = I18N_UI.promptGiveTo.replace('%s', pendingNames[0]);
                 } else if (pendingCmd === 'put') {
-                  msg = '👉 Put ' + pendingNames[0] + ' IN ... (click target container)';
+                  msg = I18N_UI.promptPutIn.replace('%s', pendingNames[0]);
                 } else {
                   msg = pendingCmd.toUpperCase() + ' ' + pendingNames.join(', ') + '...';
                 }
@@ -2803,7 +2813,7 @@ class UIhtml extends UI
               const div = document.createElement('div');
               div.id = 'msg_' + msg.id;
               div.className = 'chat-line';
-              div.innerHTML = '<a href="javascript:void(0)" class="chat-pop-btn" onclick="popMsg(\'' + escHtml(msg.id) + '\')" title="Dismiss message">✕</a> '
+              div.innerHTML = '<a href="javascript:void(0)" class="chat-pop-btn" onclick="popMsg(\'' + escHtml(msg.id) + '\')" title="' + escHtml(I18N_UI.dismissMessage) + '">✕</a> '
                             + '<span class="chat-line-sender">' + escHtml(msg.sender) + ':</span> '
                             + (msg.text || '');
               return div;
@@ -2911,7 +2921,7 @@ class UIhtml extends UI
                   for (let i = 0; i < data.messages.length; i++) {
                     const msg = data.messages[i];
                     newHtml += '<div id="msg_' + escHtml(msg.id) + '" class="chat-line">'
-                             + '<a href="javascript:void(0)" class="chat-pop-btn" onclick="popMsg(\'' + escHtml(msg.id) + '\')" title="Dismiss message">✕</a> '
+                             + '<a href="javascript:void(0)" class="chat-pop-btn" onclick="popMsg(\'' + escHtml(msg.id) + '\')" title="' + escHtml(I18N_UI.dismissMessage) + '">✕</a> '
                              + '<span class="chat-line-sender">' + escHtml(msg.sender) + ':</span> '
                              + (msg.text || '')
                              + '</div>';

@@ -41,6 +41,7 @@ use Dimx\UIbot;
 use Dimx\UIc64;
 use Dimx\UIvic20;
 use Dimx\GameEngine;
+use Dimx\I18n;
 use Dimx\PersistenceManager;
 
 // 1. Bootstrap configuration & persistence
@@ -215,9 +216,9 @@ if (!empty($requestedUser)) {
             $engine->log("{$dateStr} USER: {$requestedUser} | COMMAND: {$commandStr} | VIEW: {$view} | ROOM: | STATUS: DISCONNECTED (REFUSAL: password required)");
             $engine->executeTick();
             if ($ui instanceof UIhtml) {
-                $ui->renderLogin("Password is required for player '{$requestedUser}'.", $requestedUser, $activeSkin, $ui->hasSounds(), $ui->hasMusic());
+                $ui->renderLogin(I18n::t("Password is required for player '%s'.", $requestedUser), $requestedUser, $activeSkin, $ui->hasSounds(), $ui->hasMusic());
             } else {
-                $ui->renderLogin("Password is required for player '{$requestedUser}'.", $requestedUser, $activeSkin);
+                $ui->renderLogin(I18n::t("Password is required for player '%s'.", $requestedUser), $requestedUser, $activeSkin);
             }
             exit;
         }
@@ -234,9 +235,9 @@ if (!empty($requestedUser)) {
                 exit;
             }
             if ($ui instanceof UIhtml) {
-                $ui->renderLogin($auth['error'] ?? 'Authentication failed.', $requestedUser, $activeSkin, $ui->hasSounds(), $ui->hasMusic());
+                $ui->renderLogin($auth['error'] ?? I18n::t('Authentication failed.'), $requestedUser, $activeSkin, $ui->hasSounds(), $ui->hasMusic());
             } else {
-                $ui->renderLogin($auth['error'] ?? 'Authentication failed.', $requestedUser, $activeSkin);
+                $ui->renderLogin($auth['error'] ?? I18n::t('Authentication failed.'), $requestedUser, $activeSkin);
             }
             exit;
         }

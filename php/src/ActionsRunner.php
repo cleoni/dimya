@@ -2111,7 +2111,7 @@ class ActionsRunner
                 }
             }
             if ($obj instanceof Character) {
-                $obj->display("Everything I was carrying just slipped from my hands!");
+                $obj->display(I18n::t("Everything I was carrying just slipped from my hands!"));
             }
         }
 
@@ -2191,7 +2191,7 @@ class ActionsRunner
             }
             if ($agentObj !== null) {
                 $agentName = $agentObj->getName();
-                $o->display("You have been killed by {$agentName}");
+                $o->display(I18n::t("You have been killed by %s", $agentName));
             }
             if ($this->world !== null) {
                 $this->world->removePeople($o, !$o->isRobot(), true, null);

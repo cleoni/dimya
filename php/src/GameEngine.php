@@ -217,6 +217,7 @@ class GameEngine
     public string $serverType = 'public';
     public string $debugTo = 'none';
     public string $journalFile = '';
+    public string $language = 'en';
 
     /** Optional custom system folder override. Defaults to dirname(__DIR__) (where config.php resides). */
     public static ?string $systemFolder = null;
@@ -460,6 +461,14 @@ class GameEngine
         if (isset($this->config['journal']) && is_string($this->config['journal'])) {
             $this->journalFile = trim($this->config['journal']);
         }
+
+        if (isset($this->config['language']) && is_string($this->config['language'])) {
+            $lang = trim($this->config['language']);
+            if ($lang !== '') {
+                $this->language = $lang;
+            }
+        }
+        I18n::load($this->language, self::getSystemFolder() . DIRECTORY_SEPARATOR . 'lang');
 
         $this->pdo  = $pm->getPdo();
         $this->lock = ($this->pdo !== null) ? new WorldLock($this->pdo) : null;
@@ -980,7 +989,7 @@ class GameEngine
                         return [
                             'world'       => $world,
                             'player'      => null,
-                            'login_error' => 'Invalid nickname - choose another',
+                            'login_error' => I18n::t('Invalid nickname - choose another'),
                         ];
                     }
                 }
@@ -1197,7 +1206,7 @@ class GameEngine
                         'new_messages'     => false,
                         'commands'         => '',
                         'lockError'        => false,
-                        'login_error'      => 'Invalid nickname - choose another',
+                        'login_error'      => I18n::t('Invalid nickname - choose another'),
                         'success'          => false,
                         'cmd'              => $cmd,
                         'arg0'             => $arg0,
@@ -1207,7 +1216,7 @@ class GameEngine
                         'storageLabel'     => $storageLabel,
                         'worldId'          => $this->worldId,
                         'status'           => 'login_required',
-                        'error'            => 'Invalid nickname - choose another',
+                        'error'            => I18n::t('Invalid nickname - choose another'),
                     ];
                 }
             }
@@ -1403,7 +1412,7 @@ class GameEngine
                 }
             }
             if (!$isWorldPanelCustomBtn) {
-                $player->display("Command '{$cmd}' is not allowed in current panel ({$panel->id}).");
+                $player->display(I18n::t("Command '%1\$s' is not allowed in current panel (%2\$s).", $cmd, $panel->id));
                 return;
             }
         }
@@ -1453,7 +1462,7 @@ class GameEngine
                             if ($targetObj->isanItem() && $targetObj->isOpen() && !$targetObj->isVehicle()) {
                                 $itemLinks = $this->formatConsoleItemLinks($world, $player, $targetObj->getContents(true));
                                 if (!empty($itemLinks)) {
-                                    $player->display("Containing: " . implode(', ', $itemLinks));
+                                    $player->display(I18n::t("Containing: %s", implode(', ', $itemLinks)));
                                 }
                             }
 
@@ -1501,12 +1510,12 @@ class GameEngine
                                         }
                                     }
                                     if (!empty($propLines)) {
-                                        $player->display("Situation\n" . implode("\n", $propLines));
+                                        $player->display(I18n::t("Situation") . "\n" . implode("\n", $propLines));
                                     }
                                     if ($targetObj->isaCharacter()) {
                                         $carryingLinks = $this->formatConsoleItemLinks($world, $player, $targetObj->getContents(true), true);
                                         if (!empty($carryingLinks)) {
-                                            $player->display("Carrying:\n" . implode("\n", $carryingLinks));
+                                            $player->display(I18n::t("Carrying:") . "\n" . implode("\n", $carryingLinks));
                                         }
                                     }
                                 }
@@ -1517,7 +1526,7 @@ class GameEngine
                             $player->display($line);
                         }
                     } else {
-                        $player->display("You do not see that here.");
+                        $player->display(I18n::t("You do not see that here."));
                     }
                 } else {
                     $activeCont = ($player->container instanceof AdvObject && $player->container->isVehicle())
@@ -1527,7 +1536,7 @@ class GameEngine
                     if ($activeCont !== null) {
                         $world->fireEvent('onLook', $activeCont, $player, '', $inputData);
                     } else {
-                        $player->display("You are in the void.");
+                        $player->display(I18n::t("You are in the void."));
                     }
                 }
                 break;
@@ -1538,14 +1547,14 @@ class GameEngine
                     $link = $currentRoom ? ($currentRoom->getWay($dir) ?? $currentRoom->getLinkByDirection($dir) ?? $this->findAccessibleObject($player, $dir)) : null;
                     if ($link instanceof Link && !$link->isOpen()) {
                         $linkName = $link->getDisplayName($currentRoom->id);
-                        $player->display("{$linkName} is closed.");
+                        $player->display(I18n::t("%s is closed.", $linkName));
                     } elseif ($player->go($dir)) {
                         // Room traversal successful; description is rendered by UI / view
                     } else {
-                        $player->display("You cannot go that way.");
+                        $player->display(I18n::t("You cannot go that way."));
                     }
                 } else {
-                    $player->display("Specify a direction to travel.");
+                    $player->display(I18n::t("Specify a direction to travel."));
                 }
                 break;
 
@@ -1575,10 +1584,10 @@ class GameEngine
                     if ($item instanceof Item) {
                         $this->actPick($item, $player);
                     } else {
-                        $player->display("The item is no longer available.");
+                        $player->display(I18n::t("The item is no longer available."));
                     }
                 } else {
-                    $player->display("Specify an item to pick up.");
+                    $player->display(I18n::t("Specify an item to pick up."));
                 }
                 break;
 
@@ -1592,10 +1601,10 @@ class GameEngine
                     if ($item instanceof Item) {
                         $player->actDrop($item, $dropDest);
                     } else {
-                        $player->display("You are not carrying that item.");
+                        $player->display(I18n::t("You are not carrying that item."));
                     }
                 } else {
-                    $player->display("Specify an item to drop.");
+                    $player->display(I18n::t("Specify an item to drop."));
                 }
                 break;
 
@@ -1610,10 +1619,10 @@ class GameEngine
                             }
                         }
                     } else {
-                        $player->display("You do not see that here.");
+                        $player->display(I18n::t("You do not see that here."));
                     }
                 } else {
-                    $player->display("Specify what you want to open.");
+                    $player->display(I18n::t("Specify what you want to open."));
                 }
                 break;
 
@@ -1624,10 +1633,10 @@ class GameEngine
                     if ($targetObj instanceof AdvObject) {
                         $this->actClose($targetObj, $player);
                     } else {
-                        $player->display("You do not see that here.");
+                        $player->display(I18n::t("You do not see that here."));
                     }
                 } else {
-                    $player->display("Specify what you want to close.");
+                    $player->display(I18n::t("Specify what you want to close."));
                 }
                 break;
 
@@ -1648,10 +1657,10 @@ class GameEngine
                     if ($item instanceof AdvObject) {
                         $this->actUse($item, $player);
                     } else {
-                        $player->display("Item not found.");
+                        $player->display(I18n::t("Item not found."));
                     }
                 } else {
-                    $player->display("Specify an item to use.");
+                    $player->display(I18n::t("Specify an item to use."));
                 }
                 break;
 
@@ -1671,7 +1680,7 @@ class GameEngine
                 }
 
                 if (empty($item1Id) || empty($item2Id)) {
-                    $player->display("Specify two objects to use together.");
+                    $player->display(I18n::t("Specify two objects to use together."));
                     break;
                 }
 
@@ -1679,7 +1688,7 @@ class GameEngine
                 $obj2 = $this->findAccessibleObject($player, $item2Id);
 
                 if ($obj1 === null || $obj2 === null) {
-                    $player->display("One of the selected items does not exist anymore.");
+                    $player->display(I18n::t("One of the selected items does not exist anymore."));
                     break;
                 }
 
@@ -1693,14 +1702,14 @@ class GameEngine
                     if ($targetObj instanceof AdvObject) {
                         $this->actSearch($targetObj, $player);
                     } else {
-                        $player->display("The selected item does not exist anymore.");
+                        $player->display(I18n::t("The selected item does not exist anymore."));
                     }
                 } else {
                     $currentRoom = $player->getRoom();
                     if ($currentRoom instanceof AdvObject) {
                         $this->actSearch($currentRoom, $player);
                     } else {
-                        $player->display("I found nothing new.");
+                        $player->display(I18n::t("I found nothing new."));
                     }
                 }
                 break;
@@ -1712,7 +1721,7 @@ class GameEngine
                     if ($targetObj instanceof AdvObject) {
                         $player->actHide($targetObj);
                     } else {
-                        $player->display("The selected item does not exist anymore.");
+                        $player->display(I18n::t("The selected item does not exist anymore."));
                     }
                 } else {
                     $player->actHide(null);
@@ -1735,7 +1744,7 @@ class GameEngine
                 }
 
                 if (empty($itemTarget) || empty($toWhoTarget)) {
-                    $player->display("Specify an item to give and a recipient.");
+                    $player->display(I18n::t("Specify an item to give and a recipient."));
                     break;
                 }
 
@@ -1743,7 +1752,7 @@ class GameEngine
                 $obj2 = $this->findAccessibleObject($player, $toWhoTarget);
 
                 if ($obj1 === null || $obj2 === null) {
-                    $player->display("The selected item does not exist anymore.");
+                    $player->display(I18n::t("The selected item does not exist anymore."));
                     break;
                 }
 
@@ -1755,12 +1764,12 @@ class GameEngine
                 }
 
                 if (!($obj1 instanceof Item)) {
-                    $player->display("I can only give items.");
+                    $player->display(I18n::t("I can only give items."));
                     break;
                 }
 
                 if (!($obj2 instanceof Character)) {
-                    $player->display("I can only give objects to other actors.");
+                    $player->display(I18n::t("I can only give objects to other actors."));
                     break;
                 }
 
@@ -1784,7 +1793,7 @@ class GameEngine
                 }
 
                 if (empty($itemTarget) || empty($containerTarget)) {
-                    $player->display("Specify an item to put and a container.");
+                    $player->display(I18n::t("Specify an item to put and a container."));
                     break;
                 }
 
@@ -1792,7 +1801,7 @@ class GameEngine
                 $obj2 = $this->findAccessibleObject($player, $containerTarget);
 
                 if ($obj1 === null || $obj2 === null) {
-                    $player->display("One of the selected items does not exist anymore.");
+                    $player->display(I18n::t("One of the selected items does not exist anymore."));
                     break;
                 }
 
@@ -1825,9 +1834,9 @@ class GameEngine
 
                     if (!$isSpeakAloud && $targetObj instanceof Character) {
                         // Spoken directly to someone
-                        $player->display("You say to <b>{$targetObj->name}</b>: " . htmlspecialchars($arg0));
+                        $player->display(I18n::t("You say to <b>%1\$s</b>: %2\$s", $targetObj->name, htmlspecialchars($arg0)));
                         if ($targetObj instanceof Player) {
-                            $targetObj->display("<b>{$player->name}</b> says to you: " . htmlspecialchars($arg0));
+                            $targetObj->display(I18n::t("<b>%1\$s</b> says to you: %2\$s", $player->name, htmlspecialchars($arg0)));
                         }
                         $world->postChatMessage($player->name, "@{$targetObj->name}: " . $arg0, $targetObj->name, $currentRoom?->id);
                         $world->fireEvent('onHear', $targetObj, $player, $arg0);
@@ -1861,13 +1870,13 @@ class GameEngine
             case 'inv':
             case 'inventory':
                 if (empty($player->contents)) {
-                    $player->display("Your inventory is empty.");
+                    $player->display(I18n::t("Your inventory is empty."));
                 } else {
                     $list = [];
                     foreach ($player->contents as $itm) {
                         $list[] = $itm->name;
                     }
-                    $player->display("You are carrying: " . implode(', ', $list));
+                    $player->display(I18n::t("You are carrying: %s", implode(', ', $list)));
                 }
                 break;
 
@@ -1877,7 +1886,7 @@ class GameEngine
                 if ($currentRoom !== null) {
                     foreach ($currentRoom->getOccupants() as $occ) {
                         if ($occ !== $player) {
-                            $occ->display("<b>{$player->name}</b> has left the game.");
+                            $occ->display(I18n::t("<b>%s</b> has left the game.", $player->name));
                         }
                     }
                 }
@@ -1888,7 +1897,7 @@ class GameEngine
                     $world->fireEvent('onLoose', $currentRoom, $player, $player);
                 }
 
-                $player->display("You have logged out of <b>{$world->name}</b>. Goodbye!");
+                $player->display(I18n::t("You have logged out of <b>%s</b>. Goodbye!", $world->name));
 
                 // Remove player from active world and room contents
                 $world->removePlayer($player);
@@ -1899,12 +1908,12 @@ class GameEngine
                 if (!empty($enterTarget)) {
                     $targetObj = $this->findAccessibleObject($player, $enterTarget);
                     if ($targetObj === null) {
-                        $player->display("The selected item does not exist anymore.");
+                        $player->display(I18n::t("The selected item does not exist anymore."));
                         break;
                     }
                     $player->actEnter($targetObj);
                 } else {
-                    $player->display("Specify a vehicle to enter.");
+                    $player->display(I18n::t("Specify a vehicle to enter."));
                 }
                 break;
 
@@ -1921,7 +1930,7 @@ class GameEngine
                     break;
                 }
                 $this->pm->savePlayer($player);
-                $player->display("Game saved!");
+                $player->display(I18n::t("Game saved!"));
                 break;
 
             case 'login':
@@ -1988,7 +1997,7 @@ class GameEngine
                     $handled = (bool)$world->fireEvent("cmd_{$cmd}", $player, $player, $arg1, $cmdInput, false);
                 }
                 if (!$handled) {
-                    $player->display("Unknown command: {$cmd}");
+                    $player->display(I18n::t("Unknown command: %s", $cmd));
                 }
                 break;
         }
