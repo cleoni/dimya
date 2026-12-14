@@ -10,15 +10,82 @@ declare(strict_types=1);
  * into the active DimensioneY persistence backend (MySQL or JSON file storage).
  *
  * Usage:
- *   php tools/savImporter.php [path/to/file.sav]
+ *   php tools/savImporter.php [path/to/file.sav] [--php-dir=/path/to/dimy/php]
  */
 
 if (PHP_SAPI !== 'cli') {
-    fwrite(STDERR, "This script must be run from the command line (CLI).\n");
+    $msg = "This script must be run from the command line (CLI).\n";
+    if (defined('STDERR')) {
+        fwrite(STDERR, $msg);
+    } else {
+        echo $msg;
+    }
     exit(1);
 }
 
-require_once __DIR__ . '/../php/autoload.php';
+// Always display errors on CLI so failures never go silently to error_log
+ini_set('display_errors', '1');
+error_reporting(E_ALL);
+
+// Parse CLI args: optional .sav path and optional --php-dir=<path>
+$savArg    = null;
+$phpDirArg = null;
+for ($i = 1; $i < count($argv); $i++) {
+    $arg = (string)$argv[$i];
+    if (str_starts_with($arg, '--php-dir=')) {
+        $phpDirArg = substr($arg, 10);
+    } elseif ($arg === '--php-dir' && isset($argv[$i + 1])) {
+        $phpDirArg = (string)$argv[++$i];
+    } elseif ($savArg === null && !str_starts_with($arg, '--')) {
+        $savArg = $arg;
+    }
+}
+
+// Locate DimensioneY's php/ directory (containing autoload.php and config.php)
+$resolvePhpDir = function (?string $explicit): string {
+    $candidates = [];
+    if ($explicit !== null && trim($explicit) !== '') {
+        $candidates[] = rtrim(trim($explicit), '/\\');
+    }
+    $candidates[] = __DIR__ . '/../php';
+    $candidates[] = __DIR__ . '/php';
+    $candidates[] = __DIR__ . '/dimya/php';
+    $candidates[] = __DIR__ . '/dimy/php';
+    $candidates[] = __DIR__;
+    $cwd = getcwd();
+    if ($cwd !== false) {
+        $candidates[] = $cwd . '/php';
+        $candidates[] = $cwd . '/../php';
+        $candidates[] = $cwd . '/dimya/php';
+    }
+
+    foreach ($candidates as $dir) {
+        if (is_file($dir . '/autoload.php')) {
+            return realpath($dir) ?: $dir;
+        }
+    }
+
+    echo "Could not automatically locate DimensioneY's php/ directory (containing autoload.php).\n";
+    echo "Checked relative to " . __DIR__ . " and " . ($cwd ?: '.') . ".\n";
+    while (true) {
+        echo "Enter path to DimensioneY's php/ directory (empty to quit): ";
+        $line = fgets(STDIN);
+        $input = ($line === false) ? '' : rtrim(trim($line), '/\\');
+        if ($input === '') {
+            exit(1);
+        }
+        if (is_file($input . '/autoload.php')) {
+            return realpath($input) ?: $input;
+        }
+        if (is_file($input . '/php/autoload.php')) {
+            return realpath($input . '/php') ?: ($input . '/php');
+        }
+        echo "ERROR: autoload.php not found in '{$input}'. Please try again.\n";
+    }
+};
+
+$phpDir = $resolvePhpDir($phpDirArg);
+require_once $phpDir . '/autoload.php';
 
 use Dimx\GameEngine;
 use Dimx\PersistenceManager;
@@ -797,8 +864,8 @@ class SavImporter
     public function writePlayerToPersistence(array $adapted, ?array $existing): bool
     {
         $worldId        = $this->world->id;
-        $propertiesJson = json_encode($adapted['properties'], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
-        $itemsJson      = json_encode($adapted['items'], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        $propertiesJson = json_encode($adapted['properties'], JSON_UNESCAPED_SLASHES);
+        $itemsJson      = json_encode($adapted['items'], JSON_UNESCAPED_SLASHES);
 
         if ($this->pm->isConnected()) {
             $pdo = $this->pm->getPdo();
@@ -990,22 +1057,30 @@ class SavImporter
 // Entrypoint
 // =========================================================================
 
-$configFile = __DIR__ . '/../php/config.php';
-$config     = file_exists($configFile) ? require $configFile : [];
-$storageDir = __DIR__ . '/../php/data';
+try {
+    $configFile = $phpDir . '/config.php';
+    if (!is_file($configFile)) {
+        fwrite(STDERR, "ERROR: config.php not found in {$phpDir}.\n");
+        exit(1);
+    }
+    $config     = require $configFile;
+    $storageDir = $phpDir . '/data';
 
-$pm = new PersistenceManager($config['db'] ?? [], $storageDir);
+    $pm = new PersistenceManager($config['db'] ?? [], $storageDir);
 
-$worldId   = trim((string)($config['world_id'] ?? 'main'));
-$worldFile = $config['world_file'] ?? $config['default_world'] ?? null;
-if (empty($worldFile) || (!is_file($worldFile) && !preg_match('#^https?://#i', (string)$worldFile))) {
-    fwrite(STDERR, "ERROR: Configured world_file not found in php/config.php.\n");
+    $worldId   = trim((string)($config['world_id'] ?? 'main'));
+    $worldFile = $config['world_file'] ?? $config['default_world'] ?? null;
+    if (empty($worldFile) || (!is_file($worldFile) && !preg_match('#^https?://#i', (string)$worldFile))) {
+        fwrite(STDERR, "ERROR: Configured world_file not found in {$configFile}: " . var_export($worldFile, true) . "\n");
+        exit(1);
+    }
+
+    $engine = new GameEngine($pm, $worldId, (string)$worldFile, (string)($config['base_url'] ?? ''), $config);
+    $world  = $engine->loadOrSeedWorld(false);
+
+    $importer = new SavImporter($pm, $world, $storageDir);
+    exit($importer->run($savArg));
+} catch (\Throwable $e) {
+    fwrite(STDERR, "FATAL: " . $e->getMessage() . " in " . $e->getFile() . ":" . $e->getLine() . "\n");
     exit(1);
 }
-
-$engine = new GameEngine($pm, $worldId, (string)$worldFile, (string)($config['base_url'] ?? ''), $config);
-$world  = $engine->loadOrSeedWorld(false);
-
-$savArg = $argv[1] ?? null;
-$importer = new SavImporter($pm, $world, $storageDir);
-exit($importer->run($savArg));

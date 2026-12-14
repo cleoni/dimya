@@ -1519,9 +1519,13 @@ class UIhtml extends UI
                     </div>
 
                     <!-- Description / main messages output -->
+                    <?php
+                      $showContainerDesc = ($focusObj === null || $focusObj === $activeContainer || $focusObj === $currentRoom);
+                      $activeContainerDesc = ($showContainerDesc && $activeContainer) ? $activeContainer->evalDescription($player) : '';
+                    ?>
                     <div class="dimx-console" id="consoleBox">
-                      <?php if ($activeContainer && !empty($activeContainer->evalDescription($player))): ?>
-                        <div class="dimx-room-desc"><?= nl2br($activeContainer->evalDescription($player)) ?></div>
+                      <?php if ($activeContainerDesc !== ''): ?>
+                        <div class="dimx-room-desc"><?= nl2br($activeContainerDesc) ?></div>
                       <?php endif; ?>
                       <?php if (!empty($consoleMessages)): ?>
                         <?php foreach ($consoleMessages as $line): ?>

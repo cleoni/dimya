@@ -2610,6 +2610,7 @@ if (shouldRun(50)) {
     assertTest(strpos($viewClick, "sendCmd('click','workshop')") !== false, "Fader overlay click handler returns focus to room container (workshop)");
     assertTest(preg_match('/<img[^>]*data-obj-id="screwd"[^>]*style="[^"]*z-index:\s*256/i', $viewClick) === 1, "Refreshed scene renders zoomed screwdriver at z-index 256 on top of fader");
     assertTest(strpos($viewClick, 'cacciavite.gif') !== false, "Zoomed item uses object image (cacciavite.gif)");
+    assertTest(strpos($viewClick, 'class="dimx-room-desc"') === false, "Console omits room description when focused on an item (DimX parity)");
 
     // 5. Dismiss zoom by clicking the fader overlay (click on container workshop)
     $resDismiss = $sec50Engine->processCommand('ZoomTester', 'click', 'workshop', '');
@@ -2622,6 +2623,7 @@ if (shouldRun(50)) {
     $viewDismiss = ob_get_clean();
     assertTest(strpos($viewDismiss, 'class="fader_box"') === false, "Clicking fader dismisses fader overlay");
     assertTest(preg_match('/<img[^>]*data-obj-id="screwd"[^>]*style="[^"]*z-index:\s*256/i', $viewDismiss) === 0, "Dismissed view removes zoomed screwdriver from scene");
+    assertTest(strpos($viewDismiss, 'class="dimx-room-desc"') !== false, "Console shows room description when focus returns to room container");
 
     // 6. Inspecting inventory item also zooms it with fader
     $resPick = $sec50Engine->processCommand('ZoomTester', 'pick', 'screwd', '');
@@ -2667,6 +2669,8 @@ if (shouldRun(50)) {
     $tommyImgCount = substr_count($viewTommy, 'data-obj-id="tommy"');
     assertTest($tommyImgCount === 1, "Focused on-screen character is rendered exactly once on scene (at z-index 256, not duplicated below fader)");
     assertTest(preg_match('/<img[^>]*data-obj-id="tommy"[^>]*style="[^"]*z-index:\s*256/i', $viewTommy) === 1, "Focused character rendered at z-index 256 over fader");
+    assertTest(strpos($viewTommy, 'class="dimx-room-desc"') === false, "Console omits room description when looking at a character (DimX parity)");
+    assertTest(strpos($viewTommy, 'A friendly companion') !== false, "Console displays looked-at character description");
 
     // 9. On-screen objects and player/character exclusion from #dashboard Items list
     $zoomRoom->images['N'] = new \Dimx\Image('http://localhost/dimx/pics/workshop.jpg', 320, 200);
