@@ -143,6 +143,7 @@ class PersistenceManager
                 properties_json MEDIUMTEXT,
                 items_json      MEDIUMTEXT,
                 console_json    MEDIUMTEXT,
+                created_at      TIMESTAMP    DEFAULT CURRENT_TIMESTAMP,
                 updated_at      TIMESTAMP    DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
                 UNIQUE KEY uq_world_name (world_id, name),
                 INDEX idx_world (world_id)
@@ -208,6 +209,7 @@ class PersistenceManager
                 'console_json' => "ALTER TABLE dimx_players ADD COLUMN console_json MEDIUMTEXT",
                 'is_bot'       => "ALTER TABLE dimx_players ADD COLUMN is_bot TINYINT(1) DEFAULT 0",
                 'id'           => "ALTER TABLE dimx_players ADD COLUMN id INT UNSIGNED AUTO_INCREMENT UNIQUE FIRST",
+                'created_at'   => "ALTER TABLE dimx_players ADD COLUMN created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP AFTER console_json",
             ],
             'dimx_messages' => [
                 'recipient_name' => "ALTER TABLE dimx_messages ADD COLUMN recipient_name VARCHAR(128) DEFAULT NULL",
@@ -220,6 +222,10 @@ class PersistenceManager
                     $checkStmt = $this->pdo->query("SHOW COLUMNS FROM `{$table}` LIKE '{$col}'");
                     if (!$checkStmt->fetch()) {
                         $this->pdo->exec($alterSql);
+                        if ($table === 'dimx_players' && $col === 'created_at') {
+                            // Backfill existing accounts with their latest savegame datetime without bumping updated_at
+                            $this->pdo->exec("UPDATE dimx_players SET created_at = updated_at, updated_at = updated_at WHERE updated_at IS NOT NULL");
+                        }
                     }
                 } catch (PDOException $e) {
                     $errors["alter_{$table}_{$col}"] = $e->getMessage();
@@ -552,6 +558,7 @@ class PersistenceManager
             'properties'  => $player->getProperties(),
             'items'       => $itemIds,
             'console'     => [],
+            'created_at'  => $existing['created_at'] ?? ($existing['updated_at'] ?? date('Y-m-d H:i:s')),
             'updated_at'  => date('Y-m-d H:i:s'),
         ];
         return file_put_contents($file, json_encode($data, JSON_PRETTY_PRINT)) !== false;

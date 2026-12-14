@@ -415,6 +415,72 @@ assertTest(!empty($engineId2), "Player assigned in-memory ID on login 2: {$engin
 assertTest($engineId1 !== $engineId2, "In-memory ID CHANGED on second login ({$engineId1} != {$engineId2})");
 assertTest((int)$resLogin2['player']->numericId === (int)$auth1['numeric_id'], "Database numeric ID remains unchanged (" . $auth1['numeric_id'] . ")");
 assertTest($resLogin2['player']->name === $testUser, "Player nickname remains unchanged ({$testUser})");
+
+// Verify immutable created_at on dimx_players (DB + file fallback)
+if ($pdo) {
+    $colCheck = $pdo->query("SHOW COLUMNS FROM dimx_players LIKE 'created_at'")->fetch();
+    assertTest($colCheck !== false, "dimx_players table has created_at column");
+
+    $tsRow = $pdo->prepare("SELECT created_at, updated_at FROM dimx_players WHERE id = :id");
+    $tsRow->execute([':id' => $auth1['numeric_id']]);
+    $beforeTs = $tsRow->fetch();
+    assertTest(!empty($beforeTs['created_at']), "Newly created DB account has non-empty created_at: " . ($beforeTs['created_at'] ?? ''));
+
+    // Pin created_at to a past timestamp, then savePlayer() and verify created_at is NOT modified
+    $pinnedCreated = '2024-01-15 10:20:30';
+    $pdo->prepare("UPDATE dimx_players SET created_at = :c, updated_at = updated_at WHERE id = :id")
+        ->execute([':c' => $pinnedCreated, ':id' => $auth1['numeric_id']]);
+    $resLogin2['player']->score = 42;
+    $pm->savePlayer($resLogin2['player']);
+
+    $tsRow->execute([':id' => $auth1['numeric_id']]);
+    $afterTs = $tsRow->fetch();
+    assertTest(
+        ($afterTs['created_at'] ?? '') === $pinnedCreated,
+        "dimx_players.created_at remains immutable across savePlayer() ({$pinnedCreated})"
+    );
+}
+
+// File-fallback created_at preservation and backfill from updated_at
+$tmpCreatedDir = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'dimy_created_at_' . uniqid();
+@mkdir($tmpCreatedDir, 0777, true);
+try {
+    $pmFile = new PersistenceManager([], $tmpCreatedDir);
+    $fileUser = 'FileCreatedUser';
+    $pmFile->authenticateOrCreatePlayer('w_created', $fileUser, 'pass123');
+    $pFilePath = $tmpCreatedDir . "/player_w_created_{$fileUser}.json";
+    $pData1 = json_decode((string)file_get_contents($pFilePath), true);
+    $origFileCreated = '2023-06-01 08:00:00';
+    $pData1['created_at'] = $origFileCreated;
+    file_put_contents($pFilePath, json_encode($pData1, JSON_PRETTY_PRINT));
+
+    $wFile = new \Dimx\World('w_created', 'FileTest');
+    $pFileObj = new \Dimx\Player($wFile, $fileUser, 'p_f1');
+    $pFileObj->numericId = $pData1['numeric_id'];
+    $pmFile->savePlayer($pFileObj);
+    $pData2 = json_decode((string)file_get_contents($pFilePath), true);
+    assertTest(
+        ($pData2['created_at'] ?? '') === $origFileCreated,
+        "File fallback savePlayer() preserves original created_at ({$origFileCreated})"
+    );
+
+    // Backfill legacy JSON file lacking created_at from updated_at
+    $legacyUpdated = '2022-11-11 11:11:11';
+    unset($pData2['created_at']);
+    $pData2['updated_at'] = $legacyUpdated;
+    file_put_contents($pFilePath, json_encode($pData2, JSON_PRETTY_PRINT));
+    $pmFile->savePlayer($pFileObj);
+    $pData3 = json_decode((string)file_get_contents($pFilePath), true);
+    assertTest(
+        ($pData3['created_at'] ?? '') === $legacyUpdated,
+        "File fallback savePlayer() backfills missing created_at from previous updated_at ({$legacyUpdated})"
+    );
+} finally {
+    foreach (glob($tmpCreatedDir . DIRECTORY_SEPARATOR . '*') ?: [] as $f) {
+        @unlink($f);
+    }
+    @rmdir($tmpCreatedDir);
+}
 }
 
 // -------------------------------------------------------------
