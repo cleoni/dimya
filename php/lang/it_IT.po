@@ -996,3 +996,7 @@ msgstr "Usa un oggetto o attiva un meccanismo"
 #: php/src/Panel.php:134
 msgid "Enter speech..."
 msgstr "Scrivi qui e batti INVIO per parlare..."
+
+#: php/src/ActionsRunner.php:1651 php/src/PeopleContainer.php:93 php/src/World.php:289 php/src/World.php:502 php/src/World.php:681
+msgid "a voice"
+msgstr "una voce"

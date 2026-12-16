@@ -1061,3 +1061,7 @@ msgstr ""
 #: php/src/Panel.php:134
 msgid "Enter speech..."
 msgstr ""
+
+#: php/src/ActionsRunner.php:1651 php/src/PeopleContainer.php:93 php/src/World.php:289 php/src/World.php:502 php/src/World.php:681
+msgid "a voice"
+msgstr ""

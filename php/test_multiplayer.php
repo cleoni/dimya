@@ -15,6 +15,7 @@ require_once __DIR__ . '/autoload.php';
 if (!defined('DIMX_TESTING')) {
     define('DIMX_TESTING', true);
 }
+\Dimx\I18n::reset();
 
 use Dimx\UI;
 use Dimx\UIhtml;
@@ -1997,8 +1998,8 @@ assertTest(
     "Phrase is NOT spoken by the switch itself ('{$firstChat['sender']}')"
 );
 assertTest(
-    ($firstChat['sender'] ?? '') === 'a voice...',
-    "Phrase is spoken by default system character 'a voice...' ('{$firstChat['sender']}')"
+    ($firstChat['sender'] ?? '') === 'a voice',
+    "Phrase is spoken by default system character 'a voice' ('{$firstChat['sender']}')"
 );
 assertTest(
     ($firstChat['recipient'] ?? null) === 'SpeakTester',
@@ -5983,9 +5984,9 @@ if (shouldRun(77)) {
     assertTest(
         count($pSurvivor->messagesQueue) === 1
             && ($pSurvivor->messagesQueue[0]['text'] ?? '') === 'Ilboto has left us.'
-            && ($pSurvivor->messagesQueue[0]['sender'] ?? '') === 'a voice...'
+            && ($pSurvivor->messagesQueue[0]['sender'] ?? '') === 'a voice'
             && $pSurvivor->newMessages === true,
-        "Surviving player receives 'Ilboto has left us.' chat message from defaultCharacter ('a voice...')"
+        "Surviving player receives 'Ilboto has left us.' chat message from defaultCharacter ('a voice')"
     );
     assertTest(
         count($pVictim->messagesQueue) === 0,
@@ -9359,6 +9360,10 @@ PO;
         assertTest(
             str_contains($loginOut, 'lang="it-IT"') && str_contains($loginOut, 'Entra nel Mondo') && str_contains($loginOut, '>Gioca<'),
             'UIhtml::renderLogin() outputs translated HTML lang and login labels'
+        );
+        assertTest(
+            str_contains($loginOut, 'href="multiplayer.php?view=hof"') && str_contains($loginOut, 'Hall of Fame'),
+            'UIhtml::renderLogin() includes bottom-left Hall of Fame button'
         );
 
         // 7. Verify shipped php/lang/dimy.po sample template

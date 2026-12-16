@@ -1648,7 +1648,7 @@ class ActionsRunner
         }
         $speaker = ($speakerObj instanceof ManageableObject && !empty($speakerObj->name))
             ? $speakerObj->name
-            : 'a voice...';
+            : I18n::t('a voice');
 
         if ($destination === null) {
             $this->log("WARNING: NULL destination");

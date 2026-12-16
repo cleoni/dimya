@@ -286,7 +286,7 @@ class World extends DimxObject
 
         $this->broadcast($finalMsg);
 
-        $sender = $this->defaultCharacter?->name ?? 'a voice...';
+        $sender = $this->defaultCharacter?->name ?? I18n::t('a voice');
         $this->postChatMessage($sender, $finalMsg);
 
         $this->mode = 0;
@@ -499,7 +499,7 @@ class World extends DimxObject
             if (isset($this->characters['SYS'])) {
                 $this->defaultCharacter = $this->characters['SYS'];
             } else {
-                $sys = new Character($this, 'a voice...', 'SYS');
+                $sys = new Character($this, I18n::t('a voice'), 'SYS');
                 $sys->showmode = AdvObject::SHOW_OFFSCREEN;
                 $this->addCharacter($sys);
                 $this->defaultCharacter = $sys;
@@ -678,7 +678,7 @@ class World extends DimxObject
                 $message = $altMessage ?? I18n::t("%s has left us.", $c->getName());
                 $sender = ($this->defaultCharacter !== null && $this->defaultCharacter->name !== '')
                     ? $this->defaultCharacter->name
-                    : 'a voice...';
+                    : I18n::t('a voice');
                 $this->postChatMessage($sender, $message);
             }
         } else {

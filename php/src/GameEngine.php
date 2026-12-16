@@ -468,6 +468,9 @@ class GameEngine
                 $this->language = $lang;
             }
         }
+        if (defined('DIMX_TESTING') && DIMX_TESTING && !isset($config['language'])) {
+            $this->language = 'en';
+        }
         I18n::load($this->language, self::getSystemFolder() . DIRECTORY_SEPARATOR . 'lang');
 
         $this->pdo  = $pm->getPdo();
