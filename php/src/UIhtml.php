@@ -333,8 +333,8 @@ class UIhtml extends UI
         if (empty($goals)) {
             echo "<p><b>" . htmlspecialchars(I18n::t('Nobody was able to finish this game yet.'), ENT_QUOTES, 'UTF-8') . "</b></p>\n";
         } else {
-            echo "<table border=\"1\" cellpadding=\"6\" cellspacing=\"0\" style=\"border-collapse:collapse;width:100%;max-width:850px;background:#ffffff;color:#1e293b;\">\n";
-            echo "<thead>\n<tr bgcolor=\"#f1f5f9\" style=\"text-align:left;\">\n";
+            echo "<table border=\"1\" cellpadding=\"6\" cellspacing=\"0\" style=\"border-collapse:collapse;width:100%;max-width:850px;\">\n";
+            echo "<thead>\n<tr style=\"text-align:left;\">\n";
             echo "<th style=\"padding:8px;\">" . htmlspecialchars(I18n::t('Date'), ENT_QUOTES, 'UTF-8') . "</th>\n";
             echo "<th style=\"padding:8px;\">" . htmlspecialchars(I18n::t('Player'), ENT_QUOTES, 'UTF-8') . "</th>\n";
             echo "<th style=\"padding:8px;\">" . htmlspecialchars(I18n::t('Version'), ENT_QUOTES, 'UTF-8') . "</th>\n";
@@ -342,10 +342,10 @@ class UIhtml extends UI
             echo "</tr>\n</thead>\n<tbody>\n";
 
             foreach ($goals as $g) {
-                $dateStr    = htmlspecialchars((string)($g['created_at'] ?? $g['date'] ?? ''), ENT_QUOTES, 'UTF-8');
-                $playerName = htmlspecialchars((string)($g['player_name'] ?? 'Unknown'), ENT_QUOTES, 'UTF-8');
-                $verStr     = htmlspecialchars((string)($g['world_version'] ?? '—'), ENT_QUOTES, 'UTF-8');
-                $msgStr     = htmlspecialchars((string)($g['message'] ?? '—'), ENT_QUOTES, 'UTF-8');
+                $dateStr    = (string)($g['created_at'] ?? $g['date'] ?? '');
+                $playerName = (string)($g['player_name'] ?? 'Unknown');
+                $verStr     = (string)($g['world_version'] ?? '—');
+                $msgStr     = (string)($g['message'] ?? '—');
 
                 echo "<tr>\n";
                 echo "<td style=\"padding:8px;white-space:nowrap;\">" . $dateStr . "</td>\n";
