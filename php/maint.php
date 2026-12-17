@@ -148,6 +148,117 @@ if (!empty($action) && (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' || $action
                 }
                 break;
 
+            case 'reset_player_password':
+                $worldId      = trim((string)($_SERVER['DIMX_WORLD_ID'] ?? $_POST['world_id'] ?? $_GET['world_id'] ?? ($config['world_id'] ?? 'main')));
+                $targetPlayer = trim((string)($_POST['player_name'] ?? ''));
+                $newPassword  = (string)($_POST['new_password'] ?? '');
+
+                if ($targetPlayer === '') {
+                    $message     = "Please enter a player nickname.";
+                    $messageType = 'err';
+                    break;
+                }
+
+                $newHash         = ($newPassword !== '') ? password_hash($newPassword, PASSWORD_DEFAULT) : '';
+                $matchedName     = null;
+                $matchedPlayerId = null;
+
+                try {
+                    if ($pm->isConnected()) {
+                        $pdo  = $pm->getPdo();
+                        $stmt = $pdo->prepare("
+                            SELECT id, player_id, name
+                            FROM dimx_players
+                            WHERE world_id = :wid AND (player_id = :pid OR LOWER(name) = :pname)
+                            LIMIT 1
+                        ");
+                        $stmt->execute([
+                            ':wid'   => $worldId,
+                            ':pid'   => $targetPlayer,
+                            ':pname' => strtolower($targetPlayer),
+                        ]);
+                        $row = $stmt->fetch();
+                        if (!$row) {
+                            $message     = "Player \"{$targetPlayer}\" not found in world \"{$worldId}\".";
+                            $messageType = 'err';
+                            break;
+                        }
+                        $upd = $pdo->prepare("UPDATE dimx_players SET password = :pass, updated_at = updated_at WHERE id = :id");
+                        $upd->execute([':pass' => $newHash, ':id' => $row['id']]);
+                        $matchedName     = (string)$row['name'];
+                        $matchedPlayerId = (string)$row['player_id'];
+                    } else {
+                        $foundFile = null;
+                        $foundData = null;
+                        foreach (glob(__DIR__ . "/data/player_{$worldId}_*.json") ?: [] as $pFile) {
+                            $pData = json_decode((string)@file_get_contents($pFile), true);
+                            if (!is_array($pData)) {
+                                continue;
+                            }
+                            $pId   = (string)($pData['player_id'] ?? '');
+                            $pName = (string)($pData['name'] ?? '');
+                            if ($pId === $targetPlayer || strtolower($pName) === strtolower($targetPlayer) || strtolower($pId) === strtolower($targetPlayer)) {
+                                $foundFile = $pFile;
+                                $foundData = $pData;
+                                break;
+                            }
+                        }
+                        if ($foundFile === null) {
+                            $message     = "Player \"{$targetPlayer}\" not found in local file storage for world \"{$worldId}\".";
+                            $messageType = 'err';
+                            break;
+                        }
+                        $foundData['password'] = $newHash;
+                        file_put_contents($foundFile, json_encode($foundData, JSON_PRETTY_PRINT));
+                        $matchedName     = (string)($foundData['name'] ?? $targetPlayer);
+                        $matchedPlayerId = (string)($foundData['player_id'] ?? $targetPlayer);
+                    }
+
+                    // If the player is currently loaded in the live world, sync their in-memory password too
+                    $liveSynced = false;
+                    try {
+                        $engine = $createEngine();
+                        $syncLiveWorld = function () use ($pm, $worldId, $matchedPlayerId, $matchedName, $newHash): bool {
+                            $world = $pm->loadWorld($worldId);
+                            if ($world === null) {
+                                return false;
+                            }
+                            $changed = false;
+                            foreach ($world->characters as $char) {
+                                if ($char instanceof \Dimx\Player && (
+                                    $char->id === $matchedPlayerId
+                                    || strtolower((string)$char->name) === strtolower($matchedName)
+                                )) {
+                                    $char->password = $newHash;
+                                    $changed = true;
+                                }
+                            }
+                            if ($changed) {
+                                $pm->saveWorld($world);
+                            }
+                            return $changed;
+                        };
+                        $liveSynced = ($engine->pdo !== null && $engine->lock !== null)
+                            ? (bool)$engine->lock->executeAtomic($engine->worldId, fn() => $syncLiveWorld())
+                            : $syncLiveWorld();
+                    } catch (\Throwable $e) {
+                        // DB/file update already succeeded; live world sync is best-effort
+                    }
+
+                    if ($newPassword === '') {
+                        $message = "Password cleared for player \"{$matchedName}\". They can choose a new password on their next login.";
+                    } else {
+                        $message = "Password updated for player \"{$matchedName}\".";
+                    }
+                    if ($liveSynced) {
+                        $message .= " (Active in-world session synced.)";
+                    }
+                } catch (\Throwable $e) {
+                    $message     = "Error resetting password: " . $e->getMessage();
+                    $messageType = 'err';
+                }
+                break;
+
             case '_addcode':
                 if (trim($scriptCode) === '') {
                     $message     = "Please enter SmallBasic script definitions (Event/Sub/Function) before submitting.";
@@ -335,6 +446,21 @@ if ($pm->isConnected()) {
     </form>
   </div>
 
+  <!-- Player Password Reset -->
+  <div class="maint-card">
+    <h3>👤 Player Password Reset</h3>
+    <p style="font-size:13px;color:#94a3b8">Reset a saved player's password in <code>dimx_players</code>. Leave <strong>New Password</strong> blank to clear the password so the player can set a new one on their next login.</p>
+    <form method="POST" onsubmit="return confirmPasswordReset(this)">
+      <input type="hidden" name="action" value="reset_player_password" />
+      <input type="hidden" name="adminPasswd" class="form-admin-passwd" value="<?= htmlspecialchars($inputPasswd) ?>" />
+      <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:10px">
+        <input type="text" name="player_name" placeholder="Player nickname…" required style="width:200px" />
+        <input type="password" name="new_password" placeholder="New password (blank = clear)" style="padding:5px 8px;background:#0f172a;border:1px solid #475569;border-radius:4px;color:#f8fafc;font-size:13px;width:230px" />
+        <button type="submit" class="btn">🔑 Reset Password</button>
+      </div>
+    </form>
+  </div>
+
   <!-- Chat management -->
   <div class="maint-card">
     <h3>💬 Chat Management</h3>
@@ -439,6 +565,20 @@ if ($pm->isConnected()) {
   function confirmAction(form, msg) {
     if (!syncPasswd(form)) return false;
     return confirm(msg) && (!form.querySelector('input[name="purge_players"]:checked') || confirm('FINAL CONFIRMATION: Are you absolutely sure you want to PERMANENTLY DELETE all player accounts and saved profiles from dimx_players? This cannot be undone!'));
+  }
+
+  function confirmPasswordReset(form) {
+    if (!syncPasswd(form)) return false;
+    var nick = (form.querySelector('input[name="player_name"]').value || '').trim();
+    var newPwd = form.querySelector('input[name="new_password"]').value || '';
+    if (!nick) {
+      alert('Please enter a player nickname.');
+      return false;
+    }
+    var msg = newPwd === ''
+      ? 'Clear the password for player "' + nick + '" so they can set a new one on next login?'
+      : 'Set a new password for player "' + nick + '"?';
+    return confirm(msg);
   }
 </script>
 </body>
