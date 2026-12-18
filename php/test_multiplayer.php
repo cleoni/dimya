@@ -1340,6 +1340,18 @@ assertTest(($htmlOnResp['status'] ?? '') === 'ok', "UIbot intercepts 'html on' c
 assertTest(str_contains(implode(' ', $htmlOnResp['console'] ?? []), 'ON'), "UIbot 'html on' confirms ON in console");
 
 // Verify subsequent console output preserves HTML tags when htmlTolerant is ON
+$sampleChatWithHtml = [
+    [
+        'id'        => 'm_html1',
+        'sender'    => '<b>SYS</b>',
+        'recipient' => null,
+        'text'      => 'Read <a href="https://www.dimensionex.net/guide.htm" target="_blank">the guide</a>!<br>And keep &lt;b&gt;escaped&lt;/b&gt; visible.',
+        'time'      => '12:00:00',
+    ],
+];
+$origMockRoomDesc = $mockRoom->description;
+$mockRoom->description = 'Welcome to <b>Courtyard</b>.<br>See <a href="https://example.com">map</a>.';
+
 $uiBotTolerant = new UIbot();
 $uiBotTolerant->setHtmlTolerant(true);
 assertTest($uiBotTolerant->isHtmlTolerant() === true, "UIbot setHtmlTolerant(true) sets htmlTolerant to true");
@@ -1349,9 +1361,19 @@ $uiBotTolerant->render([
     'player'   => $observerPlayer,
     'room'     => $mockRoom,
     'messages' => ['You have reached <b>courtyard</b>'],
+    'chat'     => $sampleChatWithHtml,
 ]);
 $tolerantOut = json_decode((string)ob_get_clean(), true);
 assertTest(($tolerantOut['console'][0] ?? '') === 'You have reached <b>courtyard</b>', "UIbot preserves HTML tags in console when htmlTolerant is true");
+assertTest(
+    str_contains((string)($tolerantOut['msgs'][0]['text'] ?? ''), '<a href="https://www.dimensionex.net/guide.htm"')
+    && ($tolerantOut['msgs'][0]['sender'] ?? '') === '<b>SYS</b>',
+    "UIbot preserves <a href...> and HTML tags in msgs when htmlTolerant is true"
+);
+assertTest(
+    str_contains((string)($tolerantOut['room']['description'] ?? ''), '<a href="https://example.com">map</a>'),
+    "UIbot preserves HTML tags in room.description when htmlTolerant is true"
+);
 
 $uiBotTolerant->setHtmlTolerant(false);
 ob_start();
@@ -1360,9 +1382,20 @@ $uiBotTolerant->render([
     'player'   => $observerPlayer,
     'room'     => $mockRoom,
     'messages' => ['You have reached <b>courtyard</b>'],
+    'chat'     => $sampleChatWithHtml,
 ]);
 $strippedOut = json_decode((string)ob_get_clean(), true);
+$mockRoom->description = $origMockRoomDesc;
 assertTest(($strippedOut['console'][0] ?? '') === 'You have reached courtyard', "UIbot strips HTML tags in console when htmlTolerant is false");
+assertTest(
+    ($strippedOut['msgs'][0]['text'] ?? '') === "Read the guide!\nAnd keep &lt;b&gt;escaped&lt;/b&gt; visible."
+    && ($strippedOut['msgs'][0]['sender'] ?? '') === 'SYS',
+    "UIbot strips <a href...> and converts <br> to \\n in msgs when htmlTolerant is false while preserving player-escaped entities"
+);
+assertTest(
+    ($strippedOut['room']['description'] ?? '') === "Welcome to Courtyard.\nSee map.",
+    "UIbot strips HTML tags and converts <br> to \\n in room.description when htmlTolerant is false"
+);
 }
 
 // -------------------------------------------------------------
@@ -9887,6 +9920,16 @@ if (shouldRun(85)) {
         );
 
         // 85d: Auxiliary JSON views (view=msgs, view=players&format=json, view=hof&format=json) emit CORS headers
+        // Also inject a script-level HTML message (<a href...>) into the player's inbox and verify htmlTolerant=false strips it on both turn response and GET ?view=msgs
+        $wCheck = $pm->loadWorld($corsWorldId);
+        if ($wCheck instanceof \Dimx\World) {
+            $mobPl = $wCheck->getPlayerByName($mobileUser);
+            if ($mobPl instanceof \Dimx\Player) {
+                $mobPl->deliverMessage('SYS', 'Visit <a href="https://www.dimensionex.net">DimensioneX</a> now!');
+                $pm->saveWorld($wCheck);
+            }
+        }
+
         $msgsResp = $runCgiRequest('GET', 'view=msgs&session_id=' . urlencode($sid), '', [
             'Origin' => 'http://localhost:8081',
             'Accept' => '*/*',
@@ -9897,6 +9940,34 @@ if (shouldRun(85)) {
             && is_array($msgsJson)
             && ($msgsJson['ok'] ?? false) === true,
             'Cross-origin GET ?view=msgs&session_id=... emits Access-Control-Allow-Origin: * and returns JSON'
+        );
+        $polledTexts = array_map(static fn($m) => (string)($m['text'] ?? ''), $msgsJson['messages'] ?? []);
+        assertTest(
+            in_array('Visit DimensioneX now!', $polledTexts, true)
+            && !str_contains($msgsResp['body'], '<a href='),
+            'GET ?view=msgs on UIbot session with htmlTolerant=false strips <a href...> tags from messages'
+        );
+
+        $turnMsgsResp = $runCgiRequest(
+            'POST',
+            '',
+            json_encode([
+                'session_id'    => $sid,
+                'cmd'           => 'look',
+                'html_tolerant' => false,
+            ]),
+            [
+                'Origin'       => 'http://localhost:8081',
+                'Content-Type' => 'application/json',
+                'Accept'       => 'application/json',
+            ]
+        );
+        $turnMsgsJson = json_decode($turnMsgsResp['body'], true);
+        $turnTexts = array_map(static fn($m) => (string)($m['text'] ?? ''), $turnMsgsJson['msgs'] ?? []);
+        assertTest(
+            in_array('Visit DimensioneX now!', $turnTexts, true)
+            && !str_contains($turnMsgsResp['body'], '<a href='),
+            'UIbot turn payload with html_tolerant=false strips <a href...> tags from msgs'
         );
 
         $playersResp = $runCgiRequest('GET', 'view=players&format=json', '', [

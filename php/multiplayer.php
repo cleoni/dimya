@@ -75,6 +75,14 @@ $resetWorld    = $input['reset'] || (isset($_GET['reset']) && $_GET['reset'] ===
 
 // 3. Determine client type (bot / JSON API vs human / HTML browser)
 $clientType     = UI::detectClientType();
+if (
+    $clientType === 'html'
+    && !empty($_SESSION['dimx_authenticated'])
+    && !empty($_SESSION['dimx_is_bot'])
+    && stripos((string)($_SERVER['HTTP_ACCEPT'] ?? ''), 'text/html') === false
+) {
+    $clientType = 'json';
+}
 $sessionUser    = (string)($_SESSION['dimx_player'] ?? '');
 $activeUsername = !empty($requestedUser) ? $requestedUser : $sessionUser;
 if ($clientType === 'vic20') {
@@ -209,6 +217,14 @@ if (!empty($requestedUser)) {
             $numericId       = $activePlayer->numericId;
             $sessionEngineId = $activePlayer->id;
             $isNewLogin      = false;
+            if (
+                $clientType === 'html'
+                && ($activePlayer->isBot || $activePlayer->getUI() instanceof UIjson)
+                && stripos((string)($_SERVER['HTTP_ACCEPT'] ?? ''), 'text/html') === false
+            ) {
+                $clientType = 'json';
+                $isBot      = true;
+            }
         } else {
             if ($ui instanceof UIc64) {
                 $ui->renderMessagesError(UIc64::STATUS_LOGIN_REQUIRED, 'Player not found.');
@@ -410,9 +426,13 @@ if ($view === 'msgs') {
     UIjson::sendCorsHeaders();
     header('Content-Type: application/json; charset=utf-8');
     header('Cache-Control: no-store');
+    $chatMessages = is_array($result['chat'] ?? null) ? $result['chat'] : [];
+    if ($ui instanceof UIbot) {
+        $chatMessages = $ui->formatChatMessages($chatMessages);
+    }
     $response = [
         'ok'       => true,
-        'messages' => $result['chat'] ?? [],
+        'messages' => $chatMessages,
     ];
     if (!empty($result['is_dead'])) {
         $response['dead'] = true;

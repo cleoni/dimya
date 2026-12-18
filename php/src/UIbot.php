@@ -23,8 +23,8 @@ class UIbot extends UIjson
 {
     /**
      * Whether this UIbot instance is HTML-tolerant.
-     * When false (default), HTML tags are stripped from #console output before sending to the client.
-     * When true, HTML tags in #console output are preserved.
+     * When false (default), HTML tags are stripped from console, msgs (#msgs), and descriptions before sending to the client.
+     * When true, HTML tags are preserved.
      */
     protected bool $htmlTolerant = false;
 
@@ -67,6 +67,50 @@ class UIbot extends UIjson
         if ($this->player !== null && $this->player->ui instanceof self && $this->player->ui !== $this) {
             $this->player->ui->htmlTolerant = $htmlTolerant;
         }
+    }
+
+    /**
+     * Strip HTML markup from a string when htmlTolerant is disabled,
+     * converting <br> line breaks into "\n" first so lines do not glue together.
+     */
+    public static function stripHtmlTags(string $text): string
+    {
+        if ($text === '') {
+            return '';
+        }
+        $normalized = (string)preg_replace('/<br\b[^>]*\/?>/i', "\n", $text);
+        return strip_tags($normalized);
+    }
+
+    /**
+     * Format incoming chat/message records (#msgs) according to htmlTolerant.
+     * When htmlTolerant is false, strips HTML tags from message text and sender.
+     *
+     * @param array<int, mixed> $msgs
+     * @return array<int, mixed>
+     */
+    public function formatChatMessages(array $msgs): array
+    {
+        if ($this->htmlTolerant) {
+            return array_values($msgs);
+        }
+        $cleaned = [];
+        foreach ($msgs as $msg) {
+            if (is_array($msg)) {
+                if (isset($msg['text']) && is_string($msg['text'])) {
+                    $msg['text'] = self::stripHtmlTags($msg['text']);
+                }
+                if (isset($msg['sender']) && is_string($msg['sender'])) {
+                    $msg['sender'] = self::stripHtmlTags($msg['sender']);
+                }
+                $cleaned[] = $msg;
+            } elseif (is_string($msg)) {
+                $cleaned[] = self::stripHtmlTags($msg);
+            } else {
+                $cleaned[] = $msg;
+            }
+        }
+        return $cleaned;
     }
 
     /**
@@ -268,18 +312,43 @@ class UIbot extends UIjson
             } elseif ($key === 'player') {
                 $botPayload['stats'] = $this->buildPlayerStats($player);
                 $botPayload['facing'] = $player->facing ?? 'N';
-                $botPayload['inventory'] = $this->buildPlayerInventory($player);
+                $inv = $this->buildPlayerInventory($player);
+                if (!$this->htmlTolerant) {
+                    foreach ($inv as &$invItem) {
+                        if (is_array($invItem) && isset($invItem['description']) && is_string($invItem['description'])) {
+                            $invItem['description'] = self::stripHtmlTags($invItem['description']);
+                        }
+                    }
+                    unset($invItem);
+                }
+                $botPayload['inventory'] = $inv;
+            } elseif ($key === 'room') {
+                if (!$this->htmlTolerant && is_array($value)) {
+                    if (isset($value['description']) && is_string($value['description'])) {
+                        $value['description'] = self::stripHtmlTags($value['description']);
+                    }
+                    if (isset($value['items']) && is_array($value['items'])) {
+                        foreach ($value['items'] as &$rItem) {
+                            if (is_array($rItem) && isset($rItem['description']) && is_string($rItem['description'])) {
+                                $rItem['description'] = self::stripHtmlTags($rItem['description']);
+                            }
+                        }
+                        unset($rItem);
+                    }
+                }
+                $botPayload['room'] = $value;
             } elseif ($key === 'messages' || $key === 'console') {
                 $console = is_array($value) ? $value : [];
                 if (!$this->htmlTolerant) {
                     $console = array_values(array_map(
-                        static fn($msg): string => strip_tags((string)$msg),
+                        static fn($msg): string => self::stripHtmlTags((string)$msg),
                         $console
                     ));
                 }
                 $botPayload['console'] = $console;
             } elseif ($key === 'chat' || $key === 'msgs') {
-                $botPayload['msgs'] = $value;
+                $msgs = is_array($value) ? $value : [];
+                $botPayload['msgs'] = $this->formatChatMessages($msgs);
             } else {
                 $botPayload[$key] = $value;
             }
