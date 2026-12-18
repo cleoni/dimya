@@ -9932,7 +9932,7 @@ if (shouldRun(85)) {
 
         $msgsResp = $runCgiRequest('GET', 'view=msgs&session_id=' . urlencode($sid), '', [
             'Origin' => 'http://localhost:8081',
-            'Accept' => '*/*',
+            'Accept' => 'application/json',
         ]);
         $msgsJson = json_decode($msgsResp['body'], true);
         assertTest(
@@ -9945,7 +9945,24 @@ if (shouldRun(85)) {
         assertTest(
             in_array('Visit DimensioneX now!', $polledTexts, true)
             && !str_contains($msgsResp['body'], '<a href='),
-            'GET ?view=msgs on UIbot session with htmlTolerant=false strips <a href...> tags from messages'
+            'GET ?view=msgs with Accept: application/json on UIbot session (htmlTolerant=false) strips <a href...> tags'
+        );
+
+        // Regression guard: browser fetch() POST (form-urlencoded + Accept: */*) on the SAME session MUST return HTML, never JSON
+        $browserFetchResp = $runCgiRequest(
+            'POST',
+            'session_id=' . urlencode($sid),
+            'cmd=look',
+            [
+                'Content-Type' => 'application/x-www-form-urlencoded',
+                'Accept'       => '*/*',
+            ]
+        );
+        assertTest(
+            $browserFetchResp['status'] === 200
+            && str_contains($browserFetchResp['body'], '<!DOCTYPE html>')
+            && !str_starts_with(ltrim($browserFetchResp['body']), '{'),
+            'Browser fetch() POST with Accept: */* ALWAYS returns HTML (never JSON) even on a session marked dimx_is_bot'
         );
 
         $turnMsgsResp = $runCgiRequest(

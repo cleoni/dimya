@@ -74,15 +74,8 @@ $requestedSkin = $input['skin'] ?? '';
 $resetWorld    = $input['reset'] || (isset($_GET['reset']) && $_GET['reset'] === '1');
 
 // 3. Determine client type (bot / JSON API vs human / HTML browser)
+// Never upgrade an ambiguous/HTML request to JSON; UI::detectClientType() is authoritative.
 $clientType     = UI::detectClientType();
-if (
-    $clientType === 'html'
-    && !empty($_SESSION['dimx_authenticated'])
-    && !empty($_SESSION['dimx_is_bot'])
-    && stripos((string)($_SERVER['HTTP_ACCEPT'] ?? ''), 'text/html') === false
-) {
-    $clientType = 'json';
-}
 $sessionUser    = (string)($_SESSION['dimx_player'] ?? '');
 $activeUsername = !empty($requestedUser) ? $requestedUser : $sessionUser;
 if ($clientType === 'vic20') {
@@ -217,14 +210,6 @@ if (!empty($requestedUser)) {
             $numericId       = $activePlayer->numericId;
             $sessionEngineId = $activePlayer->id;
             $isNewLogin      = false;
-            if (
-                $clientType === 'html'
-                && ($activePlayer->isBot || $activePlayer->getUI() instanceof UIjson)
-                && stripos((string)($_SERVER['HTTP_ACCEPT'] ?? ''), 'text/html') === false
-            ) {
-                $clientType = 'json';
-                $isBot      = true;
-            }
         } else {
             if ($ui instanceof UIc64) {
                 $ui->renderMessagesError(UIc64::STATUS_LOGIN_REQUIRED, 'Player not found.');
