@@ -69,6 +69,18 @@ class InteractiveClient
         echo "       DIMENSIONEY INTERACTIVE BOT CLIENT (UIBOT CLI)\n";
         echo str_repeat('=', 65) . "\n\n";
 
+        // Prompt for game server URL first (press Enter to use default)
+        echo "Default Game Server: {$this->endpoint}\n";
+        $serverInput = $this->prompt("Enter Game Server URL (press Enter for default): ");
+        if ($serverInput !== '') {
+            if (!preg_match('/^https?:\/\//i', $serverInput)) {
+                $scheme = preg_match('/^(localhost|127\.0\.0\.1)(:|\/|$)/i', $serverInput) ? 'http://' : 'https://';
+                $serverInput = $scheme . $serverInput;
+            }
+            $this->endpoint = $serverInput;
+        }
+        echo "\n";
+
         // Prompt for credentials
         $username = $this->prompt("Enter Bot Username: ");
         $password = $this->prompt("Enter Bot Password: ");

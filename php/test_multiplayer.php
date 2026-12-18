@@ -85,6 +85,7 @@ $sections = [
     81 => ['title' => 'Testing DxwLoader Include Directive (.dxl DimensioneX Libraries, Parallel Line Counting, Panels & it_underworld.dxw)...', 'keywords' => ['include', 'dxl', 'library', 'it_underworld', 'it_uwpanels', 'it_commons', 'initchoice', 'initial', 'dxwloader']],
     82 => ['title' => 'Testing UIc64 & UIvic20 CBMCOMM v1 Binary Protocol (PRG Header, Offsets, PETSCII/ASCII, Fair-Play, Truncation & Gateway)...', 'keywords' => ['uic64', 'uivic20', 'vic20', 'cbmcomm', 'cbm', 'c64', 'petscii', 'binary']],
     83 => ['title' => 'Testing Multilingual I18n Support (config language, .mo/.po loader, GameEngine, Panel/Ctrl, UIhtml & dimy.po)...', 'keywords' => ['i18n', 'lang', 'language', 'locale', 'gettext', 'mo', 'po', 'multilingual', 'translation']],
+    84 => ['title' => 'Testing Player Input HTML Escaping on Receipt (say aloud, directed say, onHear, unknown cmd & script Speak parity)...', 'keywords' => ['xss', 'escape', 'html', 'say', 'chat', 'security', 'onhear']],
 ];
 
 // CLI Options parsing
@@ -9388,6 +9389,96 @@ PO;
         }
         @rmdir($tmpLangDir);
     }
+}
+
+if (shouldRun(84)) {
+    $secPm = new \Dimx\PersistenceManager([], sys_get_temp_dir());
+    $secEngine = new \Dimx\GameEngine($secPm, 'sec84_escape', null);
+    $secWorld = new \Dimx\World('sec84_escape', 'EscapeWorld');
+    $secRoom = new \Dimx\Room($secWorld, 'Hall', 'r1');
+    $secWorld->addRoom($secRoom);
+
+    $pAlice = new \Dimx\Player($secWorld, 'Alice', 'p_alice');
+    $pBob   = new \Dimx\Player($secWorld, 'Bob', 'p_bob');
+    $secWorld->addPlayer($pAlice);
+    $secWorld->addPlayer($pBob);
+    $secRoom->addObject($pAlice);
+    $secRoom->addObject($pBob);
+
+    // Attach an onHear handler on the room that echoes $TARGET back via Display
+    $onHearEv = new \Dimx\Event('r1.onHear', 'EVENT');
+    $onHearEv->actions = 'Display $AGENT, "HEARD:" & $TARGET';
+    $secWorld->events['r1.onHear'] = $onHearEv;
+
+    // 1. Aloud say with HTML tags + apostrophe
+    $pAlice->clientConsole = [];
+    $pBob->messagesQueue = [];
+    $secWorld->chatQueue = [];
+    $secEngine->executeCommandAction($secWorld, $pAlice, 'say', "<b>Ciao</b> <script>alert(1)</script> l'oste", '*');
+
+    $aliceConsole = implode("\n", $pAlice->clientConsole);
+    assertTest(
+        str_contains($aliceConsole, "- &lt;b&gt;Ciao&lt;/b&gt; &lt;script&gt;alert(1)&lt;/script&gt; l'oste"),
+        'Aloud say escapes HTML tags on speaker console while preserving apostrophes'
+    );
+    assertTest(
+        !str_contains($aliceConsole, '<b>Ciao</b>') && !str_contains($aliceConsole, '<script>'),
+        'Aloud say does not leave raw HTML tags on speaker console'
+    );
+    assertTest(
+        str_contains($aliceConsole, "HEARD:&lt;b&gt;Ciao&lt;/b&gt; &lt;script&gt;alert(1)&lt;/script&gt; l'oste"),
+        'onHear receives escaped $TARGET so echoed text cannot inject raw HTML'
+    );
+    $bobChatTexts = array_map(static fn($m) => (string)($m['text'] ?? ''), $pBob->messagesQueue);
+    assertTest(
+        count($bobChatTexts) === 1
+        && $bobChatTexts[0] === "&lt;b&gt;Ciao&lt;/b&gt; &lt;script&gt;alert(1)&lt;/script&gt; l'oste",
+        'Aloud say escapes HTML tags in delivered #msgs chat message'
+    );
+    assertTest(
+        !empty($secWorld->chatQueue)
+        && $secWorld->chatQueue[0]['text'] === "&lt;b&gt;Ciao&lt;/b&gt; &lt;script&gt;alert(1)&lt;/script&gt; l'oste",
+        'Aloud say escapes HTML tags in world chatQueue'
+    );
+
+    // 2. Directed say to another player with HTML tag
+    $pAlice->clientConsole = [];
+    $pBob->clientConsole = [];
+    $pBob->messagesQueue = [];
+    $secEngine->executeCommandAction($secWorld, $pAlice, 'say', '<img src=x onerror=alert(1)>', 'Bob');
+
+    $aliceDirected = implode("\n", $pAlice->clientConsole);
+    $bobDirected   = implode("\n", $pBob->clientConsole);
+    assertTest(
+        str_contains($aliceDirected, '&lt;img src=x onerror=alert(1)&gt;') && !str_contains($aliceDirected, '<img '),
+        'Directed say escapes HTML on speaker console'
+    );
+    assertTest(
+        str_contains($bobDirected, '&lt;img src=x onerror=alert(1)&gt;') && !str_contains($bobDirected, '<img '),
+        'Directed say escapes HTML on recipient console'
+    );
+    $bobDirectedChat = $pBob->messagesQueue[0]['text'] ?? '';
+    assertTest(
+        $bobDirectedChat === '@Bob: &lt;img src=x onerror=alert(1)&gt;',
+        'Directed say escapes HTML in recipient #msgs chat message'
+    );
+
+    // 3. Unknown command with HTML is escaped on console
+    $pAlice->clientConsole = [];
+    $secEngine->executeCommandAction($secWorld, $pAlice, '<svg onload=alert(1)>', '', '');
+    $unknownConsole = implode("\n", $pAlice->clientConsole);
+    assertTest(
+        str_contains($unknownConsole, '&lt;svg onload=alert(1)&gt;') && !str_contains($unknownConsole, '<svg'),
+        'Unknown command escapes HTML tags before echoing to console'
+    );
+
+    // 4. Author/script postChatMessage still preserves legitimate .dxw HTML
+    $pBob->messagesQueue = [];
+    $secWorld->postChatMessage('Merlino', 'La corona è stata lasciata in <b>sala del trono</b>.', 'Bob', 'r1');
+    assertTest(
+        ($pBob->messagesQueue[0]['text'] ?? '') === 'La corona è stata lasciata in <b>sala del trono</b>.',
+        'Script-originated postChatMessage preserves legitimate .dxw HTML markup'
+    );
 }
 
 // Clean up test worlds

@@ -1415,7 +1415,7 @@ class GameEngine
                 }
             }
             if (!$isWorldPanelCustomBtn) {
-                $player->display(I18n::t("Command '%1\$s' is not allowed in current panel (%2\$s).", $cmd, $panel->id));
+                $player->display(I18n::t("Command '%1\$s' is not allowed in current panel (%2\$s).", self::escapePlayerText($cmd), $panel->id));
                 return;
             }
         }
@@ -1813,6 +1813,10 @@ class GameEngine
 
             case 'say':
                 if (!empty($arg0)) {
+                    // Escape player-supplied speech immediately upon receipt to prevent HTML/XSS injection
+                    // in #console, #msgs, and onHear handlers while preserving apostrophes/quotes.
+                    $safeMsg = self::escapePlayerText($arg0);
+
                     // Check if an explicit target was specified (say to someone)
                     $isSpeakAloud = empty($arg1) || $arg1 === '*';
                     $targetObj = null;
@@ -1837,31 +1841,31 @@ class GameEngine
 
                     if (!$isSpeakAloud && $targetObj instanceof Character) {
                         // Spoken directly to someone
-                        $player->display(I18n::t("You say to <b>%1\$s</b>: %2\$s", $targetObj->name, htmlspecialchars($arg0)));
+                        $player->display(I18n::t("You say to <b>%1\$s</b>: %2\$s", self::escapePlayerText($targetObj->name), $safeMsg));
                         if ($targetObj instanceof Player) {
-                            $targetObj->display(I18n::t("<b>%1\$s</b> says to you: %2\$s", $player->name, htmlspecialchars($arg0)));
+                            $targetObj->display(I18n::t("<b>%1\$s</b> says to you: %2\$s", self::escapePlayerText($player->name), $safeMsg));
                         }
-                        $world->postChatMessage($player->name, "@{$targetObj->name}: " . $arg0, $targetObj->name, $currentRoom?->id);
-                        $world->fireEvent('onHear', $targetObj, $player, $arg0);
+                        $world->postChatMessage($player->name, "@" . self::escapePlayerText($targetObj->name) . ": " . $safeMsg, $targetObj->name, $currentRoom?->id);
+                        $world->fireEvent('onHear', $targetObj, $player, $safeMsg);
                     } else {
 						//Spoken message shows on speaker's console
-						$player->display("- " . htmlspecialchars($arg0));
+						$player->display("- " . $safeMsg);
                         // Fire onHear on the containing PeopleContainer (e.g. room or vehicle) first
                         $hearContainer = ($player->container instanceof PeopleContainer) ? $player->container : $currentRoom;
                         $hearRes = true;
                         if ($hearContainer !== null) {
-                            $hearRes = $world->fireEvent('onHear', $hearContainer, $player, $arg0);
+                            $hearRes = $world->fireEvent('onHear', $hearContainer, $player, $safeMsg);
                         }
 
                         if ($hearRes !== false) {
                             // Broadcast aloud to all players in the room (target is '*' or speaking aloud)
-                            $world->postChatMessage($player->name, $arg0, null, $currentRoom?->id);
+                            $world->postChatMessage($player->name, $safeMsg, null, $currentRoom?->id);
                             
                             // Fire onHear only on other Players in the same room (computer controlled characters excluded)
                             if ($currentRoom !== null) {
                                 foreach ($currentRoom->getOccupants() as $occ) {
                                     if ($occ !== $player && $occ instanceof Player) {
-                                        $world->fireEvent('onHear', $occ, $player, $arg0);
+                                        $world->fireEvent('onHear', $occ, $player, $safeMsg);
                                     }
                                 }
                             }
@@ -1977,6 +1981,11 @@ class GameEngine
                     }
                 }
 
+                $safeRawInput = $rawInput;
+                if (isset($safeRawInput['txtBox']) && is_string($safeRawInput['txtBox'])) {
+                    $safeRawInput['txtBox'] = self::escapePlayerText($safeRawInput['txtBox']);
+                }
+
                 $handled = false;
                 if ($btn !== null) {
                     $handled = true;
@@ -1985,25 +1994,35 @@ class GameEngine
                     } else {
                         $isTargetModel = (strlen($btn->eventModel) > 0 && strtoupper($btn->eventModel[0]) === 'T');
                         $rawOwnerArg = $isTargetModel ? $arg1 : $arg0;
-                        $targId = $isTargetModel ? $arg0 : $arg1;
+                        $targId = self::escapePlayerText($isTargetModel ? $arg0 : $arg1);
                         $cleanOwnerId = preg_replace('/^[a-z]!/i', '', (string)$rawOwnerArg);
                         $o = ($cleanOwnerId !== '')
                             ? ($this->findAccessibleObject($player, $cleanOwnerId) ?? $world->getObjectExt($cleanOwnerId))
                             : null;
                         $owner = $o ?? $player;
-                        $cmdInput = array_merge($rawInput, ['param' => $arg0, 'arg0' => $arg0, 'arg1' => $arg1]);
+                        $cmdInput = array_merge($safeRawInput, ['param' => self::escapePlayerText($arg0), 'arg0' => self::escapePlayerText($arg0), 'arg1' => self::escapePlayerText($arg1)]);
                         $world->evaluateExpression($btn->event, $owner, $player, $targId, $cmdInput);
                     }
                 }
                 if (!$handled) {
-                    $cmdInput = array_merge($rawInput, ['param' => $arg0, 'arg0' => $arg0, 'arg1' => $arg1]);
-                    $handled = (bool)$world->fireEvent("cmd_{$cmd}", $player, $player, $arg1, $cmdInput, false);
+                    $cmdInput = array_merge($safeRawInput, ['param' => self::escapePlayerText($arg0), 'arg0' => self::escapePlayerText($arg0), 'arg1' => self::escapePlayerText($arg1)]);
+                    $handled = (bool)$world->fireEvent("cmd_{$cmd}", $player, $player, self::escapePlayerText($arg1), $cmdInput, false);
                 }
                 if (!$handled) {
-                    $player->display(I18n::t("Unknown command: %s", $cmd));
+                    $player->display(I18n::t("Unknown command: %s", self::escapePlayerText($cmd)));
                 }
                 break;
         }
+    }
+
+    /**
+     * Escape player-supplied text upon receipt so HTML tags/entities cannot be injected
+     * into #console, #msgs, or event handlers, while preserving apostrophes and quotes
+     * for natural-language text and SmallBasic keyword matching.
+     */
+    public static function escapePlayerText(string $text): string
+    {
+        return htmlspecialchars($text, ENT_NOQUOTES | ENT_SUBSTITUTE, 'UTF-8');
     }
 
     /**
