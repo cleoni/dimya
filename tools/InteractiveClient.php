@@ -16,12 +16,20 @@ declare(strict_types=1);
 
 class InteractiveClient
 {
+    protected const ANSI_RESET       = "\033[0m";
+    protected const ANSI_BOLD        = "\033[1;97m";
+    protected const ANSI_ITALIC      = "\033[3;96m";
+    protected const ANSI_BOLD_ITALIC = "\033[1;3;96m";
+
     private string $endpoint;
     private string $cookieFile;
     private array $extraCookies = [
         'humans_21909' => '1'
     ];
     private string $userAgent = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
+
+    // Request HTML-tolerant output from UIbot so .dxw HTML can be rendered as ANSI
+    protected bool $htmlTolerant = true;
 
     // Global accumulated log of all messages and chat lines
     private array $messageHistory = [];
@@ -54,6 +62,9 @@ class InteractiveClient
         $this->endpoint   = $endpoint;
         $this->debug      = $debug;
         $this->cookieFile = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'dxclient_cookie_' . uniqid() . '.txt';
+        if (function_exists('sapi_windows_vt100_support') && defined('STDOUT')) {
+            @sapi_windows_vt100_support(STDOUT, true);
+        }
     }
 
     public function __destruct()
@@ -83,26 +94,35 @@ class InteractiveClient
 
         // Prompt for credentials
         $username = $this->prompt("Enter Bot Username: ");
-        $password = $this->prompt("Enter Bot Password: ");
-
-        if ($username === '' || $password === '') {
-            echo "Username and password cannot be empty.\n";
+        if ($username === '') {
+            echo "Username cannot be empty.\n";
             return;
         }
 
-        echo "\nConnecting to {$this->endpoint}...\n";
+        $loginResp = [];
+        while (true) {
+            $password = $this->prompt("Enter Bot Password: ");
+            if ($password === '') {
+                echo "Password cannot be empty. Aborting.\n";
+                return;
+            }
 
-        // Perform login
-        $loginResp = $this->sendPayload([
-            'cmd'      => 'login',
-            'username' => $username,
-            'password' => $password
-        ]);
+            echo "\nConnecting to {$this->endpoint}...\n";
 
-        if (empty($loginResp['success'])) {
+            // Perform login
+            $loginResp = $this->sendPayload([
+                'cmd'      => 'login',
+                'username' => $username,
+                'password' => $password
+            ]);
+
+            if (!empty($loginResp['success'])) {
+                break;
+            }
+
             $err = $loginResp['error'] ?? ($loginResp['status'] ?? 'Unknown authentication error');
             echo "[-] Login failed: {$err}\n";
-            return;
+            echo "Please re-enter password for '{$username}' (or press Enter to abort).\n\n";
         }
 
         echo "[+] Successfully logged in as '{$username}'!\n";
@@ -180,6 +200,17 @@ class InteractiveClient
 
             // Parse command and parameters
             $parsed = $this->parseInput($input);
+
+            if (strtolower($parsed['cmd']) === 'html') {
+                $pLow = strtolower(trim($parsed['param']));
+                if (in_array($pLow, ['1', 'true', 'on', 'yes', 'enable', 'enabled'], true)) {
+                    $this->htmlTolerant = true;
+                } elseif (in_array($pLow, ['0', 'false', 'off', 'no', 'disable', 'disabled'], true)) {
+                    $this->htmlTolerant = false;
+                } elseif ($pLow === 'toggle') {
+                    $this->htmlTolerant = !$this->htmlTolerant;
+                }
+            }
 
             // Execute action
             $state = $this->sendPayload([
@@ -462,9 +493,9 @@ class InteractiveClient
             $this->roomItems        = [];
             if (!empty($data['console']) && is_array($data['console'])) {
                 foreach ($data['console'] as $cMsg) {
-                    $t = trim((string)$cMsg);
-                    if ($t !== '') {
-                        echo "[!] {$t}\n";
+                    $rendered = $this->renderHtmlToAnsi((string)$cMsg);
+                    if ($rendered !== '') {
+                        echo "[!] " . $this->ansiWordwrap($rendered, 61, "\n    ") . "\n";
                     }
                 }
             }
@@ -515,16 +546,25 @@ class InteractiveClient
 
         // 2. Second, Room description
         if (!empty($room['description'])) {
-            echo wordwrap(trim((string)$room['description']), 65) . "\n";
+            $descRendered = $this->renderHtmlToAnsi((string)$room['description']);
+            if ($descRendered !== '') {
+                echo $this->ansiWordwrap($descRendered, 65) . "\n";
+            }
         }
 
         // 3. Third, the #console
         if (!empty($data['console']) && is_array($data['console'])) {
-            echo "\n";
+            $consoleRendered = [];
             foreach ($data['console'] as $cMsg) {
-                $text = trim((string)$cMsg);
-                if ($text !== '') {
-                    echo "[!] {$text}\n";
+                $rendered = $this->renderHtmlToAnsi((string)$cMsg);
+                if ($rendered !== '') {
+                    $consoleRendered[] = $rendered;
+                }
+            }
+            if (!empty($consoleRendered)) {
+                echo "\n";
+                foreach ($consoleRendered as $line) {
+                    echo "[!] " . $this->ansiWordwrap($line, 61, "\n    ") . "\n";
                 }
             }
         }
@@ -789,10 +829,10 @@ class InteractiveClient
         echo str_repeat('=', 65) . "\n";
         foreach ($this->inbox as $idx => $msg) {
             $num     = $idx + 1;
-            $sender  = $msg['sender'] ?? 'Unknown';
+            $sender  = $this->renderHtmlToAnsi((string)($msg['sender'] ?? 'Unknown'));
             $time    = $msg['time'] ?? '';
-            $text    = $msg['text'] ?? '';
-            $preview = (mb_strlen($text) > 42) ? (mb_substr($text, 0, 39) . '...') : $text;
+            $text    = (string)($msg['text'] ?? '');
+            $preview = $this->formatAnsiPreview($text, 42);
             echo "  [{$num}] <{$sender}> ({$time}): {$preview}\n";
         }
         echo str_repeat('-', 65) . "\n";
@@ -832,13 +872,15 @@ class InteractiveClient
         $msgId    = (string)($msg['id'] ?? '');
 
         // 1. Printout message
+        $senderRendered = $this->renderHtmlToAnsi((string)($msg['sender'] ?? 'Unknown'));
         echo "\n" . str_repeat('=', 65) . "\n";
-        echo "MESSAGE [{$num}] FROM <{$msg['sender']}> ({$msg['time']})\n";
+        echo "MESSAGE [{$num}] FROM <{$senderRendered}> ({$msg['time']})\n";
         if (!empty($msg['recipient'])) {
-            echo "To: {$msg['recipient']}\n";
+            echo "To: " . $this->renderHtmlToAnsi((string)$msg['recipient']) . "\n";
         }
         echo str_repeat('-', 65) . "\n";
-        echo wordwrap($msg['text'], 65) . "\n";
+        $bodyRendered = $this->renderHtmlToAnsi((string)($msg['text'] ?? ''));
+        echo $this->ansiWordwrap($bodyRendered, 65) . "\n";
         echo str_repeat('=', 65) . "\n";
         echo "[Message dismissed]\n";
 
@@ -875,11 +917,13 @@ class InteractiveClient
             echo "No messages recorded yet.\n";
         } else {
             foreach ($this->messageHistory as $idx => $entry) {
-                $num = str_pad((string)($idx + 1), 3, ' ', STR_PAD_LEFT);
+                $num  = str_pad((string)($idx + 1), 3, ' ', STR_PAD_LEFT);
+                $text = str_replace("\n", ' ', $this->renderHtmlToAnsi((string)($entry['text'] ?? '')));
                 if ($entry['type'] === 'CHAT') {
-                    echo "[{$num} | {$entry['time']}] <{$entry['sender']}> {$entry['text']}\n";
+                    $sender = $this->renderHtmlToAnsi((string)($entry['sender'] ?? 'Chat'));
+                    echo "[{$num} | {$entry['time']}] <{$sender}> {$text}\n";
                 } else {
-                    echo "[{$num} | {$entry['time']}] [SERVER] {$entry['text']}\n";
+                    echo "[{$num} | {$entry['time']}] [SERVER] {$text}\n";
                 }
             }
         }
@@ -920,8 +964,232 @@ class InteractiveClient
         echo str_repeat('=', 65) . "\n";
     }
 
+    /**
+     * Render server/script HTML into terminal ANSI styling while keeping
+     * player-escaped HTML entities (&lt;b&gt;...&lt;/b&gt;) visible as literal text:
+     *  a) <br>, <br/>, </p>, </div> -> \n
+     *  b) genuine <b> / <strong> -> ANSI bold bright highlight
+     *  c) genuine <i> / <em> -> ANSI italic cyan accent
+     *  d) strip remaining unsupported genuine HTML tags
+     *  e) decode HTML entities LAST so escaped player tags print literally
+     *  f) guarantee trailing ANSI reset if any tag was left unclosed
+     */
+    public function renderHtmlToAnsi(string $html, string $baseStyle = '', bool $trim = true): string
+    {
+        if ($html === '') {
+            return '';
+        }
+
+        $str = str_replace(["\r\n", "\r"], "\n", $html);
+
+        // (a) Convert <br>, <br/>, </p>, </div> to \n
+        $str = (string)preg_replace('/<(?:br\b[^>]*\/?|\/p\s*|\/div\s*)>/i', "\n", $str);
+
+        // (b) & (c) Render genuine <b>/<strong> and <i>/<em> to ANSI escape sequences
+        $boldDepth   = 0;
+        $italicDepth = 0;
+
+        $str = (string)preg_replace_callback(
+            '/<(\/?)(b|strong|i|em)(?:\s[^>]*)?>/i',
+            static function (array $m) use (&$boldDepth, &$italicDepth, $baseStyle): string {
+                $isClosing = ($m[1] === '/');
+                $tag       = strtolower($m[2]);
+
+                if ($tag === 'b' || $tag === 'strong') {
+                    $boldDepth = $isClosing ? max(0, $boldDepth - 1) : ($boldDepth + 1);
+                } else {
+                    $italicDepth = $isClosing ? max(0, $italicDepth - 1) : ($italicDepth + 1);
+                }
+
+                if ($boldDepth > 0 && $italicDepth > 0) {
+                    return ($isClosing ? (self::ANSI_RESET . $baseStyle) : '') . self::ANSI_BOLD_ITALIC;
+                }
+                if ($boldDepth > 0) {
+                    return ($isClosing ? (self::ANSI_RESET . $baseStyle) : '') . self::ANSI_BOLD;
+                }
+                if ($italicDepth > 0) {
+                    return ($isClosing ? (self::ANSI_RESET . $baseStyle) : '') . self::ANSI_ITALIC;
+                }
+
+                return self::ANSI_RESET . $baseStyle;
+            },
+            $str
+        );
+
+        // (d) Strip any other unsupported genuine HTML tags
+        $str = strip_tags($str);
+
+        // (e) Decode HTML entities ONLY AFTER tag processing so &lt;b&gt;...&lt;/b&gt; stays literal <b>...</b>
+        $str = html_entity_decode($str, ENT_QUOTES | ENT_HTML5, 'UTF-8');
+
+        if ($trim) {
+            $str = trim($str, " \t\r\n");
+        }
+
+        if ($this->visibleLength($str) === 0) {
+            return '';
+        }
+
+        if ($baseStyle !== '') {
+            $str = $baseStyle . $str;
+        }
+
+        // (f) Always reset ANSI attributes at the end if an HTML tag was left unclosed (or baseStyle active)
+        if (($boldDepth > 0 || $italicDepth > 0 || $baseStyle !== '') && !str_ends_with($str, self::ANSI_RESET)) {
+            $str .= self::ANSI_RESET;
+        }
+
+        return $str;
+    }
+
+    public function stripAnsi(string $text): string
+    {
+        return (string)preg_replace('/\033\[[0-9;]*m/', '', $text);
+    }
+
+    public function visibleLength(string $text): int
+    {
+        $plain = $this->stripAnsi($text);
+        return function_exists('mb_strlen') ? mb_strlen($plain, 'UTF-8') : strlen($plain);
+    }
+
+    /**
+     * Word-wrap text while ignoring zero-width ANSI escape codes when measuring line width.
+     */
+    public function ansiWordwrap(string $text, int $width = 65, string $break = "\n"): string
+    {
+        if ($text === '' || $width < 1) {
+            return $text;
+        }
+
+        $lines  = explode("\n", $text);
+        $output = [];
+
+        foreach ($lines as $line) {
+            if ($this->visibleLength($line) <= $width) {
+                $output[] = $line;
+                continue;
+            }
+
+            $tokens      = preg_split('/( +)/', $line, -1, PREG_SPLIT_DELIM_CAPTURE) ?: [$line];
+            $wrapped     = [];
+            $currentLine = '';
+            $currentLen  = 0;
+            $pendingSp   = '';
+            $startIdx    = 0;
+
+            // Preserve intentional leading spaces at column 0 of the original line
+            if (count($tokens) >= 2 && $tokens[0] === '' && str_starts_with($tokens[1], ' ')) {
+                $currentLine = $tokens[1];
+                $currentLen  = strlen($tokens[1]);
+                $startIdx    = 2;
+            }
+
+            $count = count($tokens);
+            for ($i = $startIdx; $i < $count; $i++) {
+                $tok = $tokens[$i];
+                if ($tok === '') {
+                    continue;
+                }
+
+                if ($tok[0] === ' ' && trim($tok, ' ') === '') {
+                    $pendingSp .= $tok;
+                    continue;
+                }
+
+                $wordLen = $this->visibleLength($tok);
+
+                if ($currentLen === 0) {
+                    $currentLine .= $tok;
+                    $currentLen   = $wordLen;
+                    $pendingSp    = '';
+                    continue;
+                }
+
+                $spLen = strlen($pendingSp);
+                if ($wordLen === 0) {
+                    if ($currentLen + $spLen <= $width) {
+                        $currentLine .= $pendingSp . $tok;
+                        $currentLen  += $spLen;
+                    } else {
+                        $wrapped[]   = $currentLine;
+                        $currentLine = $tok;
+                        $currentLen  = 0;
+                    }
+                    $pendingSp = '';
+                    continue;
+                }
+
+                if ($currentLen + $spLen + $wordLen <= $width) {
+                    $currentLine .= $pendingSp . $tok;
+                    $currentLen  += $spLen + $wordLen;
+                } else {
+                    $wrapped[]   = $currentLine;
+                    $currentLine = $tok;
+                    $currentLen  = $wordLen;
+                }
+                $pendingSp = '';
+            }
+
+            if ($currentLine !== '' || empty($wrapped)) {
+                $wrapped[] = $currentLine;
+            }
+
+            $output[] = implode($break, $wrapped);
+        }
+
+        $result = implode($break, $output);
+        if (str_contains($result, "\033[") && !str_ends_with($result, self::ANSI_RESET)) {
+            // If the last ANSI sequence wasn't a reset (e.g. unclosed tag passed directly), append reset
+            $lastEscPos = strrpos($result, "\033[");
+            if ($lastEscPos !== false && substr($result, $lastEscPos, 4) !== self::ANSI_RESET) {
+                $result .= self::ANSI_RESET;
+            }
+        }
+
+        return $result;
+    }
+
+    /**
+     * Render HTML to single-line ANSI preview truncated to $maxVisible visible columns.
+     */
+    protected function formatAnsiPreview(string $html, int $maxVisible = 42): string
+    {
+        $rendered   = $this->renderHtmlToAnsi($html);
+        $singleLine = (string)preg_replace('/\s+/', ' ', $rendered);
+
+        if ($this->visibleLength($singleLine) <= $maxVisible) {
+            return $singleLine;
+        }
+
+        $limit = max(1, $maxVisible - 3);
+        preg_match_all('/\033\[[0-9;]*m|./us', $singleLine, $matches);
+
+        $out      = '';
+        $visCount = 0;
+        $hasAnsi  = false;
+        foreach ($matches[0] as $piece) {
+            if (str_starts_with($piece, "\033[")) {
+                $out    .= $piece;
+                $hasAnsi = true;
+                continue;
+            }
+            if ($visCount >= $limit) {
+                break;
+            }
+            $out .= $piece;
+            $visCount++;
+        }
+
+        return $out . ($hasAnsi ? self::ANSI_RESET : '') . '...';
+    }
+
     protected function sendPayload(array $payload): array
     {
+        if (!array_key_exists('html_tolerant', $payload) && strtolower((string)($payload['cmd'] ?? '')) !== 'html') {
+            $payload['html_tolerant'] = $this->htmlTolerant;
+        }
+
         $resp = $this->httpPostJson($payload);
 
         if (($resp['http_code'] ?? 200) === 503 || ($resp['data']['status'] ?? '') === 'lock_busy') {
