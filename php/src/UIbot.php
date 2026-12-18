@@ -425,10 +425,18 @@ class UIbot extends UIjson
         $imgObj = $room->getImageForFacing($player->facing ?? 'N');
         $sceneImg = $imgObj ? $imgObj->src : null;
 
+        $focusObj = $player->focus ?? null;
+        $showContainerDesc = (
+            $focusObj === null
+            || $focusObj === $activeContainer
+            || $focusObj === $room
+            || !$focusObj->isAccessibleFrom($player)
+        );
+
         return [
             'id'                => $activeContainer->id,
             'name'              => $activeContainer->name,
-            'description'       => $activeContainer->evalDescription($player),
+            'description'       => $showContainerDesc ? $activeContainer->evalDescription($player) : '',
             'image'             => ($isInsideVehicle && !empty($activeContainer->innerImage?->src)) ? $activeContainer->innerImage->src : $sceneImg,
             'facing'            => $player->facing ?? 'N',
             'has_several_faces' => !$isInsideVehicle && $room->hasSeveralFaces(),

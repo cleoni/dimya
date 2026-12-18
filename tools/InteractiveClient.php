@@ -48,8 +48,9 @@ class InteractiveClient
     protected array $inventoryItems = [];
     protected bool $hasInventorySnapshot = false;
 
-    // Latest player stats and room image URL
+    // Latest player stats, current room ID, and room image URL
     protected array $playerStats = [];
+    protected string $currentRoomId = '';
     protected string $currentRoomImage = '';
 
     // Debug flag to print raw backend responses
@@ -488,6 +489,7 @@ class InteractiveClient
 
         $room = $data['room'] ?? null;
         if (!is_array($room)) {
+            $this->currentRoomId    = '';
             $this->currentRoomImage = '';
             $this->roomCharacters   = [];
             $this->roomItems        = [];
@@ -537,6 +539,20 @@ class InteractiveClient
             }
         }
 
+        $prevRoomId = $this->currentRoomId;
+        $newRoomId  = (string)($room['id'] ?? '');
+        $this->currentRoomId = $newRoomId;
+
+        // Determine if this turn is an object/character inspection ("look <target>") in the same room
+        $execCmd   = strtolower(trim((string)($data['command']['cmd'] ?? '')));
+        $execParam = trim((string)($data['command']['param'] ?? ($data['command']['arg0'] ?? '')));
+        $isObjectLookInSameRoom = (
+            ($execCmd === 'look' || $execCmd === 'click')
+            && $execParam !== ''
+            && strcasecmp($execParam, $newRoomId) !== 0
+            && ($prevRoomId === '' || $newRoomId === $prevRoomId)
+        );
+
         // 1. First, Room Name & Facing
         $roomName = (string)($room['name'] ?? 'Unknown Area');
         $facing   = (string)($room['facing'] ?? ($data['facing'] ?? ''));
@@ -544,8 +560,8 @@ class InteractiveClient
         $panoStr  = !empty($room['has_several_faces']) ? ' (360)' : '';
         echo "=== {$roomName}{$tagStr}{$panoStr} ===\n";
 
-        // 2. Second, Room description
-        if (!empty($room['description'])) {
+        // 2. Second, Room description (omitted when looking at a specific character/object)
+        if (!$isObjectLookInSameRoom && !empty($room['description'])) {
             $descRendered = $this->renderHtmlToAnsi((string)$room['description']);
             if ($descRendered !== '') {
                 echo $this->ansiWordwrap($descRendered, 65) . "\n";
