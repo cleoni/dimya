@@ -6828,7 +6828,7 @@ DXW;
         $jbConsole = implode("\n", $uwPlayer->drainConsole());
         assertTest(!str_contains($jbConsole, 'juke-box is open'), "Looking at jukebox does NOT display 'juke-box is open'");
         assertTest(str_contains($jbConsole, '-- juke-box --'), "Looking at jukebox displays '-- juke-box --'");
-        assertTest(str_contains($jbConsole, "Situation\nCredits: 5"), "Looking at jukebox displays Situation and Credits: 5");
+        assertTest(str_contains($jbConsole, '<em>' . \Dimx\I18n::t("Situation") . "</em>\nCredits: <b>5</b>"), "Looking at jukebox displays <em>Situation</em> and Credits: <b>5</b>");
         assertTest(!str_contains($jbConsole, 'contents:'), "Looking at jukebox does NOT display lowercase property 'contents'");
 
         // Verify cmd=look on Link w13b in room B does NOT display 'is open.'
@@ -6860,21 +6860,21 @@ DXW;
         $uwEngine->executeCommandAction($uwW, $uwPlayer, 'look', 'guard_look_81', '');
         $npcConsole = implode("\n", $uwPlayer->drainConsole());
         assertTest(str_contains($npcConsole, '-- Guardiano --'), "Looking at Character displays '-- Guardiano --'");
-        assertTest(str_contains($npcConsole, "Situation\nHealth: 100"), "Looking at Character displays Situation and capitalized Health: 100");
+        assertTest(str_contains($npcConsole, '<em>' . \Dimx\I18n::t("Situation") . "</em>\nHealth: <b>100</b>"), "Looking at Character displays <em>Situation</em> and capitalized Health: <b>100</b>");
         assertTest(!str_contains($npcConsole, 'EmptyAttr'), "Looking at Character omits empty-string attribute 'EmptyAttr'");
         assertTest(!str_contains($npcConsole, 'secret:'), "Looking at Character omits lowercase property 'secret'");
         assertTest(str_contains($npcConsole, "Carrying:\n"), "Looking at Character displays 'Carrying:' header");
         assertTest(str_contains($npcConsole, 'Spada di ferro') && str_contains($npcConsole, 'sword.gif'), "Looking at Character displays carried item 1 with icon");
         assertTest(str_contains($npcConsole, 'Scudo') && str_contains($npcConsole, 'shield.gif'), "Looking at Character displays carried item 2 with icon");
         assertTest(!str_contains($npcConsole, 'Segreto'), "Looking at Character omits hidden carried item");
-        $sitPos = strpos($npcConsole, 'Situation');
-        $carPos = strpos($npcConsole, 'Carrying:');
+        $sitPos = strpos($npcConsole, '<em>' . \Dimx\I18n::t("Situation") . '</em>');
+        $carPos = strpos($npcConsole, \Dimx\I18n::t("Carrying:"));
         assertTest($sitPos !== false && $carPos !== false && $carPos > $sitPos, "Carrying: appears after Situation");
         $npcLook->setProperty('__clearinfo', true);
         $uwPlayer->clientConsole = [];
         $uwEngine->executeCommandAction($uwW, $uwPlayer, 'look', 'guard_look_81', '');
         $npcClearedConsole = implode("\n", $uwPlayer->drainConsole());
-        assertTest(!str_contains($npcClearedConsole, 'Situation'), "Looking at Character with __clearinfo=true skips Situation properties");
+        assertTest(!str_contains($npcClearedConsole, \Dimx\I18n::t("Situation")), "Looking at Character with __clearinfo=true skips Situation properties");
         assertTest(!str_contains($npcClearedConsole, 'Carrying:'), "Looking at Character with __clearinfo=true skips Carrying list");
         assertTest(!$npcLook->getProperty('__clearinfo'), "__clearinfo flag is cleared after look");
 
@@ -9667,6 +9667,18 @@ if (shouldRun(84)) {
     assertTest(
         ($pBob->messagesQueue[0]['text'] ?? '') === 'La corona è stata lasciata in <b>sala del trono</b>.',
         'Script-originated postChatMessage preserves legitimate .dxw HTML markup'
+    );
+
+    // 5. Looking at a character formats Situation in <em>...</em> and attributes as attr: <b>value</b>
+    $pBob->setProperty('Health', 85);
+    $pBob->setProperty('Class', 'Warrior');
+    $pAlice->clientConsole = [];
+    $secEngine->executeCommandAction($secWorld, $pAlice, 'look', 'p_bob', '');
+    $lookCharConsole = implode("\n", $pAlice->drainConsole());
+    $expectedSitHeader = '<em>' . \Dimx\I18n::t('Situation') . '</em>';
+    assertTest(
+        str_contains($lookCharConsole, $expectedSitHeader . "\nHealth: <b>85</b>\nClass: <b>Warrior</b>"),
+        'Looking at character prints <em>Situation</em> and each attribute as attr: <b>value</b>'
     );
 }
 

@@ -1509,11 +1509,11 @@ class GameEngine
                                             if ($valDisplay === '') {
                                                 continue;
                                             }
-                                            $propLines[] = htmlspecialchars($propKey) . ': ' . htmlspecialchars($valDisplay);
+                                            $propLines[] = htmlspecialchars($propKey) . ': <b>' . htmlspecialchars($valDisplay) . '</b>';
                                         }
                                     }
                                     if (!empty($propLines)) {
-                                        $player->display(I18n::t("Situation") . "\n" . implode("\n", $propLines));
+                                        $player->display('<em>' . I18n::t("Situation") . "</em>\n" . implode("\n", $propLines));
                                     }
                                     if ($targetObj->isaCharacter()) {
                                         $carryingLinks = $this->formatConsoleItemLinks($world, $player, $targetObj->getContents(true), true);
