@@ -64,6 +64,34 @@ class UIc64 extends UIbot
     public const ITEM_FLAG_OPEN             = 0x02;
     public const ITEM_FLAG_INSIDE_CONTAINER = 0x04;
 
+    /** Commodore PETSCII foreground color control bytes */
+    public const PETSCII_WHT  = "\x05"; // White
+    public const PETSCII_RED  = "\x1C"; // Red
+    public const PETSCII_GRN  = "\x1E"; // Green
+    public const PETSCII_BLU  = "\x1F"; // Blue
+    public const PETSCII_BLK  = "\x90"; // Black
+    public const PETSCII_LRED = "\x96"; // Light Red (C64)
+    public const PETSCII_LGRN = "\x99"; // Light Green (C64)
+    public const PETSCII_LGRY = "\x9B"; // Light Grey (C64)
+    public const PETSCII_PUR  = "\x9C"; // Purple
+    public const PETSCII_YEL  = "\x9E"; // Yellow
+    public const PETSCII_CYN  = "\x9F"; // Cyan
+
+    /** Complete set of 16 Commodore PETSCII color control bytes (disjoint from printable PETSCII) */
+    public const PETSCII_COLOR_BYTES = "\x05\x1C\x1E\x1F\x81\x90\x95\x96\x97\x98\x99\x9A\x9B\x9C\x9E\x9F";
+
+    /** Prose section identifiers for platform/section-aware PETSCII color mapping */
+    public const SECTION_PLAIN   = '';
+    public const SECTION_DESC    = 'desc';
+    public const SECTION_CONSOLE = 'console';
+    public const SECTION_MSGS    = 'msgs';
+    public const SECTION_ERROR   = 'error';
+
+    /** Internal 7-bit style sentinels used between HTML tag parsing and PETSCII encoding */
+    private const SENTINEL_NORM   = "\x01";
+    private const SENTINEL_BOLD   = "\x02";
+    private const SENTINEL_ITALIC = "\x03";
+
     /** UTF-8 -> 7-bit printable ASCII transliteration map (§6 Step 2) */
     private const UTF8_TRANSLIT = [
         'à' => 'a', 'á' => 'a', 'â' => 'a', 'ã' => 'a', 'ä' => 'a', 'å' => 'a', 'æ' => 'ae',
@@ -246,11 +274,14 @@ class UIc64 extends UIbot
         $maxPayload = $this->getMaxPayload();
         $flags      = ($extraFlags & 0x07) | ($useAscii ? self::FLAG_ENC_ASCII : 0);
 
-        $consoleBytes = $this->encodeString($consoleMessage, true, $useAscii);
+        $section = ($status === self::STATUS_ERROR) ? self::SECTION_ERROR : self::SECTION_CONSOLE;
+        $normalColor = $useAscii ? '' : $this->getSectionPalette($section)['normal'];
+
+        $consoleBytes = $this->encodeString($consoleMessage, true, $useAscii, $section);
         $maxConsoleLen = max(0, $maxPayload - self::HEADER_SIZE - 2);
         if (strlen($consoleBytes) > $maxConsoleLen) {
             $flags |= self::FLAG_TRUNCATED;
-            $consoleBytes = self::truncateConsoleBytes($consoleBytes, $maxConsoleLen);
+            $consoleBytes = self::truncateConsoleBytes($consoleBytes, $maxConsoleLen, $normalColor);
         }
 
         $secConsole = self::packL16($consoleBytes);
@@ -333,9 +364,12 @@ class UIc64 extends UIbot
             $rawMessages[] = (string)$context['error'];
         }
 
+        $consoleSection = ($status === self::STATUS_ERROR) ? self::SECTION_ERROR : self::SECTION_CONSOLE;
+        $consoleNormal  = $useAscii ? '' : $this->getSectionPalette($consoleSection)['normal'];
+
         $consoleLines = [];
         foreach ($rawMessages as $line) {
-            $encodedLine = $this->encodeString((string)$line, true, $useAscii);
+            $encodedLine = $this->encodeString((string)$line, true, $useAscii, $consoleSection);
             if ($encodedLine !== '') {
                 $consoleLines[] = $encodedLine;
             }
@@ -353,7 +387,7 @@ class UIc64 extends UIbot
             $maxConsoleLen = max(0, $maxPayload - self::HEADER_SIZE - 2);
             if (strlen($consoleBytes) > $maxConsoleLen) {
                 $flags |= self::FLAG_TRUNCATED;
-                $consoleBytes = self::truncateConsoleBytes($consoleBytes, $maxConsoleLen);
+                $consoleBytes = self::truncateConsoleBytes($consoleBytes, $maxConsoleLen, $consoleNormal);
             }
             $secConsole = self::packL16($consoleBytes);
             $payloadLen = self::HEADER_SIZE + strlen($secConsole);
@@ -416,7 +450,7 @@ class UIc64 extends UIbot
             $roomIdBytes   = self::clampL8($this->encodeString((string)($roomSnapshot['id'] ?? ''), false, $useAscii));
             $roomNameBytes = self::clampL8($this->encodeString((string)($roomSnapshot['name'] ?? ''), false, $useAscii));
             $imageUrlBytes = self::clampL8($this->encodeString($rawImageUrl, false, $useAscii));
-            $roomDescBytes = $this->encodeString((string)($roomSnapshot['description'] ?? ''), true, $useAscii);
+            $roomDescBytes = $this->encodeString((string)($roomSnapshot['description'] ?? ''), true, $useAscii, self::SECTION_DESC);
         }
 
         // Section 3 records (Exits)
@@ -557,7 +591,7 @@ class UIc64 extends UIbot
             $truncated = true;
             $excess = $currentLen - $maxPayload;
             $allowed = max(0, strlen($consoleBytes) - $excess);
-            $consoleBytes = self::truncateConsoleBytes($consoleBytes, $allowed);
+            $consoleBytes = self::truncateConsoleBytes($consoleBytes, $allowed, $consoleNormal);
             $currentLen = $calcPayloadLen();
         }
 
@@ -566,7 +600,8 @@ class UIc64 extends UIbot
             $truncated = true;
             $excess = $currentLen - $maxPayload;
             $allowed = max(0, strlen($roomDescBytes) - $excess);
-            $roomDescBytes = self::truncateDescBytes($roomDescBytes, $allowed);
+            $descNormal = $useAscii ? '' : $this->getSectionPalette(self::SECTION_DESC)['normal'];
+            $roomDescBytes = self::truncateDescBytes($roomDescBytes, $allowed, $descNormal);
             $currentLen = $calcPayloadLen();
         }
 
@@ -684,50 +719,132 @@ class UIc64 extends UIbot
     }
 
     /**
-     * Sanitize UTF-8/HTML text and encode to C64 lowercase-mode PETSCII (CHR$(14)) per §6.
+     * Return the PETSCII foreground color palette ('normal', 'bold', 'italic') for a prose section on C64.
+     * C64 text mode runs on a Black background ($D021 = 0) with Cyan room descriptions, Yellow console,
+     * White inbox messages, and Red error text.
+     *
+     * @return array{normal: string, bold: string, italic: string}
      */
-    public function encodePetscii(string $utf8, bool $multiline = false): string
+    protected function getSectionPalette(string $section): array
     {
-        return $this->encodeString($utf8, $multiline, false);
+        return match ($section) {
+            self::SECTION_DESC => [
+                'normal' => self::PETSCII_CYN,
+                'bold'   => self::PETSCII_WHT,
+                'italic' => self::PETSCII_LGRN,
+            ],
+            self::SECTION_MSGS => [
+                'normal' => self::PETSCII_WHT,
+                'bold'   => self::PETSCII_YEL,
+                'italic' => self::PETSCII_LGRN,
+            ],
+            self::SECTION_ERROR => [
+                'normal' => self::PETSCII_RED,
+                'bold'   => self::PETSCII_WHT,
+                'italic' => self::PETSCII_YEL,
+            ],
+            default => [
+                'normal' => self::PETSCII_YEL,
+                'bold'   => self::PETSCII_WHT,
+                'italic' => self::PETSCII_LGRN,
+            ],
+        };
     }
 
     /**
-     * Sanitize UTF-8/HTML text and encode to either C64 PETSCII or safe 7-bit ASCII (§6).
+     * Sanitize UTF-8/HTML text and encode to C64 lowercase-mode PETSCII (CHR$(14)) per §6.
      */
-    public function encodeString(string $utf8, bool $multiline = false, bool $useAscii = false): string
+    public function encodePetscii(string $utf8, bool $multiline = false, ?string $section = null): string
     {
-        $ascii = self::sanitizeToAscii($utf8, $multiline);
+        return $this->encodeString($utf8, $multiline, false, $section);
+    }
+
+    /**
+     * Sanitize UTF-8/HTML text and encode to either C64/VIC-20 PETSCII or safe 7-bit ASCII (§6).
+     */
+    public function encodeString(string $utf8, bool $multiline = false, bool $useAscii = false, ?string $section = null): string
+    {
+        $resolvedSection = $section ?? ($multiline ? self::SECTION_CONSOLE : self::SECTION_PLAIN);
+        $emitStyles = (!$useAscii && $multiline && $resolvedSection !== self::SECTION_PLAIN);
+
+        $ascii = self::sanitizeToAscii($utf8, $multiline, $emitStyles);
         if ($useAscii) {
             return self::filterSafeAscii($ascii, $multiline);
         }
-        return self::asciiToPetscii($ascii, $multiline);
+
+        $palette = $emitStyles ? $this->getSectionPalette($resolvedSection) : null;
+        return self::asciiToPetscii($ascii, $multiline, $palette);
     }
 
     /**
-     * §6 Step 1 & Step 2: Strip HTML, decode entities, normalize whitespace, and transliterate UTF-8 to 7-bit ASCII.
+     * §6 Step 1 & Step 2: Process genuine HTML tags BEFORE entity decoding so player-escaped
+     * entities (&lt;b&gt;...&lt;/b&gt;) are never interpreted as tags and never stripped,
+     * then decode entities, normalize whitespace, and transliterate UTF-8 to 7-bit ASCII.
      */
-    public static function sanitizeToAscii(string $utf8, bool $multiline = false): string
+    public static function sanitizeToAscii(string $utf8, bool $multiline = false, bool $emitStyleSentinels = false): string
     {
         if ($utf8 === '') {
             return '';
         }
 
-        // Step 1.1: Convert block/line-break tags to \n
-        $str = (string)preg_replace('/<br\s*\/?>|<\/(?:p|div|li)\s*>/i', "\n", $utf8);
+        // Strip any raw sentinel bytes (0x01..0x03) from untrusted/raw input first
+        $str = str_replace([self::SENTINEL_NORM, self::SENTINEL_BOLD, self::SENTINEL_ITALIC], '', $utf8);
 
-        // Step 1.2: Strip remaining HTML tags
+        // Step 1.1: Convert genuine block/line-break tags to \n
+        $str = (string)preg_replace('/<br\s*\/?>|<\/(?:p|div|li)\s*>/i', "\n", $str);
+
+        // Step 1.2: Convert genuine <b>/<strong> and <i>/<em> tags into 7-bit style sentinels
+        // (only in native PETSCII multiline prose; skipped in 7-bit ASCII mode and single-line L8 tokens)
+        if ($emitStyleSentinels) {
+            $stack = [];
+            $str = (string)preg_replace_callback(
+                '/<(\/?)(b|strong|i|em)(?:\s[^<>]*)?>/i',
+                static function (array $m) use (&$stack): string {
+                    $isClose = ($m[1] === '/');
+                    $tag = strtolower($m[2]);
+                    $style = ($tag === 'b' || $tag === 'strong')
+                        ? self::SENTINEL_BOLD
+                        : self::SENTINEL_ITALIC;
+
+                    if (!$isClose) {
+                        $stack[] = $style;
+                        return $style;
+                    }
+
+                    if (empty($stack)) {
+                        return '';
+                    }
+                    for ($idx = count($stack) - 1; $idx >= 0; $idx--) {
+                        if ($stack[$idx] === $style) {
+                            array_splice($stack, $idx, 1);
+                            break;
+                        }
+                    }
+                    return empty($stack) ? self::SENTINEL_NORM : (string)end($stack);
+                },
+                $str
+            );
+            if (!empty($stack)) {
+                $str .= self::SENTINEL_NORM;
+            }
+        }
+
+        // Step 1.3: Strip all remaining genuine HTML tags BEFORE decoding HTML entities
         $str = strip_tags($str);
 
-        // Step 1.3: Decode HTML entities
+        // Step 1.4: ONLY NOW decode HTML entities so player-escaped &lt;b&gt;...&lt;/b&gt; remains literal
         $str = html_entity_decode($str, ENT_QUOTES | ENT_HTML5, 'UTF-8');
 
         // Step 2: Transliterate common UTF-8 accented & typographic characters
         $str = strtr($str, self::UTF8_TRANSLIT);
 
-        // Step 1.4: Normalize line endings & tabs
+        // Step 1.5: Normalize line endings & tabs
         $str = str_replace(["\r\n", "\r"], "\n", $str);
         $str = str_replace("\t", ' ', $str);
         $str = trim($str);
+        if ($emitStyleSentinels && $str !== '') {
+            $str = (string)preg_replace('/^([\x01-\x03]+)[ \n]+|[ \n]+([\x01-\x03]+)$/', '$1$2', $str);
+        }
 
         if (!$multiline) {
             $str = str_replace("\n", ' ', $str);
@@ -747,55 +864,94 @@ class UIc64 extends UIbot
     }
 
     /**
-     * §6 Step 3: Convert 7-bit ASCII string into C64 lowercase-mode PETSCII (CHR$(14)),
-     * strictly omitting any control codes except CR ($0D) in multiline text.
+     * §6 Step 3: Convert 7-bit ASCII string into C64/VIC-20 lowercase-mode PETSCII (CHR$(14)),
+     * mapping '"' to '\'' to prevent KERNAL CHROUT ($FFD2) Quote Mode ($D4) from corrupting
+     * PETSCII color codes, and emitting only authorized style color codes + CR ($0D).
+     *
+     * @param array{normal: string, bold: string, italic: string}|null $palette
      */
-    public static function asciiToPetscii(string $ascii, bool $multiline = false): string
+    public static function asciiToPetscii(string $ascii, bool $multiline = false, ?array $palette = null): string
     {
         $len = strlen($ascii);
         if ($len === 0) {
             return '';
         }
 
+        $hasPalette   = ($palette !== null);
+        $normColor    = $hasPalette ? $palette['normal'] : '';
+        $boldColor    = $hasPalette ? $palette['bold'] : '';
+        $italicColor  = $hasPalette ? $palette['italic'] : '';
+        $activeColor  = $normColor;
+        $pendingColor = $normColor;
+
         $out = '';
         for ($i = 0; $i < $len; $i++) {
             $b = ord($ascii[$i]);
 
+            if ($hasPalette && $b >= 0x01 && $b <= 0x03) {
+                $pendingColor = match ($b) {
+                    0x02    => $boldColor,
+                    0x03    => $italicColor,
+                    default => $normColor,
+                };
+                continue;
+            }
+
             if ($b === 0x0A) {
                 if ($multiline) {
+                    if ($hasPalette && $pendingColor === $normColor && $activeColor !== $normColor) {
+                        $out .= $normColor;
+                        $activeColor = $normColor;
+                    }
                     $out .= "\x0D";
                 }
                 continue;
             }
 
-            if ($b >= 0x20 && $b <= 0x40) {
+            $mapped = null;
+            if ($b === 0x22) {
+                // '"' -> '\'' so KERNAL CHROUT ($FFD2) never enters Quote Mode ($D4)
+                $mapped = "'";
+            } elseif ($b >= 0x20 && $b <= 0x40) {
                 // Space, digits, standard punctuation, '@'
-                $out .= chr($b);
+                $mapped = chr($b);
             } elseif ($b >= 0x41 && $b <= 0x5A) {
                 // Uppercase A-Z -> $C1-$DA
-                $out .= chr($b + 0x80);
+                $mapped = chr($b + 0x80);
             } elseif ($b === 0x5B || $b === 0x5D || $b === 0x5E || $b === 0x5F) {
                 // '[', ']', '^', '_' (0x5F preserved for Meatloaf '_' round-trip)
-                $out .= chr($b);
+                $mapped = chr($b);
             } elseif ($b === 0x5C) {
                 // '\' -> '/'
-                $out .= '/';
+                $mapped = '/';
             } elseif ($b === 0x60) {
                 // '`' -> '\''
-                $out .= "'";
+                $mapped = "'";
             } elseif ($b >= 0x61 && $b <= 0x7A) {
                 // Lowercase a-z -> $41-$5A
-                $out .= chr($b - 0x20);
+                $mapped = chr($b - 0x20);
             } elseif ($b === 0x7B) {
-                $out .= '(';
+                $mapped = '(';
             } elseif ($b === 0x7C) {
-                $out .= '/';
+                $mapped = '/';
             } elseif ($b === 0x7D) {
-                $out .= ')';
+                $mapped = ')';
             } elseif ($b === 0x7E) {
-                $out .= '-';
+                $mapped = '-';
+            }
+
+            if ($mapped !== null) {
+                if ($hasPalette && $pendingColor !== $activeColor) {
+                    $out .= $pendingColor;
+                    $activeColor = $pendingColor;
+                }
+                $out .= $mapped;
             }
             // All other control/non-printable bytes are omitted
+        }
+
+        if ($hasPalette && $activeColor !== $normColor) {
+            $out .= $normColor;
         }
 
         return $out;
@@ -904,9 +1060,27 @@ class UIc64 extends UIbot
     }
 
     /**
-     * Truncate console bytes keeping the tail (most recent lines), prefixed with '...' when space permits (§4.2.1).
+     * Determine the active PETSCII foreground color at the end of a byte slice.
      */
-    protected static function truncateConsoleBytes(string $bytes, int $maxLen): string
+    protected static function scanActivePetsciiColor(string $bytes, string $initialColor): string
+    {
+        $active = $initialColor;
+        $len = strlen($bytes);
+        for ($i = 0; $i < $len; $i++) {
+            $ch = $bytes[$i];
+            if (str_contains(self::PETSCII_COLOR_BYTES, $ch)) {
+                $active = $ch;
+            }
+        }
+        return $active;
+    }
+
+    /**
+     * Truncate console bytes keeping the tail (most recent lines), prefixed with '...' when space permits (§4.2.1).
+     * When $normalColor is provided (PETSCII mode), preserves mid-span color after '...' when space allows
+     * and guarantees the truncated result never ends with an unclosed non-normal color.
+     */
+    protected static function truncateConsoleBytes(string $bytes, int $maxLen, string $normalColor = ''): string
     {
         if ($maxLen <= 0) {
             return '';
@@ -914,16 +1088,60 @@ class UIc64 extends UIbot
         if (strlen($bytes) <= $maxLen) {
             return $bytes;
         }
-        if ($maxLen >= 4) {
+        if ($maxLen < 4) {
+            return substr('...', 0, $maxLen);
+        }
+        if ($normalColor === '') {
             return '...' . substr($bytes, -($maxLen - 3));
         }
-        return substr('...', 0, $maxLen);
+
+        $totalLen = strlen($bytes);
+        $cut = $totalLen - ($maxLen - 3);
+        $colorBeforeCut = self::scanActivePetsciiColor(substr($bytes, 0, $cut), $normalColor);
+        $tail = substr($bytes, $cut);
+
+        // If the cut landed inside a bold/italic span and the first kept byte isn't already a color code,
+        // reserve 1 byte to re-open that span right after '...' (provided >= 1 visible tail byte remains).
+        if ($colorBeforeCut !== $normalColor && $maxLen >= 6) {
+            $cut2 = $totalLen - ($maxLen - 4);
+            $colorBeforeCut2 = self::scanActivePetsciiColor(substr($bytes, 0, $cut2), $normalColor);
+            $tail2 = substr($bytes, $cut2);
+            if ($colorBeforeCut2 !== $normalColor && $tail2 !== '' && !str_contains(self::PETSCII_COLOR_BYTES, $tail2[0])) {
+                $candidate = '...' . $colorBeforeCut2 . $tail2;
+            } else {
+                $candidate = '...' . $tail;
+            }
+        } else {
+            // Strip any leading redundant $normalColor right after '...'
+            $candidate = '...' . ltrim($tail, $normalColor);
+        }
+
+        // Guarantee normal text color is restored at the end even if raw unclosed bytes were supplied
+        $endColor = self::scanActivePetsciiColor($candidate, $normalColor);
+        if ($endColor !== $normalColor) {
+            if ($maxLen === 4) {
+                return '...';
+            }
+            $inner = substr($candidate, 3);
+            while (strlen($inner) > 0 && (3 + strlen($inner) + 1) > $maxLen) {
+                $inner = substr($inner, 1);
+            }
+            $inner = rtrim($inner, self::PETSCII_COLOR_BYTES);
+            $candidate = '...' . $inner;
+            if (self::scanActivePetsciiColor($candidate, $normalColor) !== $normalColor) {
+                $candidate .= $normalColor;
+            }
+        }
+
+        return $candidate;
     }
 
     /**
      * Truncate description bytes keeping the beginning and ending with '...' (§4.2.2).
+     * When $normalColor is provided (PETSCII mode), guarantees any active bold/italic span
+     * is restored to $normalColor before '...' within $maxLen.
      */
-    protected static function truncateDescBytes(string $bytes, int $maxLen): string
+    protected static function truncateDescBytes(string $bytes, int $maxLen, string $normalColor = ''): string
     {
         if ($maxLen <= 0) {
             return '';
@@ -931,10 +1149,30 @@ class UIc64 extends UIbot
         if (strlen($bytes) <= $maxLen) {
             return $bytes;
         }
-        if ($maxLen >= 4) {
+        if ($maxLen < 4) {
+            return substr('...', 0, $maxLen);
+        }
+        if ($normalColor === '') {
             return substr($bytes, 0, $maxLen - 3) . '...';
         }
-        return substr('...', 0, $maxLen);
+
+        $prefix = rtrim(substr($bytes, 0, $maxLen - 3), self::PETSCII_COLOR_BYTES);
+        if (self::scanActivePetsciiColor($prefix, $normalColor) === $normalColor) {
+            return $prefix . '...';
+        }
+
+        if (strlen($prefix) + 4 <= $maxLen) {
+            return $prefix . $normalColor . '...';
+        }
+        if ($maxLen === 4) {
+            return '...';
+        }
+
+        $prefix = rtrim(substr($bytes, 0, $maxLen - 4), self::PETSCII_COLOR_BYTES);
+        if (self::scanActivePetsciiColor($prefix, $normalColor) !== $normalColor) {
+            return $prefix . $normalColor . '...';
+        }
+        return $prefix . '...';
     }
 
     /**
@@ -993,11 +1231,12 @@ class UIc64 extends UIbot
         $maxPayload = $this->getMaxPayload();
         $flags      = ($extraFlags & self::FLAG_WORLD_RESET) | ($useAscii ? self::FLAG_ENC_ASCII : 0);
 
-        $errBytes  = $this->encodeString($message, true, $useAscii);
+        $errNormal = $useAscii ? '' : $this->getSectionPalette(self::SECTION_ERROR)['normal'];
+        $errBytes  = $this->encodeString($message, true, $useAscii, self::SECTION_ERROR);
         $maxErrLen = max(0, $maxPayload - self::MSGS_HEADER_SIZE - 2);
         if (strlen($errBytes) > $maxErrLen) {
             $flags |= self::FLAG_TRUNCATED;
-            $errBytes = self::truncateConsoleBytes($errBytes, $maxErrLen);
+            $errBytes = self::truncateConsoleBytes($errBytes, $maxErrLen, $errNormal);
         }
 
         $secError   = self::packL16($errBytes);
@@ -1091,6 +1330,7 @@ class UIc64 extends UIbot
         $totalCount = min(255, count($allMsgs));
         $candidates = array_slice($allMsgs, 0, static::MAX_MSGS);
 
+        $msgsNormal    = $useAscii ? '' : $this->getSectionPalette(self::SECTION_MSGS)['normal'];
         $packedRecords = [];
         $currentLen    = self::MSGS_HEADER_SIZE;
 
@@ -1107,7 +1347,7 @@ class UIc64 extends UIbot
 
             $idB     = self::clampL8($this->encodeString($rawId, false, $useAscii));
             $senderB = self::clampL8($this->encodeString($rawSender, false, $useAscii));
-            $textB   = $this->encodeString($rawText, true, $useAscii);
+            $textB   = $this->encodeString($rawText, true, $useAscii, self::SECTION_MSGS);
 
             $rec = "\x00" . self::packL8($idB) . self::packL8($senderB) . self::packL16($textB);
 
@@ -1135,7 +1375,7 @@ class UIc64 extends UIbot
                     $fixedPrefixLen = 1 + (1 + strlen($idB)) + (1 + strlen($senderB)) + 2;
                 }
                 $maxTextLen = max(0, $avail - $fixedPrefixLen);
-                $textB = self::truncateDescBytes($textB, $maxTextLen);
+                $textB = self::truncateDescBytes($textB, $maxTextLen, $msgsNormal);
                 $firstRec = "\x00" . self::packL8($idB) . self::packL8($senderB) . self::packL16($textB);
                 if (self::MSGS_HEADER_SIZE + strlen($firstRec) <= $maxPayload) {
                     $packedRecords[] = $firstRec;

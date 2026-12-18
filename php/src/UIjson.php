@@ -429,12 +429,27 @@ class UIjson extends UI
     }
 
     /**
+     * Emit CORS headers for cross-origin JSON / UIbot API clients
+     * (web apps, PWAs, mobile WebViews, and AI-generated frontends).
+     */
+    public static function sendCorsHeaders(): void
+    {
+        if (!headers_sent()) {
+            header('Access-Control-Allow-Origin: *');
+            header('Access-Control-Allow-Methods: POST, GET, OPTIONS');
+            header('Access-Control-Allow-Headers: Content-Type, Accept, X-Session-ID, X-Requested-With');
+            header('Access-Control-Max-Age: 86400');
+        }
+    }
+
+    /**
      * Helper to send JSON response with appropriate headers and HTTP status code.
      */
     protected function sendJson(array $data, int $statusCode = 200): void
     {
         if (!headers_sent()) {
             http_response_code($statusCode);
+            self::sendCorsHeaders();
             header('Content-Type: application/json; charset=utf-8');
         }
         $encoded = json_encode(

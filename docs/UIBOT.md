@@ -34,6 +34,18 @@ Accept: application/json
 ```
 *(Query parameter fallback: `?bot=1` or `?format=json` can also be used if the target platform lacks custom HTTP header support).*
 
+### Cross-Origin (CORS) & Browser / Mobile WebView Support
+`multiplayer.php` natively supports cross-origin browser `fetch()` / XHR clients (React/Vite web apps, PWAs, Lovable/AI-generated frontends, and Android/iOS Capacitor/Cordova WebViews):
+- **Preflight (`OPTIONS`)**: Immediately returns `204 No Content` without starting a PHP session or locking the world.
+- **Response Headers**: All JSON / UIbot responses (`200`, `401`, `503`, `view=players`, `view=hof`, `view=msgs`) include:
+  ```http
+  Access-Control-Allow-Origin: *
+  Access-Control-Allow-Methods: POST, GET, OPTIONS
+  Access-Control-Allow-Headers: Content-Type, Accept, X-Session-ID, X-Requested-With
+  Access-Control-Max-Age: 86400
+  ```
+- Because cross-origin browser requests with `Access-Control-Allow-Origin: *` do not send cookies, browser/WebView clients **must** pass `"session_id"` in the JSON body, query string, or `X-Session-ID` header (see below).
+
 ### Session & Cookie Management
 - The server issues a standard PHP session cookie (`Set-Cookie: PHPSESSID=...`) and also returns `"session_id": "..."` directly inside the top-level JSON response.
 - **The client must store and send back session identity** on every subsequent request via one of:

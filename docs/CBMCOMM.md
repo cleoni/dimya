@@ -285,11 +285,23 @@ Populated from the player's active `Panel::getAvailableCommands()` (including an
 
 When `enc=petscii` (the default), the PHP server converts **all `L8-string` and `L16-string` text** before packing, using the following 4-step pipeline:
 
-### Step 1: HTML Cleanup
-1. Convert `<br>`, `<br/>`, `</p>`, `</div>`, `</li>` to `\n`.
-2. Strip remaining HTML tags with `strip_tags()`.
-3. Decode HTML entities with `html_entity_decode($str, ENT_QUOTES | ENT_HTML5, 'UTF-8')`.
-4. Normalize line endings (`\r\n` and `\r` → `\n`), trim leading/trailing whitespace. For single-line fields (`name`, `id`, `image_url`, `key`, `value`, `cmd`), replace any `\n` with a single space.
+### Step 1: HTML Cleanup & Genuine Style-Tag Extraction (Strict Anti-Spoofing Order)
+1. Strip any raw internal sentinel bytes (`0x01..0x03`) from input.
+2. Convert genuine `<br>`, `<br/>`, `</p>`, `</div>`, `</li>` tags to `\n`.
+3. **In `enc=petscii` multiline prose fields (`room_desc`, `off_console`, and `CBM2` `text` / `off_error`):** convert genuine `<b>` / `<strong>` and `<i>` / `<em>` spans (using a nesting stack, auto-closing any unclosed span at end-of-string) into platform/section PETSCII foreground color codes:
+   - **C64 (`UIc64`, Black background):**
+     - `room_desc`: normal/restore = Cyan (`$9F`), bold = White (`$05`), italic = Light Green (`$99`)
+     - `off_console` (OK): normal/restore = Yellow (`$9E`), bold = White (`$05`), italic = Light Green (`$99`)
+     - `CBM2` `text` (`#msgs`): normal/restore = White (`$05`), bold = Yellow (`$9E`), italic = Light Green (`$99`)
+     - `STATUS_ERROR` / `CBM2` `off_error`: normal/restore = Red (`$1C`), bold = White (`$05`), italic = Yellow (`$9E`)
+   - **VIC-20 (`UIvic20`, White background):**
+     - `room_desc` / `off_console` (OK) / `CBM2` `text`: normal/restore = Blue (`$1F`), bold = Black (`$90`), italic = Purple (`$9C`)
+     - `STATUS_ERROR` / `CBM2` `off_error`: normal/restore = Red (`$1C`), bold = Black (`$90`), italic = Purple (`$9C`)
+   - *(Single-line `L8` fields such as IDs, URLs, names, stats, and command verbs never emit PETSCII color codes; `enc=ascii` mode strips genuine `<b>`/`<i>` without emitting color bytes.)*
+4. Strip all remaining genuine HTML tags with `strip_tags()`.
+5. **Only after all HTML tag processing/stripping is complete**, decode HTML entities with `html_entity_decode($str, ENT_QUOTES | ENT_HTML5, 'UTF-8')`. Player-typed HTML tags (escaped by `GameEngine` on receipt as `&lt;b&gt;...&lt;/b&gt;`) are therefore never treated as tags, never colored, and never stripped — they display literally on screen in normal text color.
+6. Normalize line endings (`\r\n` and `\r` → `\n`) and trim leading/trailing whitespace. For single-line fields (`name`, `id`, `image_url`, `key`, `value`, `cmd`), replace any `\n` with a single space.
+7. Mid-span truncation in `truncateConsoleBytes()` and `truncateDescBytes()` guarantees that any truncated prose field ends restored to its section's normal foreground color within `maxPayload`.
 
 ### Step 2: UTF-8 → Printable ASCII Transliteration
 Map common accented and typographic characters to 7-bit ASCII:
@@ -307,8 +319,9 @@ The C64 client runs in shifted lowercase/uppercase mode (`PRINT CHR$(14)`). Unde
 
 | ASCII Range | Meaning | PETSCII Output | C64 Display (`CHR$(14)`) & Meatloaf Round-Trip |
 |---|---|---|---|
-| `0x0A` (`\n`) | Newline | `0x0D` (CR) | Prints newline (only allowed in `room_desc` and `console_text`) |
-| `0x20–0x40` | Space, digits, punctuation, `@` | **Unchanged** (`0x20–0x40`) | Identical |
+| `0x0A` (`\n`) | Newline | `0x0D` (CR) | Prints newline (only allowed in multiline prose fields) |
+| `0x22` (`"`) | Double quote | **`0x27` (`'`)** | Prevents KERNAL `CHROUT` (`$FFD2`) Quote Mode (`$D4`), which would render PETSCII color codes as reverse-video glyphs |
+| `0x20–0x40` *(except `0x22`)* | Space, digits, punctuation, `@` | **Unchanged** (`0x20–0x40`) | Identical |
 | `0x41–0x5A` | Uppercase `A–Z` | **`byte + 0x80`** (`0xC1–0xDA`) | Prints `A–Z`; Meatloaf sends back as ASCII `A–Z` |
 | `0x5B–0x5D` | `[`, `\`, `]` | `0x5B`, `0x2F` (`/`), `0x5D` | `[` and `]` identical; `\` mapped to `/` |
 | `0x5E` (`^`) | Caret | `0x5E` | Up-arrow |
@@ -318,7 +331,7 @@ The C64 client runs in shifted lowercase/uppercase mode (`PRINT CHR$(14)`). Unde
 | `0x7B–0x7E` | `{`, `|`, `}`, `~` | `(`, `/`, `)`, `-` | Safe printable fallbacks |
 | All other bytes | Control chars | Omitted | Prevents stray C64 cursor/color control codes! |
 
-> **Critical Safety Rule:** Never emit PETSCII control codes (`0x00–0x1F` except `0x0D`, or `0x80–0x9F`, or `0x11/0x13/0x93` cursor/clear codes) inside strings — otherwise a malicious chat/item name could clear or corrupt the C64 screen!
+> **Critical Safety Rule:** Never emit untrusted PETSCII cursor/screen control codes (`0x11/0x12/0x13/0x14`, `0x91/0x92/0x93/0x94`, etc.) inside strings — only server-generated foreground color bytes from genuine `.dxw`/engine `<b>`/`<strong>`/`<i>`/`<em>` spans (in multiline prose) and `0x0D` (CR) are permitted!
 
 ### Step 4: Length Clamping
 For every `L8-string`, clamp byte length to `<= 255` before writing its 1-byte length prefix.
@@ -645,7 +658,7 @@ On a 32K-expanded VIC-20, stock KERNAL sets Start-of-BASIC (`TXTTAB`, `$2B/$2C`)
 | `$this->type` | `'c64'` | `'vic20'` |
 | **Wire bytes `0..1` (PRG Load Header)** | `$00, $8F` (`$8F00` / `36608`) | **`$00, $A0` (`$A000` / `40960`)** |
 | Packet formats & magic | `CBM1` (32-byte header + 8 sections), `CBM2` (16-byte header + up to 10 msgs) | **Identical** (`CBM1`, `CBM2`) |
-| Text encoding (`enc=petscii` default) | Lowercase-mode PETSCII (`CHR$(14)`) | **Identical** (VIC-20 uses the same PETSCII & `CHR$(14)` mapping) |
+| Text encoding (`enc=petscii` default) | Lowercase-mode PETSCII (`CHR$(14)`) + C64 prose colors (`$05`/`$9E` bold, `$99` italic) | Lowercase-mode PETSCII (`CHR$(14)`) + VIC-20 prose colors (`$90` bold, `$9C` italic, `$1F`/`$1C` restore) |
 | Line wrapping | Continuous text (`$0D` on newlines; client wraps) | **Identical** (VIC-20 KERNAL wraps at 22 cols; keeps IDs/URLs intact) |
 | HTTP status codes | Always `200 OK` (errors in `BA + 5`) | **Identical** |
 | Max payload cap | `4,096` bytes (`max` query param `512..4096`) | **Identical** (`4,096` bytes) |

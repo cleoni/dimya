@@ -15,6 +15,17 @@ declare(strict_types=1);
  *  - Presentation logic is decoupled into Dimx\UI (UIhtml and UIjson).
  */
 
+require_once __DIR__ . '/autoload.php';
+
+// Handle CORS preflight requests immediately without starting a PHP session or loading the world
+if (strtoupper((string)($_SERVER['REQUEST_METHOD'] ?? '')) === 'OPTIONS') {
+    \Dimx\UIjson::sendCorsHeaders();
+    if (!headers_sent()) {
+        http_response_code(204);
+    }
+    exit;
+}
+
 if (session_status() === PHP_SESSION_NONE) {
     // Support session ID passed explicitly in query, POST, headers, or JSON body (for constrained clients without cookies)
     $incomingSessionId = (string)($_GET['session_id'] ?? $_GET['PHPSESSID'] ?? $_POST['session_id'] ?? $_POST['PHPSESSID'] ?? $_SERVER['HTTP_X_SESSION_ID'] ?? '');
@@ -32,7 +43,6 @@ if (session_status() === PHP_SESSION_NONE) {
     }
     @session_start();
 }
-require_once __DIR__ . '/autoload.php';
 
 use Dimx\UI;
 use Dimx\UIhtml;
@@ -204,6 +214,7 @@ if (!empty($requestedUser)) {
                 $ui->renderMessagesError(UIc64::STATUS_LOGIN_REQUIRED, 'Player not found.');
                 exit;
             }
+            UIjson::sendCorsHeaders();
             header('Content-Type: application/json; charset=utf-8');
             echo json_encode(['ok' => false, 'error' => 'Player not found'], JSON_UNESCAPED_UNICODE);
             exit;
@@ -261,6 +272,7 @@ if (!empty($requestedUser)) {
             $ui->renderMessagesError(UIc64::STATUS_LOGIN_REQUIRED, 'Player authentication required.');
             exit;
         }
+        UIjson::sendCorsHeaders();
         header('Content-Type: application/json; charset=utf-8');
         echo json_encode(['ok' => false, 'error' => 'Player not specified'], JSON_UNESCAPED_UNICODE);
         exit;
@@ -395,6 +407,7 @@ if ($view === 'msgs') {
         $ui->renderMessages($result);
         exit;
     }
+    UIjson::sendCorsHeaders();
     header('Content-Type: application/json; charset=utf-8');
     header('Cache-Control: no-store');
     $response = [

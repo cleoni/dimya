@@ -86,6 +86,7 @@ $sections = [
     82 => ['title' => 'Testing UIc64 & UIvic20 CBMCOMM v1 Binary Protocol (PRG Header, Offsets, PETSCII/ASCII, Fair-Play, Truncation & Gateway)...', 'keywords' => ['uic64', 'uivic20', 'vic20', 'cbmcomm', 'cbm', 'c64', 'petscii', 'binary']],
     83 => ['title' => 'Testing Multilingual I18n Support (config language, .mo/.po loader, GameEngine, Panel/Ctrl, UIhtml & dimy.po)...', 'keywords' => ['i18n', 'lang', 'language', 'locale', 'gettext', 'mo', 'po', 'multilingual', 'translation']],
     84 => ['title' => 'Testing Player Input HTML Escaping on Receipt (say aloud, directed say, onHear, unknown cmd & script Speak parity)...', 'keywords' => ['xss', 'escape', 'html', 'say', 'chat', 'security', 'onhear']],
+    85 => ['title' => 'Testing UIbot / UIjson CORS Headers & OPTIONS Preflight Handling (204 No Content, No Session Leak, Cookie-less JSON Body Flow)...', 'keywords' => ['cors', 'options', 'preflight', 'uibot', 'uijson', 'origin', 'headers', 'webview']],
 ];
 
 // CLI Options parsing
@@ -8379,12 +8380,12 @@ if (shouldRun(82)) {
     assertTest(strlen($workedWire) === 145, 'Worked example wire length is exactly 145 bytes (2B PRG + 143B payload)');
     assertTest(bin2hex($workedWire) === $expectedHex, 'Worked example matches docs/CBMCOMM.md §7 byte-for-byte');
 
-    // 82c. PETSCII & ASCII sanitization, underscores, HTML tags, accented UTF-8, and control-code safety
+    // 82c. PETSCII & ASCII sanitization, underscores, HTML tags -> PETSCII colors, '"' -> '\'' quote-mode safety, accented UTF-8, and control-code safety
     $dirtyText = "<b>Café &amp; Résumé</b><br/>Key: key_brass\x13\x93 — “Hello” `world` {ok}|~\\";
     $petsciiEncoded = $uiC64->encodePetscii($dirtyText, true);
     assertTest(
-        !str_contains($petsciiEncoded, "\x13") && !str_contains($petsciiEncoded, "\x93"),
-        'PETSCII encoder strips dangerous C64 cursor/clear-screen control codes (0x13, 0x93)'
+        !str_contains($petsciiEncoded, "\x13") && !str_contains($petsciiEncoded, "\x93") && !str_contains($petsciiEncoded, '"'),
+        'PETSCII encoder strips dangerous C64 cursor/clear-screen control codes (0x13, 0x93) and maps " to \' to avoid KERNAL Quote Mode ($D4)'
     );
     assertTest(
         str_contains($petsciiEncoded, "\x5F"),
@@ -8392,8 +8393,8 @@ if (shouldRun(82)) {
     );
     $roundTripped = $petsciiToAscii($petsciiEncoded);
     assertTest(
-        $roundTripped === "Cafe & Resume\nKey: key_brass - \"Hello\" 'world' (ok)/-/",
-        'PETSCII encoder strips HTML, converts <br/> to CR ($0D), transliterates UTF-8, and maps punctuation safely'
+        $roundTripped === "\x05Cafe & Resume\x9E\nKey: key_brass - 'Hello' 'world' (ok)/-/",
+        'PETSCII encoder renders genuine <b> in bold color + normal restore, converts <br/> to CR ($0D), transliterates UTF-8, and maps " -> \''
     );
 
     // 82d. Fair-play parity, openable/container item flags, panoramic room, inventory, and ASCII mode
@@ -8825,6 +8826,8 @@ if (shouldRun(82)) {
     );
 
     // Fetch awaiting inbox via GET ?format=c64&view=msgs&session_id=<SID>
+    // Security/UX check: ChatBuddy typed '<b>Hello</b> C64Hero!' in say, which GameEngine escaped to
+    // '&lt;b&gt;Hello&lt;/b&gt; C64Hero!' — it MUST remain visible as literal '<b>Hello</b> C64Hero!' in normal color!
     $inboxBytes = $gatewayRunner([
         'format'     => 'c64',
         'view'       => 'msgs',
@@ -8839,9 +8842,10 @@ if (shouldRun(82)) {
         && $uInbox['header']['off_msgs'] === 16
         && count($uInbox['messages']) === 2
         && $uInbox['messages'][0]['sender'] === 'ChatBuddy'
-        && str_contains($uInbox['messages'][0]['text'], 'Hello C64Hero!')
+        && $uInbox['messages'][0]['text'] === '<b>Hello</b> C64Hero!'
+        && strpbrk($uInbox['messages'][0]['text'], \Dimx\UIc64::PETSCII_COLOR_BYTES) === false
         && str_contains($uInbox['messages'][1]['text'], 'Second message cafe!'),
-        'GET ?format=c64&view=msgs&session_id=<SID> returns CBM2 with 2 HTML-stripped/transliterated messages'
+        'GET ?format=c64&view=msgs&session_id=<SID> preserves player-typed &lt;b&gt;...&lt;/b&gt; as literal uncolored <b>...</b> and transliterates UTF-8'
     );
 
     // Dismiss first message & refresh inbox in a single round-trip via cmd=popmsg&param=<msg_id>
@@ -9186,6 +9190,191 @@ DXW;
         'Stateless fallback GET ?format=vic20&username=...&password=...&cmd=look succeeds with $A000 (00 A0)'
     );
 
+    // =========================================================================
+    // 82m. HTML -> PETSCII Color Codes (C64 vs VIC-20), Anti-Spoofing & Mid-Span Truncation
+    // =========================================================================
+    $styleWorld = new \Dimx\World('style_cbm', 'Style Test');
+    $styleRoom  = new \Dimx\Room(
+        $styleWorld,
+        'Styled Room',
+        'styled_room',
+        'A <b>bright</b> and <em>mystic</em> hall.<br><span class="ign">Quiet.</span>'
+    );
+    $styleWorld->addRoom($styleRoom, true);
+    $stylePlayer = new \Dimx\Player($styleWorld, 'RetroTester', 'p_retro');
+    $stylePlayer->moveTo($styleRoom, null, true, true);
+
+    $uiC64Style = new \Dimx\UIc64($stylePlayer);
+    $uiVicStyle = new \Dimx\UIvic20($stylePlayer);
+    $uiC64Style->setEncoding('petscii');
+    $uiVicStyle->setEncoding('petscii');
+    $uiC64Style->setMaxPayload(4096);
+    $uiVicStyle->setMaxPayload(4096);
+
+    $mixedConsole = [
+        '<b>Cris64</b> says: "&lt;b&gt;Spoof&lt;/b&gt; &amp; &lt;i&gt;fake&lt;/i&gt;"',
+        '<strong>Outer <i>inner</i> bold</strong> and <i>unclosed',
+    ];
+
+    // C64 CBM1 colors: room_desc (normal=$9F Cyan, bold=$05 White, italic=$99 Light Green),
+    // console (normal=$9E Yellow, bold=$05 White, italic=$99 Light Green), '"' -> '\''
+    $uC64Style = $unpackCbm($uiC64Style->buildPacket([
+        'world'    => $styleWorld,
+        'player'   => $stylePlayer,
+        'room'     => $styleRoom,
+        'messages' => $mixedConsole,
+        'chat'     => [],
+    ]));
+    assertTest(
+        $uC64Style['room']['desc'] === "A \x05bright\x9F and \x99mystic\x9F hall.\nQuiet.",
+        'C64 room_desc maps <b>->$05 (WHT), <em>->$99 (LGRN), restores $9F (CYN), converts <br>->CR, and strips <span>'
+    );
+    assertTest(
+        $uC64Style['console'] === "\x05Cris64\x9E says: '<b>Spoof</b> & <i>fake</i>'\n\x05Outer \x99inner\x05 bold\x9E and \x99unclosed\x9E",
+        'C64 console maps <b>/<strong>->$05, <i>->$99, restores $9E (including nested & unclosed spans), maps "->\', and keeps &lt;b&gt;...&lt;/b&gt; literal/uncolored'
+    );
+
+    // VIC-20 CBM1 colors: room_desc & console (normal=$1F Blue, bold=$90 Black, italic=$9C Purple)
+    $uVicStyle = $unpackCbm($uiVicStyle->buildPacket([
+        'world'    => $styleWorld,
+        'player'   => $stylePlayer,
+        'room'     => $styleRoom,
+        'messages' => $mixedConsole,
+        'chat'     => [],
+    ]));
+    assertTest(
+        $uVicStyle['room']['desc'] === "A \x90bright\x1F and \x9Cmystic\x1F hall.\nQuiet."
+        && $uVicStyle['console'] === "\x90Cris64\x1F says: '<b>Spoof</b> & <i>fake</i>'\n\x90Outer \x9Cinner\x90 bold\x1F and \x9Cunclosed\x1F",
+        'VIC-20 room_desc & console map <b>/<strong>->$90 (BLK), <i>/<em>->$9C (PUR), restore $1F (BLU), and keep &lt;b&gt;...&lt;/b&gt; literal/uncolored'
+    );
+
+    // CBM2 (#msgs) colors: C64 (normal=$05 White, bold=$9E Yellow, italic=$99 Light Green) vs VIC-20 (normal=$1F Blue, bold=$90 Black, italic=$9C Purple)
+    $msgInput = [
+        ['id' => 'm_1', 'sender' => '<b>Guard</b>', 'text' => '<b>Halt!</b> <i>Who</i> typed &lt;b&gt;this&lt;/b&gt;?'],
+    ];
+    $uC64MsgsStyle = $unpackCbm2($uiC64Style->buildMessagesPacket(['player' => $stylePlayer, 'chat' => $msgInput]));
+    $uVicMsgsStyle = $unpackCbm2($uiVicStyle->buildMessagesPacket(['player' => $stylePlayer, 'chat' => $msgInput]));
+    assertTest(
+        $uC64MsgsStyle['messages'][0]['sender'] === 'Guard'
+        && $uC64MsgsStyle['messages'][0]['text'] === "\x9EHalt!\x05 \x99Who\x05 typed <b>this</b>?",
+        'C64 CBM2 #msgs maps <b>->$9E (YEL), <i>->$99 (LGRN), restores $05 (WHT), keeps L8 sender color-free, and preserves &lt;b&gt;this&lt;/b&gt;'
+    );
+    assertTest(
+        $uVicMsgsStyle['messages'][0]['sender'] === 'Guard'
+        && $uVicMsgsStyle['messages'][0]['text'] === "\x90Halt!\x1F \x9CWho\x1F typed <b>this</b>?",
+        'VIC-20 CBM2 #msgs maps <b>->$90 (BLK), <i>->$9C (PUR), restores $1F (BLU), and preserves &lt;b&gt;this&lt;/b&gt;'
+    );
+
+    // Error packet color restoration: C64 ($1C Red, bold=$05, italic=$9E) & VIC-20 ($1C Red, bold=$90, italic=$9C)
+    $uC64ErrStyle = $unpackCbm2($uiC64Style->buildMessagesErrorPacket(\Dimx\UIc64::STATUS_ERROR, '<b>Fatal</b> <i>fault</i>'));
+    $uVicErrStyle = $unpackCbm2($uiVicStyle->buildMessagesErrorPacket(\Dimx\UIvic20::STATUS_ERROR, '<b>Fatal</b> <i>fault</i>'));
+    assertTest(
+        $uC64ErrStyle['error'] === "\x05Fatal\x1C \x9Efault\x1C"
+        && $uVicErrStyle['error'] === "\x90Fatal\x1C \x9Cfault\x1C",
+        'Error packets restore $1C (RED) on closing tags for both C64 and VIC-20'
+    );
+
+    // 7-bit ASCII mode (enc=ascii): strips genuine <b>/<i> with zero PETSCII color bytes, preserves &lt;b&gt;...&lt;/b&gt; and '"'
+    $uiC64Style->setEncoding('ascii');
+    $uAsciiStyle = $unpackCbm($uiC64Style->buildPacket([
+        'world'    => $styleWorld,
+        'player'   => $stylePlayer,
+        'room'     => $styleRoom,
+        'messages' => $mixedConsole,
+        'chat'     => [],
+    ]));
+    assertTest(
+        $uAsciiStyle['room']['desc'] === "A bright and mystic hall.\nQuiet."
+        && $uAsciiStyle['console'] === "Cris64 says: \"<b>Spoof</b> & <i>fake</i>\"\nOuter inner bold and unclosed"
+        && strpbrk($uAsciiStyle['console'], \Dimx\UIc64::PETSCII_COLOR_BYTES) === false,
+        'enc=ascii strips genuine <b>/<i> without PETSCII color bytes while preserving player-escaped &lt;b&gt;...&lt;/b&gt;'
+    );
+    $uiC64Style->setEncoding('petscii');
+
+    // Mid-span truncation safety in truncateConsoleBytes() (Priority 1 tail-keep) and truncateDescBytes() (Priority 2 head-keep)
+    $scanLastColor = static function (string $decoded, string $defaultColor): string {
+        $active = $defaultColor;
+        $len = strlen($decoded);
+        for ($i = 0; $i < $len; $i++) {
+            if (str_contains(\Dimx\UIc64::PETSCII_COLOR_BYTES, $decoded[$i])) {
+                $active = $decoded[$i];
+            }
+        }
+        return $active;
+    };
+
+    // Priority 1: console_text mid-span truncation (short room_desc so console keeps a partial mid-span tail)
+    $shortDescRoom = new \Dimx\Room($styleWorld, 'Short', 'short_desc', 'Short <b>desc</b>.');
+    $styleWorld->addRoom($shortDescRoom);
+    $stylePlayer->moveTo($shortDescRoom, null, true, true);
+
+    $uiC64Style->setMaxPayload(512);
+    $uMidConC64 = $unpackCbm($uiC64Style->buildPacket([
+        'world'    => $styleWorld,
+        'player'   => $stylePlayer,
+        'room'     => $shortDescRoom,
+        'messages' => ['Prefix <i>' . str_repeat('ItalicConsoleWord ', 40) . '</i>'],
+        'chat'     => [],
+    ]));
+    assertTest(
+        $uMidConC64['actual_payload_len'] <= 512
+        && str_starts_with($uMidConC64['console'], '...' . \Dimx\UIc64::PETSCII_LGRN)
+        && $scanLastColor($uMidConC64['console'], \Dimx\UIc64::PETSCII_YEL) === \Dimx\UIc64::PETSCII_YEL,
+        'C64 Priority 1 mid-span console truncation resumes italic ($99) after ... and restores normal Yellow ($9E) at end'
+    );
+
+    $uiVicStyle->setMaxPayload(512);
+    $uMidConVic = $unpackCbm($uiVicStyle->buildPacket([
+        'world'    => $styleWorld,
+        'player'   => $stylePlayer,
+        'room'     => $shortDescRoom,
+        'messages' => ['Prefix <b>' . str_repeat('BoldConsoleWord ', 40) . '</b>'],
+        'chat'     => [],
+    ]));
+    assertTest(
+        $uMidConVic['actual_payload_len'] <= 512
+        && str_starts_with($uMidConVic['console'], '...' . \Dimx\UIvic20::PETSCII_BLK)
+        && $scanLastColor($uMidConVic['console'], \Dimx\UIvic20::PETSCII_BLU) === \Dimx\UIvic20::PETSCII_BLU,
+        'VIC-20 Priority 1 mid-span console truncation resumes bold ($90) after ... and restores normal Blue ($1F) at end'
+    );
+
+    // Priority 2: room_desc mid-span truncation (long styled room_desc cut mid-span before </b>)
+    $midSpanRoom = new \Dimx\Room(
+        $styleWorld,
+        'MidSpan',
+        'mid_span',
+        'Intro <b>' . str_repeat('BoldDescWord ', 60) . '</b> Outro'
+    );
+    $styleWorld->addRoom($midSpanRoom);
+    $stylePlayer->moveTo($midSpanRoom, null, true, true);
+
+    $uMidDescC64 = $unpackCbm($uiC64Style->buildPacket([
+        'world'    => $styleWorld,
+        'player'   => $stylePlayer,
+        'room'     => $midSpanRoom,
+        'messages' => [],
+        'chat'     => [],
+    ]));
+    $uMidDescVic = $unpackCbm($uiVicStyle->buildPacket([
+        'world'    => $styleWorld,
+        'player'   => $stylePlayer,
+        'room'     => $midSpanRoom,
+        'messages' => [],
+        'chat'     => [],
+    ]));
+    assertTest(
+        $uMidDescC64['actual_payload_len'] <= 512
+        && str_ends_with($uMidDescC64['room']['desc'], \Dimx\UIc64::PETSCII_CYN . '...')
+        && $scanLastColor($uMidDescC64['room']['desc'], \Dimx\UIc64::PETSCII_CYN) === \Dimx\UIc64::PETSCII_CYN,
+        'C64 Priority 2 mid-span room_desc truncation restores Cyan ($9F) right before ... within maxPayload'
+    );
+    assertTest(
+        $uMidDescVic['actual_payload_len'] <= 512
+        && str_ends_with($uMidDescVic['room']['desc'], \Dimx\UIvic20::PETSCII_BLU . '...')
+        && $scanLastColor($uMidDescVic['room']['desc'], \Dimx\UIvic20::PETSCII_BLU) === \Dimx\UIvic20::PETSCII_BLU,
+        'VIC-20 Priority 2 mid-span room_desc truncation restores Blue ($1F) right before ... within maxPayload'
+    );
+
     @$pm->resetWorld('cbm_e2e_test');
     @unlink($runnerScript);
 }
@@ -9479,6 +9668,248 @@ if (shouldRun(84)) {
         ($pBob->messagesQueue[0]['text'] ?? '') === 'La corona è stata lasciata in <b>sala del trono</b>.',
         'Script-originated postChatMessage preserves legitimate .dxw HTML markup'
     );
+}
+
+// -------------------------------------------------------------
+// Test 85: UIbot / UIjson CORS Headers & OPTIONS Preflight Handling
+// -------------------------------------------------------------
+if (shouldRun(85)) {
+    echo "\n85. Testing UIbot / UIjson CORS Headers & OPTIONS Preflight Handling (204 No Content, No Session Leak, Cookie-less JSON Body Flow)...\n";
+
+    $corsWorldId = 'test_cors_w2_' . bin2hex(random_bytes(3));
+    $corsWorldFile = realpath(__DIR__ . '/../docs/dxw-examples/world2.dxw') ?: (__DIR__ . '/../docs/dxw-examples/world2.dxw');
+    $multiplayerScript = realpath(__DIR__ . '/multiplayer.php') ?: (__DIR__ . '/multiplayer.php');
+    $phpCgiBin = is_file('C:\\xampp\\php\\php-cgi.exe') ? 'C:\\xampp\\php\\php-cgi.exe' : 'php-cgi';
+
+    /**
+     * Execute multiplayer.php through php-cgi so real HTTP headers, status codes,
+     * and php://input JSON payloads are exercised end-to-end.
+     *
+     * @param string $method
+     * @param string $queryString
+     * @param string $rawBody
+     * @param array<string, string> $httpHeaders
+     * @return array{status: int, headers: array<string, string>, raw_headers: string, body: string}
+     */
+    $runCgiRequest = static function (
+        string $method,
+        string $queryString = '',
+        string $rawBody = '',
+        array $httpHeaders = []
+    ) use ($phpCgiBin, $multiplayerScript, $corsWorldId, $corsWorldFile): array {
+        $env = array_merge($_ENV, [
+            'REDIRECT_STATUS' => '200',
+            'GATEWAY_INTERFACE' => 'CGI/1.1',
+            'SCRIPT_FILENAME' => $multiplayerScript,
+            'SCRIPT_NAME'     => '/multiplayer.php',
+            'REQUEST_URI'     => '/multiplayer.php' . ($queryString !== '' ? '?' . $queryString : ''),
+            'REQUEST_METHOD'  => $method,
+            'QUERY_STRING'    => $queryString,
+            'CONTENT_LENGTH'  => (string)strlen($rawBody),
+            'DIMX_WORLD_ID'   => $corsWorldId,
+            'DIMX_WORLD_FILE' => $corsWorldFile,
+            'SystemRoot'      => getenv('SystemRoot') ?: 'C:\\Windows',
+            'TEMP'            => sys_get_temp_dir(),
+            'TMP'             => sys_get_temp_dir(),
+        ]);
+
+        foreach ($httpHeaders as $hName => $hVal) {
+            $upper = strtoupper(str_replace('-', '_', $hName));
+            if ($upper === 'CONTENT_TYPE') {
+                $env['CONTENT_TYPE'] = $hVal;
+            } else {
+                $env['HTTP_' . $upper] = $hVal;
+            }
+        }
+
+        $descriptors = [
+            0 => ['pipe', 'r'],
+            1 => ['pipe', 'w'],
+            2 => ['pipe', 'w'],
+        ];
+        $proc = proc_open([$phpCgiBin], $descriptors, $pipes, __DIR__, $env);
+        $rawOut = '';
+        if (is_resource($proc)) {
+            if ($rawBody !== '') {
+                fwrite($pipes[0], $rawBody);
+            }
+            fclose($pipes[0]);
+            $rawOut = (string)stream_get_contents($pipes[1]);
+            fclose($pipes[1]);
+            fclose($pipes[2]);
+            proc_close($proc);
+        }
+
+        $parts = preg_split("/\r?\n\r?\n/", $rawOut, 2);
+        $rawHdr = $parts[0] ?? '';
+        $body   = $parts[1] ?? '';
+
+        $status = 200;
+        $headers = [];
+        foreach (preg_split("/\r?\n/", $rawHdr) ?: [] as $line) {
+            if (stripos($line, 'Status:') === 0) {
+                if (preg_match('/Status:\s*(\d+)/i', $line, $m)) {
+                    $status = (int)$m[1];
+                }
+            } elseif (str_contains($line, ':')) {
+                [$k, $v] = explode(':', $line, 2);
+                $headers[strtolower(trim($k))] = trim($v);
+            }
+        }
+
+        return [
+            'status'      => $status,
+            'headers'     => $headers,
+            'raw_headers' => $rawHdr,
+            'body'        => $body,
+        ];
+    };
+
+    try {
+        // 85a: Browser OPTIONS preflight (no body, no Content-Type, Accept: */*, Origin: https://preview.lovable.app)
+        $preflight = $runCgiRequest('OPTIONS', '', '', [
+            'Origin'                         => 'https://preview.lovable.app',
+            'Accept'                         => '*/*',
+            'Access-Control-Request-Method'  => 'POST',
+            'Access-Control-Request-Headers' => 'content-type, accept',
+        ]);
+
+        assertTest($preflight['status'] === 204, "OPTIONS preflight returns HTTP 204 No Content (got {$preflight['status']})");
+        assertTest(trim($preflight['body']) === '', 'OPTIONS preflight returns an empty body (does NOT render HTML login page)');
+        assertTest(
+            ($preflight['headers']['access-control-allow-origin'] ?? '') === '*',
+            'OPTIONS preflight emits Access-Control-Allow-Origin: *'
+        );
+        assertTest(
+            str_contains($preflight['headers']['access-control-allow-methods'] ?? '', 'POST')
+            && str_contains($preflight['headers']['access-control-allow-methods'] ?? '', 'GET')
+            && str_contains($preflight['headers']['access-control-allow-methods'] ?? '', 'OPTIONS'),
+            'OPTIONS preflight emits Access-Control-Allow-Methods including POST, GET, OPTIONS'
+        );
+        assertTest(
+            stripos($preflight['headers']['access-control-allow-headers'] ?? '', 'Content-Type') !== false
+            && stripos($preflight['headers']['access-control-allow-headers'] ?? '', 'Accept') !== false
+            && stripos($preflight['headers']['access-control-allow-headers'] ?? '', 'X-Session-ID') !== false,
+            'OPTIONS preflight emits Access-Control-Allow-Headers including Content-Type, Accept, X-Session-ID'
+        );
+        assertTest(
+            !isset($preflight['headers']['set-cookie']),
+            'OPTIONS preflight exits before session_start() and does not leak orphan PHPSESSID cookies'
+        );
+
+        // 85b: Unauthenticated cross-origin POST (401 login_required) emits CORS headers + session_id
+        $unauthResp = $runCgiRequest(
+            'POST',
+            '',
+            json_encode(['cmd' => 'look']),
+            [
+                'Origin'       => 'https://preview.lovable.app',
+                'Content-Type' => 'application/json',
+                'Accept'       => 'application/json',
+            ]
+        );
+        $unauthJson = json_decode($unauthResp['body'], true);
+        assertTest($unauthResp['status'] === 401, "Unauthenticated UIbot POST returns HTTP 401 (got {$unauthResp['status']})");
+        assertTest(
+            ($unauthResp['headers']['access-control-allow-origin'] ?? '') === '*',
+            'Unauthenticated 401 UIbot POST emits Access-Control-Allow-Origin: *'
+        );
+        assertTest(
+            is_array($unauthJson)
+            && ($unauthJson['status'] ?? '') === 'login_required'
+            && !empty($unauthJson['session_id']),
+            'Unauthenticated 401 UIbot POST returns valid JSON with login_required and session_id'
+        );
+
+        // 85c: Cross-origin cookie-less UIbot login + subsequent turn using JSON body session_id
+        $mobileUser = 'MobileApp_' . bin2hex(random_bytes(3));
+        $loginResp = $runCgiRequest(
+            'POST',
+            '',
+            json_encode([
+                'cmd'      => 'login',
+                'username' => $mobileUser,
+                'password' => 'appSecret123',
+            ]),
+            [
+                'Origin'       => 'http://localhost:8081',
+                'Content-Type' => 'application/json',
+                'Accept'       => 'application/json',
+            ]
+        );
+        $loginJson = json_decode($loginResp['body'], true);
+        $sid = (string)($loginJson['session_id'] ?? '');
+
+        assertTest($loginResp['status'] === 200, 'Authenticated UIbot login POST returns HTTP 200');
+        assertTest(
+            ($loginResp['headers']['access-control-allow-origin'] ?? '') === '*',
+            'Authenticated UIbot login POST emits Access-Control-Allow-Origin: *'
+        );
+        assertTest(
+            is_array($loginJson) && ($loginJson['success'] ?? false) === true && $sid !== '',
+            'Authenticated UIbot login returns success:true and non-empty session_id'
+        );
+
+        // Follow-up command WITHOUT Cookie header, passing only session_id in JSON body (browser CORS mode)
+        $lookResp = $runCgiRequest(
+            'POST',
+            '',
+            json_encode([
+                'session_id' => $sid,
+                'cmd'        => 'look',
+            ]),
+            [
+                'Origin'       => 'http://localhost:8081',
+                'Content-Type' => 'application/json',
+                'Accept'       => 'application/json',
+            ]
+        );
+        $lookJson = json_decode($lookResp['body'], true);
+        assertTest(
+            $lookResp['status'] === 200
+            && ($lookResp['headers']['access-control-allow-origin'] ?? '') === '*'
+            && is_array($lookJson)
+            && ($lookJson['status'] ?? '') === 'ok'
+            && isset($lookJson['room']['id']),
+            'Cookie-less cross-origin UIbot turn via JSON session_id succeeds with CORS header and room snapshot'
+        );
+
+        // 85d: Auxiliary JSON views (view=msgs, view=players&format=json, view=hof&format=json) emit CORS headers
+        $msgsResp = $runCgiRequest('GET', 'view=msgs&session_id=' . urlencode($sid), '', [
+            'Origin' => 'http://localhost:8081',
+            'Accept' => '*/*',
+        ]);
+        $msgsJson = json_decode($msgsResp['body'], true);
+        assertTest(
+            ($msgsResp['headers']['access-control-allow-origin'] ?? '') === '*'
+            && is_array($msgsJson)
+            && ($msgsJson['ok'] ?? false) === true,
+            'Cross-origin GET ?view=msgs&session_id=... emits Access-Control-Allow-Origin: * and returns JSON'
+        );
+
+        $playersResp = $runCgiRequest('GET', 'view=players&format=json', '', [
+            'Origin' => 'http://localhost:8081',
+            'Accept' => 'application/json',
+        ]);
+        assertTest(
+            ($playersResp['headers']['access-control-allow-origin'] ?? '') === '*',
+            'Cross-origin GET ?view=players&format=json emits Access-Control-Allow-Origin: *'
+        );
+
+        // 85e: Standard UIhtml browser request does NOT emit Access-Control-Allow-Origin: *
+        $htmlResp = $runCgiRequest('GET', '', '', [
+            'Accept' => 'text/html,application/xhtml+xml',
+        ]);
+        assertTest(
+            !isset($htmlResp['headers']['access-control-allow-origin'])
+            && str_contains($htmlResp['body'], '<!DOCTYPE html>'),
+            'Standard UIhtml response does NOT emit Access-Control-Allow-Origin: *'
+        );
+    } finally {
+        if (isset($pm)) {
+            @$pm->resetWorld($corsWorldId);
+        }
+    }
 }
 
 // Clean up test worlds
