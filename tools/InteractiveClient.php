@@ -57,7 +57,7 @@ class InteractiveClient
     private bool $debug = false;
 
     public function __construct(
-        string $endpoint = 'https://test.dimensionex.net/dimya/php/multiplayer.php',
+        string $endpoint = 'https://www.dimensionex.net/shrine/play/multiplayer.php',
         bool $debug = false
     ) {
         $this->endpoint   = $endpoint;
@@ -1280,7 +1280,7 @@ class InteractiveClient
 }
 
 if (php_sapi_name() === 'cli' && isset($argv[0]) && realpath($argv[0]) === realpath(__FILE__)) {
-    $endpoint = 'https://test.dimensionex.net/dimya/php/multiplayer.php';
+    $endpoint = 'https://www.dimensionex.net/shrine/play/multiplayer.php';
     $debug = false;
     foreach (array_slice($argv, 1) as $arg) {
         if ($arg === '--debug') {

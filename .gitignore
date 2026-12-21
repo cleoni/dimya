@@ -31,6 +31,7 @@ error_log
 /cache/
 /tmp/
 /temp/
+php/journal*.txt
 
 # ==========================================
 # MEDIA E ASSET BINARI
