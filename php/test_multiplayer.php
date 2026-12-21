@@ -10169,6 +10169,25 @@ DXW;
         'UIjson::renderCharts() emits valid JSON with view=charts and sorted charts'
     );
 
+    // 86f. UIhtml::renderHof() uses unified Back to game button & responsive mobile cell layout
+    ob_start();
+    $uiHtml->renderHof($cWorld, [[
+        'created_at'    => '2026-12-21 15:00:00',
+        'player_name'   => 'Bob',
+        'world_version' => '1.2',
+        'message'       => 'Completed the quest!',
+    ]]);
+    $hofHtml = ob_get_clean();
+    assertTest(
+        str_contains($hofHtml, 'class="dimx-back-btn"')
+        && str_contains($chartsHtml, 'class="dimx-back-btn"')
+        && str_contains($hofHtml, 'name="viewport"')
+        && str_contains($hofHtml, 'class="hof-table"')
+        && str_contains($hofHtml, 'class="hof-msg"')
+        && str_contains($hofHtml, 'grid-column:1 / -1'),
+        'UIhtml::renderHof() shares unified dimx-back-btn with Charts and stacks Message under first 3 cells on mobile'
+    );
+
     foreach (glob($tmpChartsDir . '/*') ?: [] as $f) {
         @unlink($f);
     }

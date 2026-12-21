@@ -317,11 +317,30 @@ class UIhtml extends UI
         echo "<!DOCTYPE HTML PUBLIC \"-//W3C//DTD HTML 4.01 Transitional//EN\" \"http://www.w3.org/TR/html4/loose.dtd\">\n";
         echo "<html>\n<head>\n";
         echo "<meta charset=\"utf-8\">\n";
+        echo "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">\n";
         echo "<title>" . htmlspecialchars(I18n::t('%s - Hall of Fame', $world->getName()), ENT_QUOTES, 'UTF-8') . "</title>\n";
         if (!empty($skin->stylesheet)) {
             echo "<link rel=\"stylesheet\" type=\"text/css\" href=\"" . htmlspecialchars($skin->stylesheet, ENT_QUOTES, 'UTF-8') . "\" />\n";
         }
         echo $skin->toHtml() . "\n";
+        echo "<style>\n";
+        echo ".hof-table{border-collapse:collapse;width:100%;max-width:850px;}\n";
+        echo ".hof-table th,.hof-table td{padding:8px;vertical-align:top;}\n";
+        echo ".hof-date{white-space:nowrap;}\n";
+        echo ".dimx-back-btn{display:inline-block;padding:7px 14px;background:#0284c7;color:#ffffff;text-decoration:none;border-radius:6px;font-weight:600;}\n";
+        echo ".dimx-back-btn:hover{background:#0369a1;}\n";
+        echo "@media (max-width: 640px){\n";
+        echo "  .hof-table,.hof-table thead,.hof-table tbody{display:block;width:100%;border:none;}\n";
+        echo "  .hof-table thead tr{display:grid;grid-template-columns:auto 1fr auto;border:1px solid #64748b;border-bottom:2px solid #64748b;}\n";
+        echo "  .hof-table thead th{border:none;padding:6px 8px;}\n";
+        echo "  .hof-table thead th.hof-msg{display:none;}\n";
+        echo "  .hof-table tbody tr{display:grid;grid-template-columns:auto 1fr auto;border:1px solid #64748b;border-top:none;}\n";
+        echo "  .hof-table tbody td{border:none;padding:6px 8px;}\n";
+        echo "  .hof-table tbody td.hof-date{white-space:normal;font-size:9pt;opacity:0.85;}\n";
+        echo "  .hof-table tbody td.hof-ver{text-align:right;font-size:9pt;opacity:0.85;}\n";
+        echo "  .hof-table tbody td.hof-msg{grid-column:1 / -1;border-top:1px dashed rgba(100,116,139,0.45);padding:6px 8px 8px 8px;word-break:break-word;}\n";
+        echo "}\n";
+        echo "</style>\n";
         echo "</head>\n<body ";
         echo "bgcolor=\"" . htmlspecialchars($skin->bodyBgColor, ENT_QUOTES, 'UTF-8') . "\" ";
         if (!empty($skin->bodyBackground)) {
@@ -338,12 +357,12 @@ class UIhtml extends UI
         if (empty($goals)) {
             echo "<p><b>" . htmlspecialchars(I18n::t('Nobody was able to finish this game yet.'), ENT_QUOTES, 'UTF-8') . "</b></p>\n";
         } else {
-            echo "<table border=\"1\" cellpadding=\"6\" cellspacing=\"0\" style=\"border-collapse:collapse;width:100%;max-width:850px;\">\n";
+            echo "<table border=\"1\" cellpadding=\"6\" cellspacing=\"0\" class=\"hof-table\">\n";
             echo "<thead>\n<tr style=\"text-align:left;\">\n";
-            echo "<th style=\"padding:8px;\">" . htmlspecialchars(I18n::t('Date'), ENT_QUOTES, 'UTF-8') . "</th>\n";
-            echo "<th style=\"padding:8px;\">" . htmlspecialchars(I18n::t('Player'), ENT_QUOTES, 'UTF-8') . "</th>\n";
-            echo "<th style=\"padding:8px;\">" . htmlspecialchars(I18n::t('Version'), ENT_QUOTES, 'UTF-8') . "</th>\n";
-            echo "<th style=\"padding:8px;\">" . htmlspecialchars(I18n::t('Message'), ENT_QUOTES, 'UTF-8') . "</th>\n";
+            echo "<th class=\"hof-date\">" . htmlspecialchars(I18n::t('Date'), ENT_QUOTES, 'UTF-8') . "</th>\n";
+            echo "<th class=\"hof-player\">" . htmlspecialchars(I18n::t('Player'), ENT_QUOTES, 'UTF-8') . "</th>\n";
+            echo "<th class=\"hof-ver\">" . htmlspecialchars(I18n::t('Version'), ENT_QUOTES, 'UTF-8') . "</th>\n";
+            echo "<th class=\"hof-msg\">" . htmlspecialchars(I18n::t('Message'), ENT_QUOTES, 'UTF-8') . "</th>\n";
             echo "</tr>\n</thead>\n<tbody>\n";
 
             foreach ($goals as $g) {
@@ -353,17 +372,17 @@ class UIhtml extends UI
                 $msgStr     = (string)($g['message'] ?? '—');
 
                 echo "<tr>\n";
-                echo "<td style=\"padding:8px;white-space:nowrap;\">" . $dateStr . "</td>\n";
-                echo "<td style=\"padding:8px;\"><b>" . $playerName . "</b></td>\n";
-                echo "<td style=\"padding:8px;\">" . $verStr . "</td>\n";
-                echo "<td style=\"padding:8px;\">" . $msgStr . "</td>\n";
+                echo "<td class=\"hof-date\">" . $dateStr . "</td>\n";
+                echo "<td class=\"hof-player\"><b>" . $playerName . "</b></td>\n";
+                echo "<td class=\"hof-ver\">" . $verStr . "</td>\n";
+                echo "<td class=\"hof-msg\">" . $msgStr . "</td>\n";
                 echo "</tr>\n";
             }
 
             echo "</tbody>\n</table>\n";
         }
 
-        echo "<p style=\"margin-top:20px;\"><a href=\"multiplayer.php\" style=\"color:#0284c7;text-decoration:none;\">&laquo; " . htmlspecialchars(I18n::t('Back to game'), ENT_QUOTES, 'UTF-8') . "</a></p>\n";
+        echo "<p style=\"margin-top:20px;\"><a class=\"dimx-back-btn\" href=\"multiplayer.php\">&laquo; " . htmlspecialchars(I18n::t('Back to game'), ENT_QUOTES, 'UTF-8') . "</a></p>\n";
         echo "</body>\n</html>\n";
     }
 
@@ -385,6 +404,7 @@ class UIhtml extends UI
         echo "<!DOCTYPE HTML PUBLIC \"-//W3C//DTD HTML 4.01 Transitional//EN\" \"http://www.w3.org/TR/html4/loose.dtd\">\n";
         echo "<html>\n<head>\n";
         echo "<meta charset=\"utf-8\">\n";
+        echo "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">\n";
         echo "<title>" . htmlspecialchars(I18n::t('%s - Charts', $world->getName()), ENT_QUOTES, 'UTF-8') . "</title>\n";
         if (!empty($skin->stylesheet)) {
             echo "<link rel=\"stylesheet\" type=\"text/css\" href=\"" . htmlspecialchars($skin->stylesheet, ENT_QUOTES, 'UTF-8') . "\" />\n";
@@ -400,8 +420,8 @@ class UIhtml extends UI
         echo ".charts-panel.active{display:block;}\n";
         echo ".charts-table{border-collapse:collapse;width:100%;max-width:650px;}\n";
         echo ".charts-table th,.charts-table td{padding:8px;}\n";
-        echo ".charts-back-btn{display:inline-block;padding:7px 14px;background:#0284c7;color:#ffffff;text-decoration:none;border-radius:6px;font-weight:600;}\n";
-        echo ".charts-back-btn:hover{background:#0369a1;}\n";
+        echo ".dimx-back-btn{display:inline-block;padding:7px 14px;background:#0284c7;color:#ffffff;text-decoration:none;border-radius:6px;font-weight:600;}\n";
+        echo ".dimx-back-btn:hover{background:#0369a1;}\n";
         echo "</style>\n";
         echo "</head>\n<body ";
         echo "bgcolor=\"" . htmlspecialchars($skin->bodyBgColor, ENT_QUOTES, 'UTF-8') . "\" ";
@@ -474,7 +494,7 @@ class UIhtml extends UI
             echo "</script>\n";
         }
 
-        echo "<p style=\"margin-top:20px;\"><a class=\"charts-back-btn\" href=\"multiplayer.php\">&laquo; " . htmlspecialchars(I18n::t('Back to game'), ENT_QUOTES, 'UTF-8') . "</a></p>\n";
+        echo "<p style=\"margin-top:20px;\"><a class=\"dimx-back-btn\" href=\"multiplayer.php\">&laquo; " . htmlspecialchars(I18n::t('Back to game'), ENT_QUOTES, 'UTF-8') . "</a></p>\n";
         echo "</div>\n";
         echo "</body>\n</html>\n";
     }
