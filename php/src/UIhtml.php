@@ -119,7 +119,7 @@ class UIhtml extends UI
             <div class="box">
               <div class="world-header">
                 <div class="world-name"><?php if ($worldSite !== ''){ ?>
-				<a href="<?= htmlspecialchars($worldSite) ?>" target="_blank" rel="noopener noreferrer"><?php } ?><?= htmlspecialchars($worldName) ?><?php if ($worldSite !== ''){ ?></a><?php } ?></div>
+				<a href="<?= htmlspecialchars($worldSite) ?>" target="_blank" style="color:#ff6;" rel="noopener noreferrer"><?php } ?><?= htmlspecialchars($worldName) ?><?php if ($worldSite !== ''){ ?></a><?php } ?></div>
                 <br>
                 <?php if ($worldAuthor !== ''): ?>
                   <span class="world-author"><?= htmlspecialchars(I18n::t('by %s', $worldAuthor)) ?></span><br>
