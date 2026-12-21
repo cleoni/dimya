@@ -421,6 +421,10 @@ class DxwLoader
                         $logoVal = $this->resolveImageUrl(trim(substr($line, strlen($tokens[0]))), $imagesFolder);
                         $world->logoSrc = $logoVal;
                         $world->setProperty('LOGOSRC', $logoVal);
+                    } elseif ($directive === 'CHARTS') {
+                        $chartsVal = trim(substr($line, strlen($tokens[0])));
+                        $world->charts = $chartsVal;
+                        $world->setProperty('CHARTS', $chartsVal);
                     } elseif ($directive === 'EVENT' || $directive === 'SUB' || $directive === 'FUNCTION') {
                         $this->parseScriptBlock($directive, $line, $tokens, $cleanLines, $cleanLineNumbers, $cleanLineSources, $total, $i, $sourceName, $world);
                         break;

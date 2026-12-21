@@ -106,6 +106,26 @@ class UIjson extends UI
     }
 
     /**
+     * Render the player stats Charts view as JSON (multiplayer.php?view=charts&format=json).
+     */
+    public function renderCharts(World $world, array $charts = [], string $format = '', ?Skin $skin = null): void
+    {
+        $payload = [
+            'success'    => true,
+            'view'       => 'charts',
+            'world'      => [
+                'id'      => $world->id,
+                'name'    => $world->name,
+                'version' => $world->version,
+            ],
+            'attributes' => array_keys($charts),
+            'charts'     => $charts,
+        ];
+
+        $this->sendJson($payload);
+    }
+
+    /**
      * Render the game state / command outcome as a structured JSON record.
      */
     public function render(array $context): void

@@ -143,6 +143,16 @@ if ($view === 'hof') {
     $ui->renderHof($world, $goals, $format, $skin);
     exit;
 }
+if ($view === 'charts') {
+    $world    = $engine->loadOrSeedWorld();
+    $attrs    = $world->getChartAttributes();
+    $charts   = $pm->getCharts($worldId, $attrs);
+    $format   = trim((string)($input['raw']['format'] ?? $_GET['format'] ?? ''));
+    $skinName = $requestedSkin !== '' ? $requestedSkin : (string)($_SESSION['dimx_skin'] ?? '');
+    $skin     = $world->getSkin($skinName) ?? $world->defaultSkin ?? new Skin();
+    $ui->renderCharts($world, $charts, $format, $skin);
+    exit;
+}
 if (isset($_GET['dead']) && $_GET['dead'] === '1') {
     $deadNotice = $_SESSION['dimx_dead_notice'] ?? null;
     unset($_SESSION['dimx_dead_notice']);

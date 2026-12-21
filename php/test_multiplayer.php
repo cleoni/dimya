@@ -87,6 +87,7 @@ $sections = [
     83 => ['title' => 'Testing Multilingual I18n Support (config language, .mo/.po loader, GameEngine, Panel/Ctrl, UIhtml & dimy.po)...', 'keywords' => ['i18n', 'lang', 'language', 'locale', 'gettext', 'mo', 'po', 'multilingual', 'translation']],
     84 => ['title' => 'Testing Player Input HTML Escaping on Receipt (say aloud, directed say, onHear, unknown cmd & script Speak parity)...', 'keywords' => ['xss', 'escape', 'html', 'say', 'chat', 'security', 'onhear']],
     85 => ['title' => 'Testing UIbot / UIjson CORS Headers & OPTIONS Preflight Handling (204 No Content, No Session Leak, Cookie-less JSON Body Flow)...', 'keywords' => ['cors', 'options', 'preflight', 'uibot', 'uijson', 'origin', 'headers', 'webview']],
+    86 => ['title' => 'Testing WORLD CHARTS Attribute & view=charts (Tabbed Saved Player Rankings)...', 'keywords' => ['charts', 'world', 'view', 'ranking', 'stats', 'tabs', 'login']],
 ];
 
 // CLI Options parsing
@@ -10010,6 +10011,168 @@ if (shouldRun(85)) {
             @$pm->resetWorld($corsWorldId);
         }
     }
+}
+
+// =========================================================================
+// 86. WORLD CHARTS Attribute & view=charts (Tabbed Saved Player Rankings)
+// =========================================================================
+if (shouldRun(86)) {
+    echo "\n=== 86. WORLD CHARTS Attribute & view=charts ===\n";
+
+    $chartsWorldId = 'test_charts_' . bin2hex(random_bytes(4));
+    $dxwContent = <<<DXW
+WORLD
+    NAME       Charts Test World
+    VERSION    1.2
+    CHARTS     Score, Uccisioni, Livello
+    ROOMS
+        ROOM r1
+            NAME        Lobby
+            DESCRIPTION Test lobby.
+            ATTRLIST    DEFAULT=1
+    END_ROOMS
+END_WORLD
+DXW;
+
+    $loader = new \Dimx\DxwLoader();
+    $cWorld = $loader->parse($dxwContent, 'test_charts.dxw');
+    $cWorld->id = $chartsWorldId;
+
+    // 86a. DxwLoader parses WORLD CHARTS attribute
+    assertTest($cWorld->charts === 'Score, Uccisioni, Livello', 'DxwLoader sets World::$charts from WORLD CHARTS directive');
+    assertTest($cWorld->getProperty('CHARTS') === 'Score, Uccisioni, Livello', 'DxwLoader sets WORLD CHARTS property');
+    assertTest(
+        $cWorld->getChartAttributes() === ['Score', 'Uccisioni', 'Livello'],
+        'World::getChartAttributes() returns trimmed ordered attribute list'
+    );
+
+    // 86b. PersistenceManager::getCharts() queries saved players and sorts highest to smallest
+    $tmpChartsDir = sys_get_temp_dir() . '/dimx_charts_test_' . bin2hex(random_bytes(4));
+    $tmpPm = new \Dimx\PersistenceManager([], $tmpChartsDir);
+    $r1 = $cWorld->getRoom('r1');
+
+    $p1 = new \Dimx\Player($cWorld, 'Alice', 'p_alice');
+    $p1->score = 250;
+    $p1->setProperty('Score', 250);
+    $p1->setProperty('Uccisioni', 42);
+    $p1->setProperty('Livello', 12);
+    if ($r1) { $p1->move($r1); }
+    $tmpPm->savePlayer($p1);
+
+    $p2 = new \Dimx\Player($cWorld, 'Bob', 'p_bob');
+    $p2->score = 1200;
+    $p2->setProperty('Score', 1200);
+    $p2->setProperty('uccisioni', 9); // lowercase key test
+    $p2->setProperty('Livello', 28);
+    if ($r1) { $p2->move($r1); }
+    $tmpPm->savePlayer($p2);
+
+    $p3 = new \Dimx\Player($cWorld, 'Charlie', 'p_charlie');
+    $p3->score = 30;
+    $p3->setProperty('Score', 30);
+    $p3->setProperty('Uccisioni', 150);
+    // Charlie has no Livello attribute
+    if ($r1) { $p3->move($r1); }
+    $tmpPm->savePlayer($p3);
+
+    $chartsData = $tmpPm->getCharts($chartsWorldId, $cWorld->getChartAttributes());
+    assertTest(
+        array_keys($chartsData) === ['Score', 'Uccisioni', 'Livello'],
+        'getCharts() returns one table per configured attribute in declared order'
+    );
+    assertTest(
+        count($chartsData['Score']) === 3
+        && $chartsData['Score'][0]['name'] === 'Bob' && (int)$chartsData['Score'][0]['value'] === 1200
+        && $chartsData['Score'][1]['name'] === 'Alice' && (int)$chartsData['Score'][1]['value'] === 250
+        && $chartsData['Score'][2]['name'] === 'Charlie' && (int)$chartsData['Score'][2]['value'] === 30,
+        'Score chart sorts numerically highest to smallest (Bob 1200 > Alice 250 > Charlie 30)'
+    );
+    assertTest(
+        count($chartsData['Uccisioni']) === 3
+        && $chartsData['Uccisioni'][0]['name'] === 'Charlie' && (int)$chartsData['Uccisioni'][0]['value'] === 150
+        && $chartsData['Uccisioni'][1]['name'] === 'Alice' && (int)$chartsData['Uccisioni'][1]['value'] === 42
+        && $chartsData['Uccisioni'][2]['name'] === 'Bob' && (int)$chartsData['Uccisioni'][2]['value'] === 9,
+        'Uccisioni chart matches case-insensitively and sorts highest to smallest'
+    );
+    assertTest(
+        count($chartsData['Livello']) === 2
+        && $chartsData['Livello'][0]['name'] === 'Bob' && (int)$chartsData['Livello'][0]['value'] === 28
+        && $chartsData['Livello'][1]['name'] === 'Alice' && (int)$chartsData['Livello'][1]['value'] === 12,
+        'Livello chart omits players without the attribute and sorts highest to smallest'
+    );
+
+    // 86c. UIhtml::renderCharts() outputs tabbed tables + Back to game button
+    $uiHtml = new \Dimx\UIhtml($p1);
+    ob_start();
+    $uiHtml->renderCharts($cWorld, $chartsData);
+    $chartsHtml = ob_get_clean();
+
+    assertTest(
+        str_contains($chartsHtml, 'role="tablist"')
+        && str_contains($chartsHtml, 'dimxShowChartTab(0)')
+        && str_contains($chartsHtml, 'dimxShowChartTab(1)')
+        && str_contains($chartsHtml, 'dimxShowChartTab(2)'),
+        'UIhtml::renderCharts() renders a tabbed structure with one tab per attribute'
+    );
+    assertTest(
+        str_contains($chartsHtml, 'id="chart-panel-0"')
+        && str_contains($chartsHtml, 'id="chart-panel-1"')
+        && str_contains($chartsHtml, 'id="chart-panel-2"')
+        && str_contains($chartsHtml, 'Score')
+        && str_contains($chartsHtml, 'Uccisioni')
+        && str_contains($chartsHtml, 'Livello'),
+        'UIhtml::renderCharts() renders one tab panel and table per attribute'
+    );
+    assertTest(
+        strpos($chartsHtml, '<b>Bob</b>') !== false
+        && strpos($chartsHtml, '<b>Alice</b>') !== false
+        && strpos($chartsHtml, '<b>Bob</b>') < strpos($chartsHtml, '<b>Alice</b>'),
+        'UIhtml::renderCharts() displays players in highest-to-smallest order'
+    );
+    assertTest(
+        str_contains($chartsHtml, 'href="multiplayer.php"'),
+        'UIhtml::renderCharts() includes Return/Back to game button under the table'
+    );
+
+    // 86d. UIhtml::renderLogin() shows Charts button only when WORLD CHARTS is defined
+    ob_start();
+    $uiHtml->renderLogin();
+    $loginWithCharts = ob_get_clean();
+    assertTest(
+        str_contains($loginWithCharts, 'href="multiplayer.php?view=charts"'),
+        'UIhtml::renderLogin() renders Charts button when WORLD CHARTS is configured'
+    );
+
+    $noChartsWorld = new \Dimx\World('no_charts_w', 'No Charts World');
+    $pNoCharts = new \Dimx\Player($noChartsWorld, 'Tester', 'p_test');
+    $uiHtmlNoCharts = new \Dimx\UIhtml($pNoCharts);
+    ob_start();
+    $uiHtmlNoCharts->renderLogin();
+    $loginWithoutCharts = ob_get_clean();
+    assertTest(
+        !str_contains($loginWithoutCharts, 'href="multiplayer.php?view=charts"'),
+        'UIhtml::renderLogin() omits Charts button when WORLD CHARTS is not defined'
+    );
+
+    // 86e. UIjson::renderCharts() returns structured JSON payload
+    $uiJson = new \Dimx\UIjson();
+    ob_start();
+    $uiJson->renderCharts($cWorld, $chartsData);
+    $chartsJsonRaw = ob_get_clean();
+    $chartsJson = json_decode($chartsJsonRaw, true);
+    assertTest(
+        is_array($chartsJson)
+        && ($chartsJson['success'] ?? false) === true
+        && ($chartsJson['view'] ?? '') === 'charts'
+        && ($chartsJson['attributes'] ?? []) === ['Score', 'Uccisioni', 'Livello']
+        && ($chartsJson['charts']['Score'][0]['name'] ?? '') === 'Bob',
+        'UIjson::renderCharts() emits valid JSON with view=charts and sorted charts'
+    );
+
+    foreach (glob($tmpChartsDir . '/*') ?: [] as $f) {
+        @unlink($f);
+    }
+    @rmdir($tmpChartsDir);
 }
 
 // Clean up test worlds

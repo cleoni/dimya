@@ -266,6 +266,21 @@ class UIc64 extends UIbot
     }
 
     /**
+     * Render player stats Charts summary inside a valid CBMCOMM packet (off_console only).
+     */
+    public function renderCharts(World $world, array $charts = [], string $format = '', ?Skin $skin = null): void
+    {
+        $lines = [$world->name . ' - Charts'];
+        foreach ($charts as $attr => $rows) {
+            $lines[] = '-- ' . $attr . ' --';
+            foreach (array_slice($rows, 0, 10) as $r) {
+                $lines[] = (string)($r['name'] ?? '?') . ': ' . (string)($r['value'] ?? '');
+            }
+        }
+        $this->sendBinary($this->buildMinimalPacket(self::STATUS_OK, implode("\n", $lines)));
+    }
+
+    /**
      * Build a minimal CBMCOMM wire packet containing only the 32-byte header and Section 2 (off_console).
      */
     public function buildMinimalPacket(int $status, string $consoleMessage = '', int $extraFlags = 0): string

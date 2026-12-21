@@ -17,6 +17,7 @@ class World extends DimxObject
     public string $author = '';
     public string $version = '';
     public string $logoSrc = '';
+    public string $charts = '';
     public string $instanceId = '';
     public string $bgcolor = '#9DB9E9';
     public int $interphone = 1; // 0=room only, 1=world with vehicle privacy, 2=global
@@ -1409,5 +1410,38 @@ class World extends DimxObject
 
         $sb .= "</div>\n";
         return $sb;
+    }
+
+    /**
+     * Parse and return the ordered list of player attribute names configured via
+     * the WORLD CHARTS directive (e.g. "CHARTS Score,Uccisioni,Livello").
+     *
+     * @return array<int, string>
+     */
+    public function getChartAttributes(): array
+    {
+        $raw = trim($this->charts);
+        if ($raw === '') {
+            $prop = $this->getProperty('CHARTS') ?? $this->getProperty('charts') ?? '';
+            $raw = is_scalar($prop) ? trim((string)$prop) : '';
+        }
+        if ($raw === '') {
+            return [];
+        }
+
+        $result = [];
+        $seen = [];
+        foreach (explode(',', $raw) as $part) {
+            $attr = trim($part);
+            if ($attr === '') {
+                continue;
+            }
+            $lower = strtolower($attr);
+            if (!isset($seen[$lower])) {
+                $seen[$lower] = true;
+                $result[] = $attr;
+            }
+        }
+        return $result;
     }
 }

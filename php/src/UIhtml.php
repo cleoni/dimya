@@ -104,7 +104,7 @@ class UIhtml extends UI
             button{width:100%;padding:11px;background:#2563eb;color:#fff;border:none;border-radius:6px;font-weight:600;cursor:pointer;font-size:14px;transition:background 0.2s}
             button:hover{background:#1d4ed8}
             .hint{font-size:11px;color:#64748b;margin-top:14px;text-align:center;line-height:1.4}
-            .hof-row{margin-top:14px;text-align:left}
+            .hof-row{margin-top:14px;display:flex;justify-content:space-between;align-items:center;gap:8px}
             .hof-btn{display:inline-flex;align-items:center;gap:5px;padding:5px 10px;background:#0f172a;border:1px solid #475569;border-radius:6px;color:#cbd5e1;font-size:12px;font-weight:500;text-decoration:none;transition:border-color 0.2s,color 0.2s}
             .hof-btn:hover{border-color:#38bdf8;color:#f8fafc}
           </style>
@@ -179,7 +179,12 @@ class UIhtml extends UI
               </script>
               <div class="hint"><?= htmlspecialchars(I18n::t('If the nickname does not exist, an account will be created automatically.')) ?></div>
 			  <div class="hint credits"><?= I18n::t('Powered by %s', '<a target="_blank" href="https://www.dimensionex.net/news/dimensioney/">DimensioneY</a>') ?></div>
-              <div class="hof-row"><a class="hof-btn" href="multiplayer.php?view=hof">&#x1F3C6; <?= htmlspecialchars(I18n::t('Hall of Fame')) ?></a></div>
+              <div class="hof-row">
+                <a class="hof-btn" href="multiplayer.php?view=hof">&#x1F3C6; <?= htmlspecialchars(I18n::t('Hall of Fame')) ?></a>
+                <?php if (!empty($world?->getChartAttributes())): ?>
+                  <a class="hof-btn" href="multiplayer.php?view=charts">&#x1F4CA; <?= htmlspecialchars(I18n::t('Charts')) ?></a>
+                <?php endif; ?>
+              </div>
             </div>
           </div>
         </body>
@@ -359,6 +364,118 @@ class UIhtml extends UI
         }
 
         echo "<p style=\"margin-top:20px;\"><a href=\"multiplayer.php\" style=\"color:#0284c7;text-decoration:none;\">&laquo; " . htmlspecialchars(I18n::t('Back to game'), ENT_QUOTES, 'UTF-8') . "</a></p>\n";
+        echo "</body>\n</html>\n";
+    }
+
+    /**
+     * Render the player stats Charts view (multiplayer.php?view=charts).
+     * Displays a tabbed structure with one table per attribute configured in WORLD CHARTS,
+     * sorted from highest to smallest value.
+     */
+    public function renderCharts(World $world, array $charts = [], string $format = '', ?Skin $skin = null): void
+    {
+        $skin = $skin ?? $world->defaultSkin ?? new Skin();
+        $worldName = htmlspecialchars($world->getName(), ENT_QUOTES, 'UTF-8');
+        $worldVer  = htmlspecialchars((string)($world->version ?? ''), ENT_QUOTES, 'UTF-8');
+
+        if (!headers_sent()) {
+            header('Content-Type: text/html; charset=utf-8');
+        }
+
+        echo "<!DOCTYPE HTML PUBLIC \"-//W3C//DTD HTML 4.01 Transitional//EN\" \"http://www.w3.org/TR/html4/loose.dtd\">\n";
+        echo "<html>\n<head>\n";
+        echo "<meta charset=\"utf-8\">\n";
+        echo "<title>" . htmlspecialchars(I18n::t('%s - Charts', $world->getName()), ENT_QUOTES, 'UTF-8') . "</title>\n";
+        if (!empty($skin->stylesheet)) {
+            echo "<link rel=\"stylesheet\" type=\"text/css\" href=\"" . htmlspecialchars($skin->stylesheet, ENT_QUOTES, 'UTF-8') . "\" />\n";
+        }
+        echo $skin->toHtml() . "\n";
+        echo "<style>\n";
+        echo ".charts-wrap{max-width:650px;}\n";
+        echo ".charts-tabs{display:flex;flex-wrap:wrap;gap:6px;margin:12px 0 0 0;border-bottom:2px solid #475569;padding-bottom:0;}\n";
+        echo ".charts-tab{padding:7px 14px;cursor:pointer;background:rgba(15,23,42,0.12);border:1px solid #64748b;border-bottom:none;border-radius:6px 6px 0 0;font-family:inherit;font-size:10pt;font-weight:600;color:inherit;opacity:0.8;transition:opacity 0.15s,background 0.15s;}\n";
+        echo ".charts-tab:hover{opacity:1;}\n";
+        echo ".charts-tab.active{background:#0284c7;color:#ffffff;border-color:#0284c7;opacity:1;}\n";
+        echo ".charts-panel{display:none;padding-top:12px;}\n";
+        echo ".charts-panel.active{display:block;}\n";
+        echo ".charts-table{border-collapse:collapse;width:100%;max-width:650px;}\n";
+        echo ".charts-table th,.charts-table td{padding:8px;}\n";
+        echo ".charts-back-btn{display:inline-block;padding:7px 14px;background:#0284c7;color:#ffffff;text-decoration:none;border-radius:6px;font-weight:600;}\n";
+        echo ".charts-back-btn:hover{background:#0369a1;}\n";
+        echo "</style>\n";
+        echo "</head>\n<body ";
+        echo "bgcolor=\"" . htmlspecialchars($skin->bodyBgColor, ENT_QUOTES, 'UTF-8') . "\" ";
+        if (!empty($skin->bodyBackground)) {
+            echo "background=\"" . htmlspecialchars($skin->bodyBackground, ENT_QUOTES, 'UTF-8') . "\" ";
+        }
+        echo "style=\"font-family: tahoma,Helvetica,Arial,sans-serif;font-size:10pt;padding:20px;\" >\n";
+
+        echo "<div class=\"charts-wrap\">\n";
+        echo "<h2>" . $worldName . "</h2>\n";
+        if ($worldVer !== '') {
+            echo "<p style=\"color:#64748b;margin-top:-6px;\">" . htmlspecialchars(I18n::t('version %s', (string)($world->version ?? '')), ENT_QUOTES, 'UTF-8') . "</p>\n";
+        }
+        echo "<h3>" . htmlspecialchars(I18n::t('Charts'), ENT_QUOTES, 'UTF-8') . "</h3>\n";
+
+        if (empty($charts)) {
+            echo "<p><b>" . htmlspecialchars(I18n::t('No charts have been configured for this world.'), ENT_QUOTES, 'UTF-8') . "</b></p>\n";
+        } else {
+            $attrNames = array_keys($charts);
+            echo "<div class=\"charts-tabs\" role=\"tablist\">\n";
+            foreach ($attrNames as $idx => $attrName) {
+                $activeClass = $idx === 0 ? ' active' : '';
+                $ariaSel = $idx === 0 ? 'true' : 'false';
+                $labelEsc = htmlspecialchars($attrName, ENT_QUOTES, 'UTF-8');
+                echo "<button type=\"button\" class=\"charts-tab{$activeClass}\" role=\"tab\" aria-selected=\"{$ariaSel}\" aria-controls=\"chart-panel-{$idx}\" onclick=\"dimxShowChartTab({$idx})\">{$labelEsc}</button>\n";
+            }
+            echo "</div>\n";
+
+            foreach ($attrNames as $idx => $attrName) {
+                $rows = $charts[$attrName];
+                $activeClass = $idx === 0 ? ' active' : '';
+                $attrEsc = htmlspecialchars($attrName, ENT_QUOTES, 'UTF-8');
+                echo "<div id=\"chart-panel-{$idx}\" class=\"charts-panel{$activeClass}\" role=\"tabpanel\">\n";
+                if (empty($rows)) {
+                    echo "<p><b>" . htmlspecialchars(I18n::t('No player data available yet.'), ENT_QUOTES, 'UTF-8') . "</b></p>\n";
+                } else {
+                    echo "<table border=\"1\" cellpadding=\"6\" cellspacing=\"0\" class=\"charts-table\">\n";
+                    echo "<thead>\n<tr style=\"text-align:left;\">\n";
+                    echo "<th>" . htmlspecialchars(I18n::t('Player'), ENT_QUOTES, 'UTF-8') . "</th>\n";
+                    echo "<th style=\"text-align:right;\">" . $attrEsc . "</th>\n";
+                    echo "</tr>\n</thead>\n<tbody>\n";
+
+                    foreach ($rows as $row) {
+                        $playerName = htmlspecialchars((string)($row['name'] ?? ''), ENT_QUOTES, 'UTF-8');
+                        $statVal    = htmlspecialchars((string)($row['value'] ?? ''), ENT_QUOTES, 'UTF-8');
+                        echo "<tr>\n";
+                        echo "<td><b>" . $playerName . "</b></td>\n";
+                        echo "<td style=\"text-align:right;\">" . $statVal . "</td>\n";
+                        echo "</tr>\n";
+                    }
+
+                    echo "</tbody>\n</table>\n";
+                }
+                echo "</div>\n";
+            }
+
+            echo "<script>\n";
+            echo "function dimxShowChartTab(idx) {\n";
+            echo "  var tabs = document.querySelectorAll('.charts-tab');\n";
+            echo "  var panels = document.querySelectorAll('.charts-panel');\n";
+            echo "  for (var i = 0; i < tabs.length; i++) {\n";
+            echo "    var isActive = (i === idx);\n";
+            echo "    tabs[i].classList.toggle('active', isActive);\n";
+            echo "    tabs[i].setAttribute('aria-selected', isActive ? 'true' : 'false');\n";
+            echo "  }\n";
+            echo "  for (var j = 0; j < panels.length; j++) {\n";
+            echo "    panels[j].classList.toggle('active', j === idx);\n";
+            echo "  }\n";
+            echo "}\n";
+            echo "</script>\n";
+        }
+
+        echo "<p style=\"margin-top:20px;\"><a class=\"charts-back-btn\" href=\"multiplayer.php\">&laquo; " . htmlspecialchars(I18n::t('Back to game'), ENT_QUOTES, 'UTF-8') . "</a></p>\n";
+        echo "</div>\n";
         echo "</body>\n</html>\n";
     }
 

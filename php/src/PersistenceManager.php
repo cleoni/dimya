@@ -1631,4 +1631,123 @@ class PersistenceManager
         }
         return true;
     }
+
+    /**
+     * Query saved player data (lock-free, safe to run concurrently with gameplay)
+     * and build ranked chart tables for each requested attribute (highest to smallest).
+     *
+     * @param string $worldId World identifier
+     * @param array<int, string> $attributes Ordered list of attribute names from WORLD CHARTS
+     * @return array<string, array<int, array{name: string, value: mixed}>>
+     */
+    public function getCharts(string $worldId, array $attributes): array
+    {
+        $charts = [];
+        foreach ($attributes as $attr) {
+            $attr = trim((string)$attr);
+            if ($attr !== '') {
+                $charts[$attr] = [];
+            }
+        }
+        if (empty($charts)) {
+            return [];
+        }
+
+        $rows = [];
+        if ($this->isConnected()) {
+            try {
+                $stmt = $this->pdo->prepare("
+                    SELECT name, score, properties_json
+                    FROM dimx_players
+                    WHERE world_id = :wid
+                ");
+                $stmt->execute([':wid' => $worldId]);
+                $dbRows = $stmt->fetchAll(\PDO::FETCH_ASSOC) ?: [];
+                foreach ($dbRows as $r) {
+                    $props = json_decode((string)($r['properties_json'] ?? '{}'), true);
+                    $rows[] = [
+                        'name'       => (string)($r['name'] ?? ''),
+                        'score'      => $r['score'] ?? null,
+                        'properties' => is_array($props) ? $props : [],
+                    ];
+                }
+            } catch (PDOException $e) {
+                error_log("PersistenceManager::getCharts error: " . $e->getMessage());
+            }
+        } else {
+            $pattern = "{$this->storageDir}/player_{$worldId}_*.json";
+            $files = glob($pattern) ?: [];
+            foreach ($files as $file) {
+                $data = json_decode((string)@file_get_contents($file), true);
+                if (is_array($data)) {
+                    $rows[] = [
+                        'name'       => (string)($data['name'] ?? ''),
+                        'score'      => $data['score'] ?? null,
+                        'properties' => is_array($data['properties'] ?? null) ? $data['properties'] : [],
+                    ];
+                }
+            }
+        }
+
+        foreach ($rows as $row) {
+            $playerName = trim($row['name']);
+            if ($playerName === '') {
+                continue;
+            }
+            $props = $row['properties'];
+            $lowerProps = [];
+            foreach ($props as $k => $v) {
+                $lowerProps[strtolower((string)$k)] = $v;
+            }
+
+            foreach (array_keys($charts) as $attr) {
+                $lowerAttr = strtolower($attr);
+                $found = false;
+                $val = null;
+
+                if (array_key_exists($attr, $props)) {
+                    $val = $props[$attr];
+                    $found = true;
+                } elseif (array_key_exists($lowerAttr, $lowerProps)) {
+                    $val = $lowerProps[$lowerAttr];
+                    $found = true;
+                } elseif ($lowerAttr === 'score' && $row['score'] !== null && (!empty($props) || (int)$row['score'] !== 0)) {
+                    $val = (int)$row['score'];
+                    $found = true;
+                }
+
+                if ($found && is_scalar($val) && (string)$val !== '') {
+                    $charts[$attr][] = [
+                        'name'  => $playerName,
+                        'value' => $val,
+                    ];
+                }
+            }
+        }
+
+        foreach ($charts as $attr => &$entries) {
+            usort($entries, function (array $a, array $b): int {
+                $valA = $a['value'];
+                $valB = $b['value'];
+                $numA = is_numeric($valA);
+                $numB = is_numeric($valB);
+
+                if ($numA && $numB) {
+                    $cmp = ((float)$valB) <=> ((float)$valA);
+                } elseif ($numA !== $numB) {
+                    $cmp = $numB <=> $numA;
+                } else {
+                    $cmp = strnatcasecmp((string)$valB, (string)$valA);
+                }
+
+                if ($cmp !== 0) {
+                    return $cmp;
+                }
+                return strcasecmp($a['name'], $b['name']);
+            });
+        }
+        unset($entries);
+
+        return $charts;
+    }
 }

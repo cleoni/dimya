@@ -145,6 +145,16 @@ abstract class UI
     abstract public function renderHof(World $world, array $goals = [], string $format = '', ?Skin $skin = null): void;
 
     /**
+     * Render the player stats Charts view (multiplayer.php?view=charts).
+     *
+     * @param World $world Current world instance
+     * @param array<string, array<int, array{name: string, value: mixed}>> $charts Map of attribute name => sorted rows
+     * @param string $format Optional format ('json', etc.)
+     * @param Skin|null $skin Optional skin
+     */
+    abstract public function renderCharts(World $world, array $charts = [], string $format = '', ?Skin $skin = null): void;
+
+    /**
      * Detect whether the incoming request is from a bot (JSON) or a human browser (HTML).
      */
     public static function detectClientType(): string
