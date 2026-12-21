@@ -392,7 +392,7 @@ class Player extends Character
 
     /**
      * Deliver an incoming message to this player's message stream.
-     * Trims the queue to at most 10 messages, discarding older messages from the front.
+     * Trims the queue to at most GUI.MSGLISTSIZE messages (default 3), discarding older messages from the front.
      *
      * @return array{id: string, sender: string, text: string, time: string, recipient?: ?string}
      */
@@ -417,7 +417,8 @@ class Player extends Character
             'time'      => $time ?? date('H:i:s'),
         ];
         $this->messagesQueue[] = $msg;
-        while (count($this->messagesQueue) > 10) {
+        $maxMsgs = $this->world ? $this->world->getMsgListSize() : 3;
+        while (count($this->messagesQueue) > $maxMsgs) {
             array_shift($this->messagesQueue);
         }
         $this->newMessages = true;
@@ -460,12 +461,16 @@ class Player extends Character
     }
 
     /**
-     * Get the player's current messages queue (arrival order, oldest first, up to 10).
+     * Get the player's current messages queue (arrival order, oldest first, capped at GUI.MSGLISTSIZE, default 3).
      *
      * @return array<array{id: string, sender: string, text: string, time: string}>
      */
     public function getMessages(): array
     {
+        $maxMsgs = $this->world ? $this->world->getMsgListSize() : 3;
+        if (count($this->messagesQueue) > $maxMsgs) {
+            $this->messagesQueue = array_slice($this->messagesQueue, -$maxMsgs);
+        }
         return array_values($this->messagesQueue);
     }
 

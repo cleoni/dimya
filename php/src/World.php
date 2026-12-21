@@ -1444,4 +1444,17 @@ class World extends DimxObject
         }
         return $result;
     }
+
+    /**
+     * Return the configured GUI.MSGLISTSIZE (maximum messages kept in a player's #msgs inbox).
+     * Defaults to 3 unless a positive integer is defined in the world.
+     */
+    public function getMsgListSize(): int
+    {
+        $val = $this->getProperty('msgListSize') ?? $this->getProperty('MSGLISTSIZE');
+        if ($val !== null && is_numeric($val) && (int)$val > 0) {
+            return (int)$val;
+        }
+        return 3;
+    }
 }

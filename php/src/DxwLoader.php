@@ -605,7 +605,9 @@ class DxwLoader
                     } elseif ($directive === 'COMPASS') {
                         $world->setProperty('compass', in_array(strtolower($tokens[1] ?? ''), ['true', '1'], true));
                     } elseif ($directive === 'MSGLISTSIZE') {
-                        $world->setProperty('msgListSize', (int)($tokens[1] ?? 3));
+                        $valStr = ltrim(trim(substr($line, strlen($tokens[0]))), "= \t");
+                        $msgListSize = (int)$valStr;
+                        $world->setProperty('msgListSize', $msgListSize > 0 ? $msgListSize : 3);
                     } elseif ($directive === 'SKINS') {
                         $skinsStr = trim(substr($line, strlen($tokens[0])));
                         $world->setProperty('skinslist', $skinsStr);

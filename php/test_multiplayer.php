@@ -2205,22 +2205,42 @@ if (shouldRun(20)) {
     assertTest(end($msgsD)['text'] === 'Drinks are on the house in the lounge!', "PlayerD in lounge received room broadcast");
     assertTest(count($msgsC) === 1 && $msgsC[0]['text'] === 'Old ancient whisper from centuries ago', "PlayerC in garden did NOT receive lounge room broadcast");
 
-    // 4. Trimming to 10 most recent messages, oldest discarded first, arrival order
-    for ($i = 1; $i <= 12; $i++) {
+    // 4. Trimming to GUI.MSGLISTSIZE (default 3, or custom value when configured)
+    for ($i = 1; $i <= 5; $i++) {
+        $pA->deliverMessage('Announcer', "Default msg {$i}", "def_{$i}");
+    }
+    $queueDefault = $pA->getMessages();
+    assertTest(count($queueDefault) === 3, "Queue defaults to MSGLISTSIZE=3 when unset");
+    assertTest($queueDefault[0]['text'] === 'Default msg 3', "Default cap discards oldest messages (first is now Default msg 3)");
+    assertTest(end($queueDefault)['text'] === 'Default msg 5', "Most recent message is Default msg 5");
+
+    // 4b. Custom GUI.MSGLISTSIZE parsed by DxwLoader (both space and '=' syntax)
+    $loaderMsg = new \Dimx\DxwLoader();
+    $wMsgSpace = $loaderMsg->parse("WORLD\nNAME T1\nGUI\nMSGLISTSIZE 5\nEND_GUI\nEND_WORLD", 'msgl1.dxw');
+    $wMsgEq    = $loaderMsg->parse("WORLD\nNAME T2\nGUI\nMSGLISTSIZE = 5\nEND_GUI\nEND_WORLD", 'msgl2.dxw');
+    $wMsgNone  = $loaderMsg->parse("WORLD\nNAME T3\nEND_WORLD", 'msgl3.dxw');
+    assertTest($wMsgSpace->getMsgListSize() === 5, "DxwLoader parses 'MSGLISTSIZE 5'");
+    assertTest($wMsgEq->getMsgListSize() === 5, "DxwLoader parses 'MSGLISTSIZE = 5'");
+    assertTest($wMsgNone->getMsgListSize() === 3, "World::getMsgListSize() defaults to 3 when omitted");
+
+    // 4c. Set custom MSGLISTSIZE=5 on $msgWorld and verify trimming + popmsg
+    $msgWorld->setProperty('msgListSize', 5);
+    $pA->messagesQueue = [];
+    for ($i = 1; $i <= 8; $i++) {
         $pA->deliverMessage('Announcer', "Message number {$i}", "id_{$i}");
     }
     $queueA = $pA->getMessages();
-    assertTest(count($queueA) === 10, "Queue is capped at exactly 10 messages");
-    assertTest($queueA[0]['text'] === 'Message number 3', "Oldest messages 1 and 2 were discarded (first message is now number 3)");
-    assertTest(end($queueA)['text'] === 'Message number 12', "Most recent message is number 12 (arrival order maintained)");
+    assertTest(count($queueA) === 5, "Queue is capped at configured MSGLISTSIZE=5");
+    assertTest($queueA[0]['text'] === 'Message number 4', "Oldest messages 1-3 were discarded (first message is now number 4)");
+    assertTest(end($queueA)['text'] === 'Message number 8', "Most recent message is number 8 (arrival order maintained)");
 
     // 5. popmsg command discards / deletes the message from the player's queue
     $engine = new GameEngine($pm ?? null, 'msg_test_world');
-    $targetPopId = $queueA[0]['id']; // "id_3"
+    $targetPopId = $queueA[0]['id']; // "id_4"
     $engine->executeCommandAction($msgWorld, $pA, 'popmsg', $targetPopId, '');
 
     $queueAfterPop = $pA->getMessages();
-    assertTest(count($queueAfterPop) === 9, "popmsg reduced message queue count from 10 to 9");
+    assertTest(count($queueAfterPop) === 4, "popmsg reduced message queue count from 5 to 4");
     assertTest($queueAfterPop[0]['id'] !== $targetPopId, "Target message '{$targetPopId}' was completely removed from the queue");
 
     // 6. UIhtml rendering with clickable '✕' before each message
