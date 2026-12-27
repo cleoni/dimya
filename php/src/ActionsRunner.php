@@ -23,6 +23,43 @@ class ActionsRunner
     /** Maximum allowed nested script/event call depth before aborting. */
     public static int $maxCallDepth = 100;
 
+    /**
+     * Complete catalog of built-in SmallBasic system function names (case-insensitive).
+     * Defining a custom Function, Sub, or unqualified Event with any of these names triggers a load error.
+     *
+     * @var array<int, string>
+     */
+    public const BUILTIN_FUNCTIONS = [
+        'Abs', 'Asc', 'Chr', 'containsType', 'Copy', 'Exists', 'ExistScript', 'Format',
+        'gameInfo', 'getCharactersIn', 'getContainedType', 'getItemsIn', 'getLinksFrom',
+        'getObject', 'getObjectsSubtype', 'getObjectsType', 'getPlayerProperties',
+        'getPlayersIn', 'getRooms', 'getRoomsFrom', 'getSetting', 'getTime', 'HttpFetch',
+        'InStr', 'InStrCount', 'Int', 'IsCharacter', 'IsItem', 'IsPlayer', 'IsRoom',
+        'LCase', 'Left', 'Len', 'Log', 'MainType', 'Mid', 'NewArray', 'NewCharacter',
+        'NewImage', 'NewItem', 'NewLink', 'NewRoom', 'NewSet', 'NOT', 'PanelHtml',
+        'Replace', 'Right', 'Rnd', 'RndInt', 'RndSet', 'Round', 'SetContainsKey',
+        'SetIndexOf', 'SetKey', 'SetKeys', 'SetLen', 'Split', 'Sqr', 'UCase', 'Urlencode',
+    ];
+
+    /**
+     * Check whether an unqualified script identifier collides with a built-in SmallBasic function.
+     */
+    public static function isBuiltinFunction(string $name): bool
+    {
+        $trimmed = trim($name);
+        if ($trimmed === '' || str_contains($trimmed, '.')) {
+            return false;
+        }
+        static $lookup = null;
+        if ($lookup === null) {
+            $lookup = [];
+            foreach (self::BUILTIN_FUNCTIONS as $fn) {
+                $lookup[strtolower($fn)] = true;
+            }
+        }
+        return isset($lookup[strtolower($trimmed)]);
+    }
+
     private static ?float $executionDeadlineMs = null;
     private static int $executionDepth = 0;
 
@@ -3014,6 +3051,164 @@ class ActionsRunner
     }
 
     /**
+     * Return the first object inside $container whose type starts with $type (case-insensitive),
+     * or null if none matches. Short-circuits on the first match without allocating an intermediate set.
+     */
+    protected function funGetContainedType(mixed $container, string $type): ?DimxObject
+    {
+        if ($type === '' || $container === null) {
+            return null;
+        }
+
+        $matchObject = function (mixed $dxo) use ($type): ?DimxObject {
+            if (!($dxo instanceof DimxObject)) {
+                if (is_string($dxo) && $dxo !== '' && $this->world !== null) {
+                    $dxo = $this->world->getObjectExt($dxo);
+                }
+            }
+            if ($dxo instanceof DimxObject) {
+                $objType = (string)($dxo->getProperty('type') ?? (property_exists($dxo, 'type') ? $dxo->type : ''));
+                if ($objType !== '' && stripos($objType, $type) === 0) {
+                    return $dxo;
+                }
+            }
+            return null;
+        };
+
+        if (is_array($container)) {
+            foreach ($container as $elem) {
+                $matched = $matchObject($elem);
+                if ($matched !== null) {
+                    return $matched;
+                }
+            }
+            return null;
+        }
+
+        if (is_string($container)) {
+            $t = trim($container);
+            if ($t === '') {
+                return null;
+            }
+            $container = $this->resolveObject($t) ?? $this->world?->getObjectExt($t);
+            if ($container === null) {
+                return null;
+            }
+        }
+
+        if ($container instanceof AdvObject) {
+            foreach ($container->getContents() as $dxo) {
+                $matched = $matchObject($dxo);
+                if ($matched !== null) {
+                    return $matched;
+                }
+            }
+        } elseif ($container instanceof World) {
+            if (isset($container->items) && is_array($container->items)) {
+                foreach ($container->items as $dxo) {
+                    $matched = $matchObject($dxo);
+                    if ($matched !== null) {
+                        return $matched;
+                    }
+                }
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Check whether $container contains at least one object whose type starts with $type (case-insensitive).
+     * When $recursive is true, also searches recursively inside contained items (short-circuiting on first match).
+     */
+    protected function funContainsType(mixed $container, string $type, bool $recursive = false): bool
+    {
+        if ($type === '' || $container === null) {
+            return false;
+        }
+        if (!$recursive) {
+            return $this->funGetContainedType($container, $type) !== null;
+        }
+        $visited = [];
+        return $this->containsTypeRecursive($container, $type, $visited);
+    }
+
+    /**
+     * Cycle-safe recursive helper for funContainsType(..., true).
+     *
+     * @param array<int, bool> $visited Visited object IDs (spl_object_id)
+     */
+    private function containsTypeRecursive(mixed $container, string $type, array &$visited): bool
+    {
+        if ($container === null) {
+            return false;
+        }
+        if (is_string($container)) {
+            $t = trim($container);
+            if ($t === '') {
+                return false;
+            }
+            $container = $this->resolveObject($t) ?? $this->world?->getObjectExt($t);
+            if ($container === null) {
+                return false;
+            }
+        }
+
+        if (is_object($container)) {
+            $oid = spl_object_id($container);
+            if (isset($visited[$oid])) {
+                return false;
+            }
+            $visited[$oid] = true;
+        }
+
+        if ($this->funGetContainedType($container, $type) !== null) {
+            return true;
+        }
+
+        $isItemObj = static fn(mixed $o): bool =>
+            ($o instanceof Item) || (is_object($o) && method_exists($o, 'isanItem') && $o->isanItem());
+
+        if (is_array($container)) {
+            foreach ($container as $elem) {
+                if (is_string($elem) && $elem !== '') {
+                    $elem = $this->resolveObject($elem) ?? $this->world?->getObjectExt($elem);
+                }
+                if ($elem instanceof AdvObject) {
+                    foreach ($elem->getContents() as $child) {
+                        if ($isItemObj($child) && $this->containsTypeRecursive($child, $type, $visited)) {
+                            return true;
+                        }
+                    }
+                } elseif ($elem instanceof World && isset($elem->items) && is_array($elem->items)) {
+                    foreach ($elem->items as $child) {
+                        if ($isItemObj($child) && $this->containsTypeRecursive($child, $type, $visited)) {
+                            return true;
+                        }
+                    }
+                }
+            }
+            return false;
+        }
+
+        if ($container instanceof AdvObject) {
+            foreach ($container->getContents() as $child) {
+                if ($isItemObj($child) && $this->containsTypeRecursive($child, $type, $visited)) {
+                    return true;
+                }
+            }
+        } elseif ($container instanceof World && isset($container->items) && is_array($container->items)) {
+            foreach ($container->items as $child) {
+                if ($isItemObj($child) && $this->containsTypeRecursive($child, $type, $visited)) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    /**
      * Checks if a string has unbalanced parentheses outside of quoted string literals.
      */
     protected function hasUnbalancedParens(string $s): bool
@@ -4028,6 +4223,69 @@ class ActionsRunner
                 }
 
                 return $this->funGetObjectsType($contVal, $typeFilter, $isSubtype);
+            }
+
+            // Built-in containsType( container, type [, recursive] )
+            if (strcasecmp($fn, 'containsType') === 0) {
+                $args = $this->parseArguments($argStr);
+                $targetExpr = $args[0] ?? '';
+                if ($targetExpr === '' || !isset($args[1])) {
+                    return false;
+                }
+                $typeVal = $this->evalValue($args[1]);
+                $typeFilter = ($typeVal === null || is_bool($typeVal)) ? '' : (string)$typeVal;
+                if ($typeFilter === '') {
+                    return false;
+                }
+
+                $contVal = $this->evalValue($targetExpr);
+                if (!is_array($contVal)) {
+                    $arr = $this->getVariable($targetExpr);
+                    if (is_array($arr)) {
+                        $contVal = $arr;
+                    }
+                }
+
+                $recursive = false;
+                if (isset($args[2])) {
+                    $recVal = $this->evalValue($args[2]);
+                    if (is_bool($recVal)) {
+                        $recursive = $recVal;
+                    } elseif (is_numeric($recVal)) {
+                        $recursive = ((float)$recVal !== 0.0);
+                    } elseif (is_string($recVal)) {
+                        $u = strtoupper(trim($recVal));
+                        $recursive = ($u !== '' && $u !== 'FALSE' && $u !== '0');
+                    } else {
+                        $recursive = (bool)$recVal;
+                    }
+                }
+
+                return $this->funContainsType($contVal, $typeFilter, $recursive);
+            }
+
+            // Built-in getContainedType( container, type )
+            if (strcasecmp($fn, 'getContainedType') === 0) {
+                $args = $this->parseArguments($argStr);
+                $targetExpr = $args[0] ?? '';
+                if ($targetExpr === '' || !isset($args[1])) {
+                    return null;
+                }
+                $typeVal = $this->evalValue($args[1]);
+                $typeFilter = ($typeVal === null || is_bool($typeVal)) ? '' : (string)$typeVal;
+                if ($typeFilter === '') {
+                    return null;
+                }
+
+                $contVal = $this->evalValue($targetExpr);
+                if (!is_array($contVal)) {
+                    $arr = $this->getVariable($targetExpr);
+                    if (is_array($arr)) {
+                        $contVal = $arr;
+                    }
+                }
+
+                return $this->funGetContainedType($contVal, $typeFilter);
             }
 
             // Built-in getCharactersIn( object_or_collection )

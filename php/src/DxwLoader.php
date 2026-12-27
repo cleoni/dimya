@@ -1183,6 +1183,13 @@ class DxwLoader
             }
         }
         $eventType = strtoupper($directive);
+        $headerLineNo = $cleanLineNumbers[$i] ?? ($i + 1);
+        $fileShort = basename($blockSourceName);
+        if (ActionsRunner::isBuiltinFunction($eventQual)) {
+            throw new \RuntimeException(
+                "Function '{$eventQual}' already exists as a built-in system function near line {$headerLineNo} in {$fileShort}"
+            );
+        }
         $actionLines = [];
         $actionStartIndex = $i + 1;
         $i++;
@@ -1208,7 +1215,6 @@ class DxwLoader
 
         $actionText = implode("\n", $actionLines);
         $actionsStartLine = $cleanLineNumbers[$actionStartIndex] ?? (($cleanLineNumbers[$actionStartIndex - 1] ?? 0) + 1);
-        $fileShort = basename($blockSourceName);
         $event = new Event($eventQual, $eventType, null, $formalParams, $blockSourceName, $fileShort, $actionsStartLine);
         $event->actions = $actionText;
         $world->registerEvent($event);

@@ -65,7 +65,7 @@
   - [3.9.27 SetRemove](#3927-setremove)
   - [3.9.29 Speak](#3929-speak)
 - [3.10 Functions](#310-functions)
-  - Catalog of 55 Built-in Functions (Abs to UCase)
+  - Catalog of 60 Built-in Functions (Abs to Urlencode)
 
 ---
 
@@ -147,6 +147,7 @@ End_Function
 - Return values are evaluated and returned to the caller or enclosing expression.
 - Supports recursive calls (e.g. searching hierarchical containers).
 - The special variables `$OWNER`, `$AGENT`, and `$TARGET` are implicitly shared with the function.
+- **No Built-in Redefinition**: Defining a custom `Function`, `Sub`, or unqualified `EVENT` whose name matches any built-in SmallBasic system function (case-insensitive, e.g. `containsType`, `getContainedType`, `Abs`, etc.) triggers a load-time error (`Function '<name>' already exists as a built-in system function near line <line> in <file>`).
 - Example:
   ```basic
   Function addValues(a, b)
@@ -844,7 +845,7 @@ Print getTime("HH:mm")
 getTime("HH:mm")
 ```
 
-Below is the complete catalog of all 55 built-in SmallBasic functions (3.10.1 to 3.10.55):
+Below is the complete catalog of all 60 built-in SmallBasic functions (3.10.1 to 3.10.56, including DimensioneY extensions):
 
 ---
 
@@ -881,6 +882,31 @@ Returns the character corresponding to ASCII code `n` ($0 \le n \le 255$).
 - **Syntax**: `char = Chr( n )`
 - **Parameters**: `n` (Integer, $0 \dots 255$).
 - **See also**: `Asc()`
+
+---
+
+### 3.10.3b containsType( container, type [, recursive] )
+
+Checks whether `container` contains at least one object whose `type` attribute starts with `type` (case-insensitive prefix match, same matching semantics as `getObjectsType`). Short-circuits on the first match without allocating intermediate sets. *(DimensioneY built-in)*
+
+- **Syntax**: `flag = containsType( container, type [, recursive] )`
+- **Parameters**:
+  - `container`: Container object (`Room`, `Character`, `Player`, `Item`, `Vehicle`), `$WORLD`, container ID string, or a `SET` / `ARRAY` of objects.
+  - `type`: String type prefix to match (case-insensitive, e.g. `"bottle.potion"`, `"garlic"`, `"crown"`).
+  - `recursive` *(optional)*: Boolean flag (default `false`). When `true`, also searches recursively inside contained `Item` containers (e.g. bags, chests, pouches), cycle-safely short-circuiting on the first match.
+- **Returns**: Boolean (`true` if at least one matching object is found, `false` otherwise).
+- **See also**: `getContainedType()`, `getObjectsType()`
+- **Example**:
+  ```basic
+  If containsType($AGENT, "amulet.invis", false)
+      Call doInvis(what)
+  End_If
+
+  ' Recursive check inside carried bags/containers
+  If containsType(victim, "garlic", true)
+      Display "Protected against vampires!"
+  End_If
+  ```
 
 ---
 
@@ -958,6 +984,31 @@ Returns a `SET` of all `CHARACTER` objects (NPCs and players) contained inside t
 - **Example**:
   ```basic
   mySet = getCharactersIn($OWNER.container)
+  ```
+
+---
+
+### 3.10.9b getContainedType( container, type )
+
+Returns the first object inside `container` whose `type` attribute starts with `type` (case-insensitive prefix match, same matching semantics as `getObjectsType`), or `null` if no matching object is found. Short-circuits on the first match without building an intermediate set. *(DimensioneY built-in)*
+
+- **Syntax**: `obj = getContainedType( container, type )`
+- **Parameters**:
+  - `container`: Container object (`Room`, `Character`, `Player`, `Item`, `Vehicle`), `$WORLD`, container ID string, or a `SET` / `ARRAY` of objects.
+  - `type`: String type prefix to match (case-insensitive, e.g. `"bottle.potion"`, `"crown"`).
+- **Returns**: The first matching `DimxObject`, or `null` if none is found (or if `container` / `type` is empty).
+- **See also**: `containsType()`, `getObjectsType()`
+- **Example**:
+  ```basic
+  Dim potion = getContainedType(person, "bottle.potion")
+  If potion <> null
+      Call drinkPotion(person, potion)
+  End_If
+
+  Dim crown = getContainedType($WORLD, "crown")
+  If Exists(crown)
+      Move crown, $AGENT
+  End_If
   ```
 
 ---

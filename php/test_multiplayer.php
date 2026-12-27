@@ -88,6 +88,7 @@ $sections = [
     84 => ['title' => 'Testing Player Input HTML Escaping on Receipt (say aloud, directed say, onHear, unknown cmd & script Speak parity)...', 'keywords' => ['xss', 'escape', 'html', 'say', 'chat', 'security', 'onhear']],
     85 => ['title' => 'Testing UIbot / UIjson CORS Headers & OPTIONS Preflight Handling (204 No Content, No Session Leak, Cookie-less JSON Body Flow)...', 'keywords' => ['cors', 'options', 'preflight', 'uibot', 'uijson', 'origin', 'headers', 'webview']],
     86 => ['title' => 'Testing WORLD CHARTS Attribute & view=charts (Tabbed Saved Player Rankings)...', 'keywords' => ['charts', 'world', 'view', 'ranking', 'stats', 'tabs', 'login']],
+    87 => ['title' => 'Testing Native containsType() & getContainedType() Built-ins and Built-in Redefinition Error...', 'keywords' => ['containstype', 'getcontainedtype', 'builtin', 'redefinition', 'duplicate', 'recursive']],
 ];
 
 // CLI Options parsing
@@ -10212,6 +10213,147 @@ DXW;
         @unlink($f);
     }
     @rmdir($tmpChartsDir);
+}
+
+// =========================================================================
+// 87. Native containsType() & getContainedType() Built-ins & Redefinition Guard
+// =========================================================================
+if (shouldRun(87)) {
+    echo "\n=== 87. Native containsType() & getContainedType() Built-ins & Redefinition Guard ===\n";
+
+    $ctWorld = new \Dimx\World('test_ct_world', 'ContainsType Test World');
+    $ctRoom  = new \Dimx\Room($ctWorld, 'Throne Room', 'throne', 'A grand hall.');
+    $ctWorld->addRoom($ctRoom);
+
+    $ctPlayer = new \Dimx\Player($ctWorld, 'Hero', 'p_hero');
+    $ctWorld->addPlayer($ctPlayer);
+    $ctPlayer->move($ctRoom);
+
+    $ctNpc = new \Dimx\Character($ctWorld, 'Guard', 'npc_guard', 'A royal guard.');
+    $ctNpc->setProperty('type', '14');
+    $ctWorld->addCharacter($ctNpc);
+    $ctNpc->move($ctRoom);
+
+    // Direct item on player
+    $potion1 = new \Dimx\Item($ctWorld, 'Small Potion', 'pot1', 'Heals 5.', null, 'type=bottle.potion,pickable=1');
+    $ctWorld->addItem($potion1);
+    $potion1->move($ctPlayer);
+
+    $potion2 = new \Dimx\Item($ctWorld, 'Big Potion', 'pot2', 'Heals 10.', null, 'type=bottle.potion.super,pickable=1');
+    $ctWorld->addItem($potion2);
+    $potion2->move($ctPlayer);
+
+    // Nested items: player -> backpack -> pouch -> garlic
+    $backpack = new \Dimx\Item($ctWorld, 'Backpack', 'bag1', 'Leather bag.', null, 'type=container.bag,pickable=1');
+    $ctWorld->addItem($backpack);
+    $backpack->move($ctPlayer);
+
+    $pouch = new \Dimx\Item($ctWorld, 'Herb Pouch', 'pouch1', 'Small pouch.', null, 'type=container.pouch,pickable=1');
+    $ctWorld->addItem($pouch);
+    $pouch->move($backpack);
+
+    $garlic = new \Dimx\Item($ctWorld, 'Garlic Clove', 'garlic1', 'Repels vampires.', null, 'type=garlic.fresh,pickable=1');
+    $ctWorld->addItem($garlic);
+    $garlic->move($pouch);
+
+    // Crown in room
+    $crown = new \Dimx\Item($ctWorld, 'Royal Crown', 'crown1', 'The crown.', null, 'type=crown,pickable=1');
+    $ctWorld->addItem($crown);
+    $crown->move($ctRoom);
+
+    $runner87 = new \Dimx\ActionsRunner($ctWorld, $ctRoom, $ctPlayer, $ctNpc);
+
+    // 87a. containsType direct & optional recursive parameter
+    $runner87->run('Dim hasPot2Args = containsType($AGENT, "bottle.potion")');
+    $runner87->run('Dim hasBottlePrefix = ContainsType($AGENT, "BOTTLE", false)');
+    $runner87->run('Dim hasGarlicDirect = containsType($AGENT, "garlic")');
+    $runner87->run('Dim hasGarlicFalse = containsType($AGENT, "garlic", false)');
+    $runner87->run('Dim hasGarlicRec = containsType($AGENT, "garlic", true)');
+    $runner87->run('Dim hasCrownWorld = containsType($WORLD, "crown")');
+    $runner87->run('Dim hasNpcInRoom = containsType($OWNER, "14", false)');
+    $runner87->run('Dim nonExistentCont = containsType("money", $AGENT, false)');
+    $runner87->run('Dim emptyTypeCheck = containsType($AGENT, "")');
+
+    assertTest($runner87->getLocalVar('hasPot2Args') === true, 'containsType($AGENT, "bottle.potion") returns true (2-arg form)');
+    assertTest($runner87->getLocalVar('hasBottlePrefix') === true, 'ContainsType is case-insensitive and matches type prefix "BOTTLE"');
+    assertTest($runner87->getLocalVar('hasGarlicDirect') === false, 'containsType($AGENT, "garlic") defaults to recursive=false (does not look inside bags)');
+    assertTest($runner87->getLocalVar('hasGarlicFalse') === false, 'containsType($AGENT, "garlic", false) returns false for nested garlic');
+    assertTest($runner87->getLocalVar('hasGarlicRec') === true, 'containsType($AGENT, "garlic", true) finds garlic 2 levels deep inside backpack -> pouch');
+    assertTest($runner87->getLocalVar('hasCrownWorld') === true, 'containsType($WORLD, "crown") finds crown in $WORLD');
+    assertTest($runner87->getLocalVar('hasNpcInRoom') === true, 'containsType(room, "14", false) matches character type in room');
+    assertTest($runner87->getLocalVar('nonExistentCont') === false, 'containsType("money", $AGENT, false) safely returns false when container ID does not exist');
+    assertTest($runner87->getLocalVar('emptyTypeCheck') === false, 'containsType($AGENT, "") returns false for empty type');
+
+    // Note: room contains hero (a Player, not an Item) who carries backpack -> pouch -> garlic;
+    // matching getItemsIn(room), recursive item search on room does NOT descend into characters' inventories
+    $runner87->run('Dim roomHasPlayerGarlic = containsType(throne, "garlic", true)');
+    assertTest($runner87->getLocalVar('roomHasPlayerGarlic') === false, 'containsType(room, "garlic", true) only recurses into contained Items (not Characters), matching SmallBasic');
+
+    // Move backpack to floor of throne room -> now containsType(throne, "garlic", true) IS true
+    $backpack->move($ctRoom);
+    $runner87->run('Dim roomHasBagGarlic = containsType(throne, "garlic", true)');
+    assertTest($runner87->getLocalVar('roomHasBagGarlic') === true, 'containsType(room, "garlic", true) finds garlic inside bag placed in room');
+
+    // 87b. getContainedType returns first match or null
+    $runner87->run('Dim firstPot = getContainedType($AGENT, "bottle.potion")');
+    $runner87->run('Dim worldCrown = getContainedType($WORLD, "crown")');
+    $runner87->run('Dim missingItem = getContainedType($AGENT, "amulet.invis")');
+    $runner87->run('Dim nullTypeItem = getContainedType($AGENT, $AGENT.nonExistentProp)');
+
+    assertTest($runner87->getLocalVar('firstPot') === $potion1, 'getContainedType($AGENT, "bottle.potion") returns first matching Item (pot1)');
+    assertTest($runner87->getLocalVar('worldCrown') === $crown, 'getContainedType($WORLD, "crown") returns crown Item from $WORLD');
+    assertTest($runner87->getLocalVar('missingItem') === null, 'getContainedType returns null when no matching type is found');
+    assertTest($runner87->getLocalVar('nullTypeItem') === null, 'getContainedType returns null when type evaluates to null/empty');
+
+    // 87c. Redefining built-in functions in SmallBasic triggers an error
+    $loader87 = new \Dimx\DxwLoader();
+
+    $caughtContains = null;
+    try {
+        $loader87->parse("WORLD\nNAME DupTest1\nSCRIPTS\nFunction containsType(c, t, r)\nReturn true\nEnd_Function\nEND_SCRIPTS\nEND_WORLD", 'dup_ct.dxw');
+    } catch (\Throwable $e) {
+        $caughtContains = $e->getMessage();
+    }
+    assertTest(
+        $caughtContains !== null
+        && stripos($caughtContains, 'containsType') !== false
+        && stripos($caughtContains, 'already exists') !== false
+        && str_contains($caughtContains, 'dup_ct.dxw'),
+        'Redefining Function containsType in .dxw triggers built-in function already exists error (' . ($caughtContains ?? 'none') . ')'
+    );
+
+    $caughtGetCont = null;
+    try {
+        $loader87->parse("WORLD\nNAME DupTest2\nSCRIPTS\nFunction GetContainedType(c, t)\nReturn null\nEnd_Function\nEND_SCRIPTS\nEND_WORLD", 'dup_gct.dxw');
+    } catch (\Throwable $e) {
+        $caughtGetCont = $e->getMessage();
+    }
+    assertTest(
+        $caughtGetCont !== null
+        && stripos($caughtGetCont, 'GetContainedType') !== false
+        && stripos($caughtGetCont, 'already exists') !== false,
+        'Redefining Function GetContainedType (case-insensitive) in .dxw triggers built-in function already exists error'
+    );
+
+    $caughtConsole = null;
+    try {
+        $loader87->loadScriptCode($ctWorld, "Sub Abs(x)\nPrint x\nEnd_Sub", 'console');
+    } catch (\Throwable $e) {
+        $caughtConsole = $e->getMessage();
+    }
+    assertTest(
+        $caughtConsole !== null
+        && stripos($caughtConsole, 'Abs') !== false
+        && stripos($caughtConsole, 'already exists') !== false,
+        'Redefining built-in function via loadScriptCode (console) also triggers error'
+    );
+
+    // Custom non-builtin functions and qualified object events remain valid
+    $validWorld = $loader87->parse("WORLD\nNAME ValidTest\nITEMS\nITEM box1\nNAME Box\nEND_ITEMS\nSCRIPTS\nFunction containsSubtype(c, t, r)\nReturn false\nEnd_Function\nEVENT box1.onOpen\nReturn true\nEnd_EVENT\nEND_SCRIPTS\nEND_WORLD", 'valid_ct.dxw');
+    assertTest(
+        $validWorld->getEvent('containsSubtype') !== null && $validWorld->getEvent('box1.onOpen') !== null,
+        'Non-builtin custom functions (e.g. containsSubtype) and qualified object events load normally'
+    );
 }
 
 // Clean up test worlds

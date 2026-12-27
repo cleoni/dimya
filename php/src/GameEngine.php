@@ -555,6 +555,7 @@ class GameEngine
             try {
                 $world = $loader->load($resolvedFile);
             } catch (\Throwable $e) {
+                $this->log("ERROR: Failed loading world '{$resolvedFile}': " . $e->getMessage());
                 error_log("Failed loading world '{$resolvedFile}': " . $e->getMessage());
             }
         }
