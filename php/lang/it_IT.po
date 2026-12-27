@@ -10,7 +10,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: DimensioneY 1.0\n"
 "POT-Creation-Date: 2026-12-14 11:42+0000\n"
-"PO-Revision-Date: 2026-12-16 08:30+0100\n"
+"PO-Revision-Date: 2026-12-27 18:35+0100\n"
 "Last-Translator: \n"
 "Language-Team: Italian <it@li.org>\n"
 "Language: it_IT\n"
@@ -100,7 +100,7 @@ msgstr "L'oggetto non esiste più."
 
 #: php/src/Character.php:563
 msgid "Can't hide it"
-msgstr "Non si può nascondere."
+msgstr "Non si può nascondere"
 
 #: php/src/Character.php:575
 #, php-format
@@ -319,7 +319,7 @@ msgstr "Non puoi andare da quella parte."
 
 #: php/src/GameEngine.php:1557
 msgid "Specify a direction to travel."
-msgstr "Per quale via?"
+msgstr "Specifica una direzione."
 
 #: php/src/GameEngine.php:1590
 msgid "Specify an item to pick up."
@@ -400,7 +400,7 @@ msgstr "Specifica un veicolo in cui entrare."
 
 #: php/src/GameEngine.php:1933
 msgid "Game saved!"
-msgstr "Gioco salvato."
+msgstr "Gioco salvato!"
 
 #: php/src/GameEngine.php:2000
 #, php-format
@@ -1001,3 +1001,7 @@ msgstr "Scrivi qui e batti INVIO per parlare..."
 #: php/src/World.php:289 php/src/World.php:502 php/src/World.php:681
 msgid "a voice"
 msgstr "una voce"
+
+#: php/src/UIhtml.php:183
+msgid "who's there?"
+msgstr "chi c'è?"

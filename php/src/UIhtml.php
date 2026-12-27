@@ -104,8 +104,10 @@ class UIhtml extends UI
             button{width:100%;padding:11px;background:#2563eb;color:#fff;border:none;border-radius:6px;font-weight:600;cursor:pointer;font-size:14px;transition:background 0.2s}
             button:hover{background:#1d4ed8}
             .hint{font-size:11px;color:#64748b;margin-top:14px;text-align:center;line-height:1.4}
-            .hof-row{margin-top:14px;display:flex;justify-content:space-between;align-items:center;gap:8px}
-            .hof-btn{display:inline-flex;align-items:center;gap:5px;padding:5px 10px;background:#0f172a;border:1px solid #475569;border-radius:6px;color:#cbd5e1;font-size:12px;font-weight:500;text-decoration:none;transition:border-color 0.2s,color 0.2s}
+            .hof-row{margin-top:14px;display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:8px}
+            .hof-btn{display:inline-flex;align-items:center;gap:5px;padding:5px 10px;background:#0f172a;border:1px solid #475569;border-radius:6px;color:#cbd5e1;font-size:12px;font-weight:500;text-decoration:none;transition:border-color 0.2s,color 0.2s;justify-self:start}
+            .hof-btn-icon{padding:4px 7px;font-size:13px;line-height:1;justify-self:center}
+            .hof-btn-right{justify-self:end}
             .hof-btn:hover{border-color:#38bdf8;color:#f8fafc}
           </style>
         </head>
@@ -181,8 +183,9 @@ class UIhtml extends UI
 			  <div class="hint credits"><?= I18n::t('Powered by %s', '<a target="_blank" href="https://www.dimensionex.net/news/dimensioney/">DimensioneY</a>') ?></div>
               <div class="hof-row">
                 <a class="hof-btn" href="multiplayer.php?view=hof">&#x1F3C6; <?= htmlspecialchars(I18n::t('Hall of Fame')) ?></a>
+                <a class="hof-btn hof-btn-icon" href="multiplayer.php?view=players&amp;format=extended" title="<?= htmlspecialchars(I18n::t("who's there?")) ?>" aria-label="<?= htmlspecialchars(I18n::t("who's there?")) ?>">&#x1F464;</a>
                 <?php if (!empty($world?->getChartAttributes())): ?>
-                  <a class="hof-btn" href="multiplayer.php?view=charts">&#x1F4CA; <?= htmlspecialchars(I18n::t('Charts')) ?></a>
+                  <a class="hof-btn hof-btn-right" href="multiplayer.php?view=charts">&#x1F4CA; <?= htmlspecialchars(I18n::t('Charts')) ?></a>
                 <?php endif; ?>
               </div>
             </div>

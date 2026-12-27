@@ -9696,6 +9696,10 @@ PO;
             str_contains($loginOut, 'href="multiplayer.php?view=hof"') && str_contains($loginOut, 'Hall of Fame'),
             'UIhtml::renderLogin() includes bottom-left Hall of Fame button'
         );
+        assertTest(
+            str_contains($loginOut, 'href="multiplayer.php?view=players&amp;format=extended"') && str_contains($loginOut, '&#x1F464;') && str_contains($loginOut, 'title="'),
+            'UIhtml::renderLogin() includes centered who\'s there? extended players button'
+        );
 
         // 7. Verify shipped php/lang/dimy.po sample template
         $samplePoPath = __DIR__ . DIRECTORY_SEPARATOR . 'lang' . DIRECTORY_SEPARATOR . 'dimy.po';

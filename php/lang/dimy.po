@@ -1065,3 +1065,7 @@ msgstr ""
 #: php/src/ActionsRunner.php:1651 php/src/PeopleContainer.php:93 php/src/World.php:289 php/src/World.php:502 php/src/World.php:681
 msgid "a voice"
 msgstr ""
+
+#: php/src/UIhtml.php:183
+msgid "who's there?"
+msgstr ""
