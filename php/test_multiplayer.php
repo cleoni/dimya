@@ -10501,6 +10501,60 @@ if (shouldRun(87)) {
         && stripos($caughtGcbn, 'already exists') !== false,
         'Redefining Function getCharactersByName in .dxw triggers built-in function already exists error'
     );
+
+    // 87e. getItemsIn(container [, excludeType]) with string, SET, and ARRAY exclusions
+    $coins = new \Dimx\Item($ctWorld, 'Gold Coins', 'coins1', 'Shiny coins.', null, 'type=money,pickable=1');
+    $ctWorld->addItem($coins);
+    $coins->move($ctPlayer);
+
+    $scroll = new \Dimx\Item($ctWorld, 'Hint Scroll', 'scr1', 'Helpful hints.', null, 'type=scroll.hints,pickable=1');
+    $ctWorld->addItem($scroll);
+    $scroll->move($ctPlayer);
+
+    $sword = new \Dimx\Item($ctWorld, 'Iron Sword', 'swd1', 'Sharp blade.', null, 'type=weapon.02.sword,pickable=1');
+    $ctWorld->addItem($sword);
+    $sword->move($ctPlayer);
+
+    // Player currently holds: pot1 (bottle.potion), pot2 (bottle.potion.super), coins1 (money), scr1 (scroll.hints), swd1 (weapon.02.sword)
+    $runner87->run('Dim allItems = getItemsIn($AGENT)');
+    $runner87->run('Dim noMoney = getItemsIn($AGENT, "money")');
+    $runner87->run('Dim noBottlePrefix = getItemsIn($AGENT, "BOTTLE")');
+    $runner87->run('Dim exclSet = NewSet("money,bottle,scroll.hints")');
+    $runner87->run('Dim onlyWeaponViaSet = getItemsIn($AGENT, exclSet)');
+    $runner87->run('Dim onlyWeaponInlineSet = getItemsIn($AGENT, NewSet("money,bottle,scroll"))');
+    $runner87->run('Dim onlyWeaponViaArray = getItemsIn($AGENT, NewArray("money, bottle, scroll.hints"))');
+
+    $allIt   = $runner87->getLocalVar('allItems');
+    $noMon   = $runner87->getLocalVar('noMoney');
+    $noBot   = $runner87->getLocalVar('noBottlePrefix');
+    $onlySet = $runner87->getLocalVar('onlyWeaponViaSet');
+    $onlyInl = $runner87->getLocalVar('onlyWeaponInlineSet');
+    $onlyArr = $runner87->getLocalVar('onlyWeaponViaArray');
+
+    assertTest(
+        is_array($allIt) && count($allIt) === 5,
+        '1-arg getItemsIn($AGENT) returns all 5 carried items unchanged'
+    );
+    assertTest(
+        is_array($noMon) && count($noMon) === 4 && !isset($noMon['coins1']),
+        'getItemsIn($AGENT, "money") excludes money item in native PHP'
+    );
+    assertTest(
+        is_array($noBot) && count($noBot) === 3 && !isset($noBot['pot1']) && !isset($noBot['pot2']),
+        'getItemsIn($AGENT, "BOTTLE") case-insensitively excludes all bottle.* subtypes'
+    );
+    assertTest(
+        is_array($onlySet) && count($onlySet) === 1 && isset($onlySet['swd1']),
+        'getItemsIn($AGENT, exclSet) accepts a SET variable of excluded types'
+    );
+    assertTest(
+        is_array($onlyInl) && count($onlyInl) === 1 && isset($onlyInl['swd1']),
+        'getItemsIn($AGENT, NewSet("money,bottle,scroll")) accepts an inline NewSet() of excluded type prefixes'
+    );
+    assertTest(
+        is_array($onlyArr) && count($onlyArr) === 1 && isset($onlyArr['swd1']),
+        'getItemsIn($AGENT, NewArray("money, bottle, scroll.hints")) accepts an ARRAY of excluded types'
+    );
 }
 
 // Clean up test worlds

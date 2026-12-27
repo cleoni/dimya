@@ -1048,12 +1048,14 @@ Returns a `SET` of all exit links originating from the specified room or collect
 
 ---
 
-### 3.10.11 getItemsIn( object )
+### 3.10.11 getItemsIn( object [, excludeType] )
 
-Returns a `SET` of all `ITEM` objects directly contained in the specified container/room/character/world.
+Returns a `SET` of all `ITEM` objects directly contained in the specified container/room/character/world, optionally excluding items matching one or more types.
 
-- **Syntax**: `itemSet = getItemsIn( object )`
-- **Parameters**: `object` (Object reference, object string ID, `$WORLD`, `$AGENT`, `$OWNER`, `$TARGET`, or an `ARRAY`/`SET` of objects/IDs).
+- **Syntax**: `itemSet = getItemsIn( object [, excludeType] )`
+- **Parameters**:
+  - `object`: Object reference, object string ID, `$WORLD`, `$AGENT`, `$OWNER`, `$TARGET`, or an `ARRAY`/`SET` of objects/IDs.
+  - `excludeType` *(optional, DimensioneY extension)*: Either a single type prefix string (e.g. `"money"`, `"bottle"`) or a `SET` / `ARRAY` of type prefix strings (e.g. `NewSet("money,scroll.hints")`, `NewArray("money,spell")`, or a `SET` defined in the `SETS` section). Any item whose `type` attribute starts with an excluded prefix (case-insensitive, same prefix semantics as `getObjectsType`) is omitted.
 - **Returns**: A key-value set (`SET`) where keys are item IDs and values are `Item` objects.
 - **Example**:
   ```basic
@@ -1063,6 +1065,12 @@ Returns a `SET` of all `ITEM` objects directly contained in the specified contai
           Display $WORLD, $OWNER.name + " sees " + item.name
       End_If
   Next
+
+  ' Exclude a single type (e.g. ignore gold coins in NPC inventory)
+  Dim ownedItems = getItemsIn(person, "money")
+
+  ' Exclude multiple types / type prefixes using a SET or ARRAY
+  Dim droppable = getItemsIn(person, NewSet("money,scroll.hints,spell"))
   ```
 
 ---

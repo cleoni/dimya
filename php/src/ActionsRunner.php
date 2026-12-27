@@ -2739,20 +2739,75 @@ class ActionsRunner
     }
 
     /**
-     * Helper to collect items directly contained inside an object (or world) into a result set.
-     * Matches DimensioneX DimxParser.innerGetItemsIn().
+     * Normalize an optional excludeType argument (single string, SET, or ARRAY) into a list
+     * of non-empty type prefix strings for getItemsIn(container [, excludeType]).
+     *
+     * @return array<int, string>
+     */
+    protected function normalizeExcludedTypes(mixed $rawExclude): array
+    {
+        if ($rawExclude === null || $rawExclude === false || $rawExclude === '') {
+            return [];
+        }
+        if (is_scalar($rawExclude)) {
+            if (is_bool($rawExclude)) {
+                return [];
+            }
+            $t = trim((string)$rawExclude);
+            return $t !== '' ? [$t] : [];
+        }
+        if (!is_array($rawExclude)) {
+            return [];
+        }
+
+        $types = [];
+        foreach ($rawExclude as $k => $v) {
+            $isNumericKey = is_int($k) || ctype_digit((string)$k);
+            if ($isNumericKey) {
+                if (is_scalar($v) && !is_bool($v)) {
+                    $t = trim((string)$v);
+                    if ($t !== '') {
+                        $types[] = $t;
+                    }
+                }
+            } else {
+                // Associative SET: NewSet("money,scroll") stores ['money' => '', 'scroll' => ''];
+                // SETS section stores ['money' => 'money' or DimxObject]; SetAdd may store ['k' => 'money'] or ['money' => 1].
+                if ($v === '' || $v === null || is_bool($v) || is_int($v) || is_float($v) || ($v instanceof DimxObject) || (is_string($v) && is_numeric($v))) {
+                    if ($v !== false && $v !== 0) {
+                        $t = trim((string)$k);
+                        if ($t !== '') {
+                            $types[] = $t;
+                        }
+                    }
+                } elseif (is_string($v)) {
+                    $t = trim($v);
+                    if ($t !== '') {
+                        $types[] = $t;
+                    }
+                }
+            }
+        }
+        return $types;
+    }
+
+    /**
+     * Helper to collect items directly contained inside an object (or world) into a result set,
+     * optionally excluding items whose type starts with any prefix in $excludeTypes (case-insensitive).
+     * Matches DimensioneX DimxParser.innerGetItemsIn() with DimensioneY excludeType extension.
      *
      * @param mixed $o Object, world, container ID, or collection element
      * @param array<string, AdvObject> &$newSet Result set indexed by item ID
+     * @param array<int, string> $excludeTypes Optional list of excluded type prefixes
      */
-    protected function innerGetItemsIn(mixed $o, array &$newSet): void
+    protected function innerGetItemsIn(mixed $o, array &$newSet, array $excludeTypes = []): void
     {
         if ($o === null) {
             return;
         }
         if (is_array($o)) {
             foreach ($o as $sub) {
-                $this->innerGetItemsIn($sub, $newSet);
+                $this->innerGetItemsIn($sub, $newSet, $excludeTypes);
             }
             return;
         }
@@ -2770,17 +2825,34 @@ class ActionsRunner
                 return;
             }
         }
+
+        $isExcluded = static function (DimxObject $item) use ($excludeTypes): bool {
+            if (empty($excludeTypes)) {
+                return false;
+            }
+            $objType = (string)($item->getProperty('type') ?? (property_exists($item, 'type') ? $item->type : ''));
+            if ($objType === '') {
+                return false;
+            }
+            foreach ($excludeTypes as $excl) {
+                if (stripos($objType, $excl) === 0) {
+                    return true;
+                }
+            }
+            return false;
+        };
+
         if ($o instanceof World) {
             if (isset($o->items) && is_array($o->items)) {
                 foreach ($o->items as $item) {
-                    if ($item instanceof Item || (method_exists($item, 'isanItem') && $item->isanItem())) {
+                    if (($item instanceof Item || (method_exists($item, 'isanItem') && $item->isanItem())) && !$isExcluded($item)) {
                         $newSet[$item->id] = $item;
                     }
                 }
             }
             if (isset($o->contents) && is_array($o->contents)) {
                 foreach ($o->contents as $item) {
-                    if ($item instanceof Item || (method_exists($item, 'isanItem') && $item->isanItem())) {
+                    if (($item instanceof Item || (method_exists($item, 'isanItem') && $item->isanItem())) && !$isExcluded($item)) {
                         $newSet[$item->id] = $item;
                     }
                 }
@@ -2790,7 +2862,7 @@ class ActionsRunner
         if ($o instanceof AdvObject) {
             $contents = $o->getContents();
             foreach ($contents as $dxo) {
-                if ($dxo instanceof Item || (method_exists($dxo, 'isanItem') && $dxo->isanItem())) {
+                if (($dxo instanceof Item || (method_exists($dxo, 'isanItem') && $dxo->isanItem())) && !$isExcluded($dxo)) {
                     $newSet[$dxo->id] = $dxo;
                 }
             }
@@ -4239,7 +4311,7 @@ class ActionsRunner
                 return $this->createNewRoom($nrArgs[0] ?? $argStr);
             }
 
-            // Built-in getItemsIn( object_or_collection )
+            // Built-in getItemsIn( object_or_collection [, excludeType] )
             if (strcasecmp($fn, 'getItemsIn') === 0) {
                 if ($argStr === '') {
                     return [];
@@ -4253,13 +4325,27 @@ class ActionsRunner
                         $argVal = $arr;
                     }
                 }
+
+                $excludeTypes = [];
+                if (isset($rawArgs[1])) {
+                    $exclExpr = $rawArgs[1];
+                    $exclVal = $this->evalValue($exclExpr);
+                    if (!is_array($exclVal)) {
+                        $exclArr = $this->getVariable($exclExpr);
+                        if (is_array($exclArr)) {
+                            $exclVal = $exclArr;
+                        }
+                    }
+                    $excludeTypes = $this->normalizeExcludedTypes($exclVal);
+                }
+
                 $newSet = [];
                 if (is_array($argVal)) {
                     foreach ($argVal as $elem) {
-                        $this->innerGetItemsIn($elem, $newSet);
+                        $this->innerGetItemsIn($elem, $newSet, $excludeTypes);
                     }
                 } else {
-                    $this->innerGetItemsIn($argVal, $newSet);
+                    $this->innerGetItemsIn($argVal, $newSet, $excludeTypes);
                 }
                 return $newSet;
             }
