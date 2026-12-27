@@ -1859,14 +1859,33 @@ class GameEngine
                         }
 
                         if ($hearRes !== false) {
-                            // Broadcast aloud to all players in the room (target is '*' or speaking aloud)
-                            $world->postChatMessage($player->name, $safeMsg, null, $currentRoom?->id);
-                            
-                            // Fire onHear only on other Players in the same room (computer controlled characters excluded)
-                            if ($currentRoom !== null) {
-                                foreach ($currentRoom->getOccupants() as $occ) {
+                            // Respect WORLD INTERPHONE setting (DimX PeopleContainer.hear semantics):
+                            // 0 = current container only
+                            // 1 = whole world if speaker is in a Room; current container only if inside a Vehicle/Item
+                            // 2 = whole world globally (even from inside a Vehicle/Item)
+                            $interphoneLevel = (int)$world->interphone;
+                            $broadcastWorld = ($interphoneLevel >= 2)
+                                || ($interphoneLevel === 1 && ($hearContainer instanceof Room));
+
+                            if ($broadcastWorld) {
+                                $world->postChatMessage($player->name, $safeMsg, null, null);
+
+                                // Fire onHear on all other connected Players in the world
+                                foreach ($world->players as $occ) {
                                     if ($occ !== $player && $occ instanceof Player) {
                                         $world->fireEvent('onHear', $occ, $player, $safeMsg);
+                                    }
+                                }
+                            } else {
+                                $targetContainer = $hearContainer ?? $currentRoom;
+                                $world->postChatMessage($player->name, $safeMsg, null, $targetContainer?->id);
+
+                                // Fire onHear only on other Players in the same container (computer controlled characters excluded)
+                                if ($targetContainer !== null) {
+                                    foreach ($targetContainer->getOccupants() as $occ) {
+                                        if ($occ !== $player && $occ instanceof Player) {
+                                            $world->fireEvent('onHear', $occ, $player, $safeMsg);
+                                        }
                                     }
                                 }
                             }

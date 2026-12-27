@@ -425,6 +425,16 @@ class DxwLoader
                         $chartsVal = trim(substr($line, strlen($tokens[0])));
                         $world->charts = $chartsVal;
                         $world->setProperty('CHARTS', $chartsVal);
+                    } elseif ($directive === 'INTERPHONE') {
+                        $rawInterphone = strtolower(trim(substr($line, strlen($tokens[0]))));
+                        if ($rawInterphone === 'true') {
+                            $world->interphone = 1;
+                        } elseif ($rawInterphone === 'false') {
+                            $world->interphone = 0;
+                        } elseif (is_numeric($rawInterphone)) {
+                            $world->interphone = max(0, min(2, (int)$rawInterphone));
+                        }
+                        $world->setProperty('INTERPHONE', $world->interphone);
                     } elseif ($directive === 'EVENT' || $directive === 'SUB' || $directive === 'FUNCTION') {
                         $this->parseScriptBlock($directive, $line, $tokens, $cleanLines, $cleanLineNumbers, $cleanLineSources, $total, $i, $sourceName, $world);
                         break;

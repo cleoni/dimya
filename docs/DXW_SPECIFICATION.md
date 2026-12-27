@@ -123,6 +123,7 @@ WORLD
     [ SITE                <website_url> ]
     [ HELP                <help_url> ]
     [ BGCOLOR             <color> ]
+    [ INTERPHONE          <0|1|2|true|false> ]
     [ CHARTS              <attr1,attr2,...> ]
     [ Include             "library.dxl" ]
     ...
@@ -142,6 +143,7 @@ END_WORLD
 | `SITE` | URL | `""` | Official website URL for the game world (stored in world property `site` and rendered as a link in the login form). |
 | `HELP` | URL | `https://www.dimensionex.net/en/quick_start.htm` | Help page URL opened in a new browser tab when clicking the `Help` button in `UIhtml` (stored in world property `help`). |
 | `BGCOLOR` | Color | `#000040` | Scene background color for transparent scene images (parsed in the `WORLD` section). |
+| `INTERPHONE` | Integer / Bool | `1` | Controls cross-room reach of spoken-aloud chat (`cmd=say`): `0` = current container only, `1` (`true`) = whole world when speaking from a `Room` with privacy inside Vehicles/Items, `2` = whole world globally even from inside Vehicles/Items. Accessible and writable at runtime via `$WORLD.interphone`. |
 | `CHARTS` | String (CSV) | `""` | Comma-separated list of saved player attribute names (e.g. `Score,Level`) used to generate ranked leaderboard tables at `multiplayer.php?view=charts` (lock-free query on saved player data, sorted highest to smallest; tabbed UI in `UIhtml`, also supports `format=json` and CBMCOMM). When defined, a **Charts** button appears on the login screen. *(DimensioneY only)* |
 
 

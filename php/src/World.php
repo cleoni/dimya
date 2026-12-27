@@ -195,6 +195,7 @@ class World extends DimxObject
         $this->setProperty('VERSION', $this->version);
         $this->setProperty('MODE', $this->mode);
         $this->setProperty('LOGOSRC', $this->logoSrc);
+        $this->setProperty('INTERPHONE', $this->interphone);
 
         $this->log("World created with id=" . $this->id);
     }
@@ -340,11 +341,11 @@ class World extends DimxObject
                 $p->deliverMessage($sender, $text, $msgId, $msgTime, $recipient);
             }
         } elseif ($roomId !== null && $roomId !== '') {
-            $room = $this->getRoom($roomId);
-            if ($room instanceof Room) {
-                foreach ($room->getOccupants() as $occ) {
+            $container = $this->getRoom($roomId) ?? $this->getItem($roomId);
+            if ($container instanceof PeopleContainer) {
+                foreach ($container->getOccupants() as $occ) {
                     if ($occ instanceof Player) {
-                        // When a Speak operation is performed on a Room, speaking player should not deliver a message to himself
+                        // When a Speak operation is performed on a Room/container, speaking player should not deliver a message to himself
                         if (strcasecmp($occ->name, $sender) !== 0 && strcasecmp($occ->id, $sender) !== 0) {
                             $occ->deliverMessage($sender, $text, $msgId, $msgTime, null);
                         }
@@ -433,6 +434,9 @@ class World extends DimxObject
         if (strcasecmp($name, 'GUI.LOGOSRC') === 0) {
             return parent::getProperty('LOGOSRC');
         }
+        if (strcasecmp($name, 'interphone') === 0) {
+            return $this->interphone;
+        }
         return parent::getProperty($name);
     }
 
@@ -441,6 +445,13 @@ class World extends DimxObject
         $lower = strtolower($name);
         if ($lower === 'gui.logosrc') {
             return parent::setProperty('LOGOSRC', $value);
+        }
+        if ($lower === 'interphone') {
+            $parsed = is_string($value) && strcasecmp(trim($value), 'true') === 0
+                ? 1
+                : (is_string($value) && strcasecmp(trim($value), 'false') === 0 ? 0 : (int)$value);
+            $this->interphone = max(0, min(2, $parsed));
+            return parent::setProperty('INTERPHONE', $this->interphone);
         }
         // Protect core internal collections from being overwritten by SmallBasic script variables/arrays (e.g. ARRAY players)
         if (in_array($lower, ['players', 'rooms', 'characters', 'items', 'links', 'contents', 'sets', 'events', 'skins'], true)) {

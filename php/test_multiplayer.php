@@ -2094,6 +2094,92 @@ if (file_exists($debugLogPath)) {
         "debug.log contains sequential 'Speaking parameter #3 to ...: Please look elsewhere!'"
     );
 }
+
+// INTERPHONE (0 / 1 / 2) cross-room and vehicle chat delivery tests
+$ipLoader = new \Dimx\DxwLoader();
+$ipW0 = $ipLoader->parse("WORLD\nNAME IP0\nINTERPHONE 0\nROOMS\nROOM r1\nNAME R1\nROOM r2\nNAME R2\nEND_ROOMS\nEND_WORLD", 'ip0.dxw');
+$ipW1 = $ipLoader->parse("WORLD\nNAME IP1\nINTERPHONE 1\nROOMS\nROOM r1\nNAME R1\nROOM r2\nNAME R2\nEND_ROOMS\nEND_WORLD", 'ip1.dxw');
+$ipW2 = $ipLoader->parse("WORLD\nNAME IP2\nINTERPHONE 2\nROOMS\nROOM r1\nNAME R1\nROOM r2\nNAME R2\nEND_ROOMS\nEND_WORLD", 'ip2.dxw');
+assertTest($ipW0->interphone === 0 && $ipW0->getProperty('interphone') === 0, "DxwLoader parses INTERPHONE 0");
+assertTest($ipW1->interphone === 1 && $ipW1->getProperty('interphone') === 1, "DxwLoader parses INTERPHONE 1");
+assertTest($ipW2->interphone === 2 && $ipW2->getProperty('interphone') === 2, "DxwLoader parses INTERPHONE 2");
+
+$ipEng = new \Dimx\GameEngine($pm, 'ip_test', $dxwFile);
+$ipRoomA = $ipW1->getRoom('r1');
+$ipRoomB = $ipW1->getRoom('r2');
+$ipCar = new \Dimx\Item($ipW1, 'Car', 'v_car', '', null, 'capacity=100,type=vehicle', 100);
+$ipCar->move($ipRoomA, false);
+$ipW1->addItem($ipCar);
+
+$pSpeaker  = new \Dimx\Player($ipW1, 'Alice', 'p_ip_1');
+$pSameRoom = new \Dimx\Player($ipW1, 'Bob', 'p_ip_2');
+$pOtherRm  = new \Dimx\Player($ipW1, 'Carol', 'p_ip_3');
+$pInCar    = new \Dimx\Player($ipW1, 'Dave', 'p_ip_4');
+$pSpeaker->move($ipRoomA, false);
+$pSameRoom->move($ipRoomA, false);
+$pOtherRm->move($ipRoomB, false);
+$pInCar->move($ipCar, false);
+$ipW1->addPlayer($pSpeaker);
+$ipW1->addPlayer($pSameRoom);
+$ipW1->addPlayer($pOtherRm);
+$ipW1->addPlayer($pInCar);
+
+// INTERPHONE = 1 from a Room: reaches players in other rooms as well
+$pSameRoom->messagesQueue = [];
+$pOtherRm->messagesQueue = [];
+$pInCar->messagesQueue = [];
+$ipEng->executeCommandAction($ipW1, $pSpeaker, 'say', 'Hello world!', '*');
+assertTest(
+    count($pSameRoom->messagesQueue) === 1 && ($pSameRoom->messagesQueue[0]['text'] ?? '') === 'Hello world!',
+    "INTERPHONE 1 (room): player in same room receives spoken-aloud message"
+);
+assertTest(
+    count($pOtherRm->messagesQueue) === 1 && ($pOtherRm->messagesQueue[0]['text'] ?? '') === 'Hello world!',
+    "INTERPHONE 1 (room): player in DIFFERENT room receives spoken-aloud message"
+);
+
+// INTERPHONE = 1 from inside a Vehicle: vehicle privacy (only passengers inside the vehicle hear it)
+$pSpeaker->move($ipCar, false);
+$pSameRoom->messagesQueue = [];
+$pOtherRm->messagesQueue = [];
+$pInCar->messagesQueue = [];
+$ipEng->executeCommandAction($ipW1, $pSpeaker, 'say', 'Secret in car', '*');
+assertTest(
+    count($pInCar->messagesQueue) === 1 && ($pInCar->messagesQueue[0]['text'] ?? '') === 'Secret in car',
+    "INTERPHONE 1 (vehicle): fellow passenger in vehicle receives message"
+);
+assertTest(
+    count($pSameRoom->messagesQueue) === 0 && count($pOtherRm->messagesQueue) === 0,
+    "INTERPHONE 1 (vehicle): players outside vehicle do NOT receive private vehicle speech"
+);
+
+// INTERPHONE = 2 from inside a Vehicle: global broadcast reaches everyone
+$ipW1->setProperty('interphone', 2);
+assertTest($ipW1->interphone === 2, "World::setProperty('interphone', 2) syncs World::\$interphone");
+$pSameRoom->messagesQueue = [];
+$pOtherRm->messagesQueue = [];
+$pInCar->messagesQueue = [];
+$ipEng->executeCommandAction($ipW1, $pSpeaker, 'say', 'Global from car', '*');
+assertTest(
+    count($pOtherRm->messagesQueue) === 1 && ($pOtherRm->messagesQueue[0]['text'] ?? '') === 'Global from car'
+        && count($pInCar->messagesQueue) === 1,
+    "INTERPHONE 2 (vehicle): global broadcast reaches players in other rooms and vehicle"
+);
+
+// INTERPHONE = 0 from a Room: strictly current room only
+$pSpeaker->move($ipRoomA, false);
+$ipW1->setProperty('interphone', 0);
+$pSameRoom->messagesQueue = [];
+$pOtherRm->messagesQueue = [];
+$ipEng->executeCommandAction($ipW1, $pSpeaker, 'say', 'Local room only', '*');
+assertTest(
+    count($pSameRoom->messagesQueue) === 1 && ($pSameRoom->messagesQueue[0]['text'] ?? '') === 'Local room only',
+    "INTERPHONE 0 (room): player in same room receives message"
+);
+assertTest(
+    count($pOtherRm->messagesQueue) === 0,
+    "INTERPHONE 0 (room): player in DIFFERENT room does NOT receive message"
+);
 }
 
 // --------------------------------------------------------------------------
