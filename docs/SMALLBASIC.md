@@ -65,7 +65,7 @@
   - [3.9.27 SetRemove](#3927-setremove)
   - [3.9.29 Speak](#3929-speak)
 - [3.10 Functions](#310-functions)
-  - Catalog of 60 Built-in Functions (Abs to Urlencode)
+  - Catalog of 61 Built-in Functions (Abs to Urlencode)
 
 ---
 
@@ -845,7 +845,7 @@ Print getTime("HH:mm")
 getTime("HH:mm")
 ```
 
-Below is the complete catalog of all 60 built-in SmallBasic functions (3.10.1 to 3.10.56, including DimensioneY extensions):
+Below is the complete catalog of all 61 built-in SmallBasic functions (3.10.1 to 3.10.56, including DimensioneY extensions):
 
 ---
 
@@ -970,6 +970,30 @@ Returns runtime settings and paths of the game engine server.
 - **Example**:
   ```basic
   Print "Visit game site: " + gameInfo("site")
+  ```
+
+---
+
+### 3.10.8b getCharactersByName( container, name )
+
+Returns an associative `SET` of all character objects (NPCs and connected players) inside `container` whose `name` matches `name` case-insensitively. Scans characters directly without building an intermediate `getCharactersIn()` set. *(DimensioneY built-in)*
+
+- **Syntax**: `charSet = getCharactersByName( container, name )`
+- **Parameters**:
+  - `container`: Container object (`Room`, `Vehicle`), `$WORLD`, container ID string, or a `SET` / `ARRAY` of containers.
+  - `name`: Character display name to match (case-insensitive exact match, UTF-8 aware, e.g. `"Morubar"`, `"un popolano"`).
+- **Returns**: An associative `SET` of matching `Character` / `Player` objects indexed by object ID (empty set if none match).
+- **See also**: `getCharactersIn()`, `getPlayersIn()`
+- **Example**:
+  ```basic
+  If SetLen(getCharactersByName($WORLD, "Morubar")) < 1
+      morubar = NewCharacter(seat, "Morubar", "Royal treasurer.", NewImage("morubar.gif", 39, 100), "type=0,nohands,accepts=*")
+  End_If
+
+  Dim villagers = getCharactersByName($WORLD, "un popolano")
+  For Each v In villagers
+      Move v, king.container
+  Next
   ```
 
 ---

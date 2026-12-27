@@ -10354,6 +10354,67 @@ if (shouldRun(87)) {
         $validWorld->getEvent('containsSubtype') !== null && $validWorld->getEvent('box1.onOpen') !== null,
         'Non-builtin custom functions (e.g. containsSubtype) and qualified object events load normally'
     );
+
+    // 87d. Native getCharactersByName(container, name) (case-insensitive, room / $WORLD / set, redefinition guard)
+    $ctRoom2 = new \Dimx\Room($ctWorld, 'Market Square', 'market', 'Busy market.');
+    $ctWorld->addRoom($ctRoom2);
+
+    $villager1 = new \Dimx\Character($ctWorld, 'un popolano', 'vil1', 'Villager 1.');
+    $ctWorld->addCharacter($villager1);
+    $villager1->move($ctRoom);
+
+    $villager2 = new \Dimx\Character($ctWorld, 'Un Popolano', 'vil2', 'Villager 2.');
+    $ctWorld->addCharacter($villager2);
+    $villager2->move($ctRoom2);
+
+    $runner87->run('Dim worldVillagers = getCharactersByName($WORLD, "UN POPOLANO")');
+    $runner87->run('Dim throneVillagers = getCharactersByName(throne, "un popolano")');
+    $runner87->run('Dim heroSet = getCharactersByName(throne, "hErO")');
+    $runner87->run('Dim missingChars = getCharactersByName($WORLD, "Morubar")');
+    $runner87->run('Dim roomSet = NewSet()');
+    $runner87->run('roomSet("throne") = throne');
+    $runner87->run('roomSet("market") = market');
+    $runner87->run('Dim multiRoomVillagers = getCharactersByName(roomSet, "un popolano")');
+
+    $wv = $runner87->getLocalVar('worldVillagers');
+    $tv = $runner87->getLocalVar('throneVillagers');
+    $hs = $runner87->getLocalVar('heroSet');
+    $mc = $runner87->getLocalVar('missingChars');
+    $mrv = $runner87->getLocalVar('multiRoomVillagers');
+
+    assertTest(
+        is_array($wv) && count($wv) === 2 && isset($wv['vil1'], $wv['vil2']),
+        'getCharactersByName($WORLD, "UN POPOLANO") finds both NPCs across rooms case-insensitively'
+    );
+    assertTest(
+        is_array($tv) && count($tv) === 1 && ($tv['vil1'] ?? null) === $villager1,
+        'getCharactersByName(throne, "un popolano") scopes search to the specified room'
+    );
+    assertTest(
+        is_array($hs) && count($hs) === 1 && ($hs['p_hero'] ?? null) === $ctPlayer,
+        'getCharactersByName matches connected Player characters case-insensitively and keys by player id'
+    );
+    assertTest(
+        is_array($mc) && count($mc) === 0,
+        'getCharactersByName returns empty set when no character matches'
+    );
+    assertTest(
+        is_array($mrv) && count($mrv) === 2 && isset($mrv['vil1'], $mrv['vil2']),
+        'getCharactersByName accepts a SET of rooms as container'
+    );
+
+    $caughtGcbn = null;
+    try {
+        $loader87->parse("WORLD\nNAME DupTest3\nSCRIPTS\nFunction getCharactersByName(c, n)\nReturn null\nEnd_Function\nEND_SCRIPTS\nEND_WORLD", 'dup_gcbn.dxw');
+    } catch (\Throwable $e) {
+        $caughtGcbn = $e->getMessage();
+    }
+    assertTest(
+        $caughtGcbn !== null
+        && stripos($caughtGcbn, 'getCharactersByName') !== false
+        && stripos($caughtGcbn, 'already exists') !== false,
+        'Redefining Function getCharactersByName in .dxw triggers built-in function already exists error'
+    );
 }
 
 // Clean up test worlds

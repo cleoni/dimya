@@ -31,7 +31,7 @@ class ActionsRunner
      */
     public const BUILTIN_FUNCTIONS = [
         'Abs', 'Asc', 'Chr', 'containsType', 'Copy', 'Exists', 'ExistScript', 'Format',
-        'gameInfo', 'getCharactersIn', 'getContainedType', 'getItemsIn', 'getLinksFrom',
+        'gameInfo', 'getCharactersByName', 'getCharactersIn', 'getContainedType', 'getItemsIn', 'getLinksFrom',
         'getObject', 'getObjectsSubtype', 'getObjectsType', 'getPlayerProperties',
         'getPlayersIn', 'getRooms', 'getRoomsFrom', 'getSetting', 'getTime', 'HttpFetch',
         'InStr', 'InStrCount', 'Int', 'IsCharacter', 'IsItem', 'IsPlayer', 'IsRoom',
@@ -2879,6 +2879,66 @@ class ActionsRunner
     }
 
     /**
+     * Traverses container/world/array and collects contained Character objects (NPCs and Players)
+     * whose name matches $lowerName case-insensitively.
+     * Avoids intermediate getCharactersIn() set allocation and scans only characters/players on World.
+     *
+     * @param mixed $o Container object, World, container ID string, or collection of containers
+     * @param string $lowerName Lowercased target character name
+     * @param array<string, Character> &$newSet Result set indexed by character ID
+     */
+    protected function innerGetCharactersByName(mixed $o, string $lowerName, array &$newSet): void
+    {
+        if ($o === null || $lowerName === '') {
+            return;
+        }
+        if (is_array($o)) {
+            foreach ($o as $sub) {
+                $this->innerGetCharactersByName($sub, $lowerName, $newSet);
+            }
+            return;
+        }
+        if (is_string($o)) {
+            $t = trim($o);
+            if ($t === '') {
+                return;
+            }
+            $o = $this->resolveObject($t) ?? $this->world?->getObjectExt($t);
+            if ($o === null) {
+                return;
+            }
+        }
+
+        $toLower = static fn(string $s): string =>
+            function_exists('mb_strtolower') ? mb_strtolower($s, 'UTF-8') : strtolower($s);
+
+        $checkChar = static function (mixed $dxo) use ($lowerName, $toLower, &$newSet): void {
+            if ($dxo instanceof Character || (is_object($dxo) && method_exists($dxo, 'isaCharacter') && $dxo->isaCharacter())) {
+                $charName = method_exists($dxo, 'getName') ? (string)$dxo->getName() : (string)($dxo->name ?? '');
+                if ($charName !== '' && $toLower($charName) === $lowerName) {
+                    $newSet[$dxo->id] = $dxo;
+                }
+            }
+        };
+
+        if ($o instanceof World) {
+            foreach ($o->characters as $dxo) {
+                $checkChar($dxo);
+            }
+            foreach ($o->players as $dxo) {
+                $checkChar($dxo);
+            }
+            return;
+        }
+
+        if ($o instanceof AdvObject) {
+            foreach ($o->getContents() as $dxo) {
+                $checkChar($dxo);
+            }
+        }
+    }
+
+    /**
      * Traverses container/world/array and collects contained Player objects.
      * Matches DimensioneX DimxParser.funGetPlayersIn().
      *
@@ -4286,6 +4346,39 @@ class ActionsRunner
                 }
 
                 return $this->funGetContainedType($contVal, $typeFilter);
+            }
+
+            // Built-in getCharactersByName( container, name )
+            if (strcasecmp($fn, 'getCharactersByName') === 0) {
+                if ($argStr === '') {
+                    return [];
+                }
+                $args = $this->parseArguments($argStr);
+                $targetExpr = $args[0] ?? '';
+                if ($targetExpr === '' || !isset($args[1])) {
+                    return [];
+                }
+                $nameVal = $this->evalValue($args[1]);
+                $nameStr = ($nameVal === null || is_bool($nameVal)) ? '' : (string)$nameVal;
+                if ($nameStr === '') {
+                    return [];
+                }
+
+                $contVal = $this->evalValue($targetExpr);
+                if (!is_array($contVal)) {
+                    $arr = $this->getVariable($targetExpr);
+                    if (is_array($arr)) {
+                        $contVal = $arr;
+                    }
+                }
+
+                $lowerName = function_exists('mb_strtolower')
+                    ? mb_strtolower($nameStr, 'UTF-8')
+                    : strtolower($nameStr);
+
+                $newSet = [];
+                $this->innerGetCharactersByName($contVal, $lowerName, $newSet);
+                return $newSet;
             }
 
             // Built-in getCharactersIn( object_or_collection )
