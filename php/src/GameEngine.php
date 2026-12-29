@@ -26,6 +26,7 @@ class GameEngine
         'profile',
         'chgpass',
         'delacct',
+        'saveprof',
     ];
 
     /**
@@ -1050,7 +1051,7 @@ class GameEngine
             ): array {
                 $world = $this->loadOrSeedWorld(true);
 
-                if (in_array($cmd, ['chgpass', 'delacct'], true)) {
+                if (in_array($cmd, ['chgpass', 'delacct', 'saveprof'], true)) {
                     $alreadyConnected = $this->resolveAlreadyConnectedPlayer($world, $playerName, $numericId, $isBot, $isNewLogin, $existingEngineId);
                     if ($alreadyConnected === null) {
                         $dateStr = date('Y-m-d H:i:s');
@@ -1285,7 +1286,7 @@ class GameEngine
             // Graceful degradation when DB is offline (session / memory fallback)
             $world  = $this->loadOrSeedWorld(true);
 
-            if (in_array($cmd, ['chgpass', 'delacct'], true)) {
+            if (in_array($cmd, ['chgpass', 'delacct', 'saveprof'], true)) {
                 $alreadyConnected = $this->resolveAlreadyConnectedPlayer($world, $playerName, $numericId, $isBot, $isNewLogin, $existingEngineId);
                 if ($alreadyConnected === null) {
                     $dateStr = date('Y-m-d H:i:s');
@@ -1564,7 +1565,7 @@ class GameEngine
         ], true);
 
         $btn = null;
-        $cmdAllowed = empty($activePanels) || in_array($cmdKey, ['chgpass', 'delacct'], true);
+        $cmdAllowed = empty($activePanels) || in_array($cmdKey, ['chgpass', 'delacct', 'saveprof'], true);
         foreach ($activePanels as $ap) {
             if ($btn === null) {
                 $btn = $ap->getButton($cmd);
@@ -2221,6 +2222,32 @@ class GameEngine
                 $player->display(I18n::t('Your account "%s" has been deleted.', $player->name));
                 break;
 
+            case 'saveprof':
+                if (!$this->isPlayerConnected($world, $player)) {
+                    $player->display('<span style="color:#f87171">' . htmlspecialchars(I18n::t('You must be connected to manage your account.'), ENT_QUOTES, 'UTF-8') . '</span>');
+                    break;
+                }
+                $email = trim((string)($rawInput['email'] ?? $arg0));
+                if ($email !== '' && (strlen($email) > 255 || filter_var($email, FILTER_VALIDATE_EMAIL) === false)) {
+                    $player->display('<span style="color:#f87171">' . htmlspecialchars(I18n::t('Please enter a valid email address.'), ENT_QUOTES, 'UTF-8') . '</span>');
+                    $player->display($this->renderProfileMockup($player, $email));
+                    break;
+                }
+
+                $savePrefRes = $this->pm->savePlayerPrefs($world->id, $player->name, ['email' => $email], $player->numericId);
+                if (empty($savePrefRes['success'])) {
+                    $errMsg = (string)($savePrefRes['error'] ?? I18n::t('Failed saving profile settings.'));
+                    $player->display('<span style="color:#f87171">' . htmlspecialchars($errMsg, ENT_QUOTES, 'UTF-8') . '</span>');
+                    $player->display($this->renderProfileMockup($player, $email));
+                    break;
+                }
+
+                if ($player->numericId === null && !empty($savePrefRes['player_id'])) {
+                    $player->numericId = (int)$savePrefRes['player_id'];
+                }
+                $player->display('<span style="color:#4ade80"><b>' . htmlspecialchars(I18n::t('Profile settings saved.'), ENT_QUOTES, 'UTF-8') . '</b></span>');
+                break;
+
             case 'save':
                 if ($player->container === null) {
                     break;
@@ -2310,18 +2337,26 @@ class GameEngine
 
     /**
      * Render the built-in [Profile Settings] HTML form outputted on #console
-     * by the `profile` command (Change Password -> `chgpass` and Delete Profile -> `delacct`).
+     * by the `profile` command (Change Password -> `chgpass`, Email/Settings -> `saveprof`,
+     * and Delete Profile -> `delacct`).
      */
-    protected function renderProfileMockup(Player $player): string
+    protected function renderProfileMockup(Player $player, ?string $emailOverride = null): string
     {
+        $worldId      = $player->world?->id ?? $this->worldId;
         $actionUrl    = htmlspecialchars(($player->world !== null) ? $player->world->getNavigatorUrl() : 'multiplayer.php', ENT_QUOTES, 'UTF-8');
         $safeName     = htmlspecialchars($player->name, ENT_QUOTES, 'UTF-8');
+        $currentEmail = $emailOverride !== null
+            ? $emailOverride
+            : (string)($this->pm->getPlayerPrefs($worldId, $player->name, $player->numericId)['email'] ?? '');
+        $safeEmail    = htmlspecialchars($currentEmail, ENT_QUOTES, 'UTF-8');
         $title        = htmlspecialchars(I18n::t('Profile Settings'), ENT_QUOTES, 'UTF-8');
         $lblAccount   = htmlspecialchars(I18n::t('Account'), ENT_QUOTES, 'UTF-8');
         $lblChangePwd = htmlspecialchars(I18n::t('Change Password'), ENT_QUOTES, 'UTF-8');
         $lblCurPwd    = htmlspecialchars(I18n::t('Current password'), ENT_QUOTES, 'UTF-8');
         $lblNewPwd    = htmlspecialchars(I18n::t('New password'), ENT_QUOTES, 'UTF-8');
         $lblConfPwd   = htmlspecialchars(I18n::t('Confirm new password'), ENT_QUOTES, 'UTF-8');
+        $lblEmail     = htmlspecialchars(I18n::t('Email'), ENT_QUOTES, 'UTF-8');
+        $lblSave      = htmlspecialchars(I18n::t('Save'), ENT_QUOTES, 'UTF-8');
         $lblDelete    = htmlspecialchars(I18n::t('Delete Profile'), ENT_QUOTES, 'UTF-8');
         $confirmMsgJs = json_encode(
             I18n::t('Your account cannot be recovered after deletion. Are you sure?'),
@@ -2347,9 +2382,14 @@ class GameEngine
             . '</div> '
             . '<div style="margin-bottom:8px">'
             . '<b>' . $lblChangePwd . '</b><br/>'
-            . '<input type="password" name="new_password" placeholder="' . $lblNewPwd . '" autocomplete="new-password" style="margin:2px 4px 2px 0" /> '
-            . '<input type="password" name="confirm_password" placeholder="' . $lblConfPwd . '" autocomplete="new-password" style="margin:2px 4px 2px 0" /> '
+            . '<input type="password" name="new_password" placeholder="' . $lblNewPwd . '" autocomplete="new-password" onkeydown="if(event.key===\'Enter\'){this.form.cmd.value=\'chgpass\';}" style="margin:2px 4px 2px 0" /> '
+            . '<input type="password" name="confirm_password" placeholder="' . $lblConfPwd . '" autocomplete="new-password" onkeydown="if(event.key===\'Enter\'){this.form.cmd.value=\'chgpass\';}" style="margin:2px 4px 2px 0" /> '
             . '<button type="submit" class="dimx-btn" id="btn_chgpass" data-cmd="chgpass" onclick="this.form.cmd.value=\'chgpass\';">' . $lblChangePwd . '</button>'
+            . '</div> '
+            . '<div style="margin-bottom:8px">'
+            . '<b>' . $lblEmail . ':</b><br/>'
+            . '<input type="text" name="email" value="' . $safeEmail . '" placeholder="' . $lblEmail . '" inputmode="email" autocomplete="email" onkeydown="if(event.key===\'Enter\'){this.form.cmd.value=\'saveprof\';}" style="margin:2px 4px 2px 0" /> '
+            . '<button type="submit" class="dimx-btn" id="btn_saveprof" data-cmd="saveprof" onclick="this.form.cmd.value=\'saveprof\';">' . $lblSave . '</button>'
             . '</div> '
             . '<div style="margin-top:6px;padding-top:6px;border-top:1px solid rgba(255,255,255,0.15)">'
             . '<button type="submit" class="dimx-btn" id="btn_delacct" data-cmd="delacct" style="color:#fca5a5" onclick="' . $delOnclick . '">' . $lblDelete . '</button>'

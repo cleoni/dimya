@@ -13,7 +13,7 @@ This document defines the authoritative command catalog and execution model for 
 | `hide` command | **Implemented** | Implemented via `Character::actHide` and `AdvObject::hide()` (`GameEngine::executeCommandAction`, `UIhtml` `COMMAND_DEFS` 'O' model); hides room item in place or drops & hides carried item (firing `onLooseItem` / `onReceiveItem`) |
 | `save` command & `onSave` event | **Implemented** | Fires `onSave($OWNER=$player, $AGENT=$player, $TARGET=$player)`; returning `0` / `false` aborts saving |
 | `profile` command & `onProfile` event | **Implemented (DimY)** | Fires `onProfile($OWNER=$player, $AGENT=$player, $TARGET=null)` (if it returns a non-empty string, prints it on `#console` first) and outputs the built-in `[Profile Settings]` form without altering player location or inventory |
-| `chgpass` & `delacct` commands & `onDeleteAccount` event | **Implemented (DimY)** | Require the player to be actively connected; `chgpass` verifies `current_password` and updates the bcrypt hash; `delacct` verifies `current_password`, fires `onDeleteAccount($OWNER=$player, $AGENT=$player, $TARGET=null)` if defined, drops carried items, disconnects the player, and removes engine persistence records (`dimx_players`, `dimx_commands`) |
+| `chgpass`, `saveprof` & `delacct` commands & `onDeleteAccount` event | **Implemented (DimY)** | Require the player to be actively connected; `chgpass` verifies `current_password` and updates the bcrypt hash; `saveprof` saves player notification settings (`email`, etc.) in a dedicated `dimx_player_prefs` table linked to `dimx_players.id`; `delacct` verifies `current_password`, fires `onDeleteAccount($OWNER=$player, $AGENT=$player, $TARGET=null)` if defined, drops carried items, disconnects the player, and removes engine persistence records (`dimx_players`, `dimx_player_prefs`, `dimx_commands`) |
 | `look`: `onLook` cancel / `$TARGET` | **Implemented** | Fires `onLook` with `$TARGET = "explicit"` (via Look command) or `""` (via click); returning `0` / `false` suppresses standard description/items/properties output while preserving any custom `Print`/`Display` from `onLook` |
 | `pick`, `drop`, `give`, `put`, `Move` event chains | **Implemented** | Fire full DimX `objRemove` ➔ `objPlace` event sequence (`onExit`/`onLoose`/`onLooseItem`/`whenDropped` ➔ `onEnter`/`onReceive`/`onReceiveItem`/`whenPicked`) with cancellation and rollback if an event returns `0`/`false` |
 | `onRotate` event | **DimX only - not yet implemented in DimY** | `rotate`/`rotl`/`rotr`/`rev` update facing and refresh scene, but no `onRotate` event fires |
@@ -24,7 +24,7 @@ This document defines the authoritative command catalog and execution model for 
 | `logout` events | **DimY: partial** | Drops carried items (`whenDropped`) and fires `onQuit`, `onExit`, `onLoose`; cancellation not honoured |
 | `Cluster` / clustering | **dropped in DimY** | Intentionally removed |
 | `Dict` / `DictSorted` | **dropped in DimY** | Replaced by native PHP arrays |
-| Core & Custom Commands | **Implemented** | `go`, `look`, `click`, `use`, `use2`/`usewith`, `open`, `close`, `pick`, `drop`, `search`, `hide`, `put`/`insert`, `give`, `say`, `enter`, `exit`, `profile`, `chgpass`, `delacct`, `save`, `login`, `logout`, `popmsg`, `rotl`/`rotr`/`rev`, custom `PANEL` `BUTTON` commands (models `""`, `"O"`, `"T"`, `"OO"`, `"TO"`), `HOOKS`, `onTick`, `Living`, `onStart`, `onNew`, `onHear`, `onSpeechFinish`, `beforeOpen`/`onOpen`/`onClose`, `onSearch`, `onProfile`, `onDeleteAccount`, `onSave`, `onEnter`/`onExit`/`onReceive`/`onLoose`, `onReceiveItem`/`onLooseItem` |
+| Core & Custom Commands | **Implemented** | `go`, `look`, `click`, `use`, `use2`/`usewith`, `open`, `close`, `pick`, `drop`, `search`, `hide`, `put`/`insert`, `give`, `say`, `enter`, `exit`, `profile`, `chgpass`, `saveprof`, `delacct`, `save`, `login`, `logout`, `popmsg`, `rotl`/`rotr`/`rev`, custom `PANEL` `BUTTON` commands (models `""`, `"O"`, `"T"`, `"OO"`, `"TO"`), `HOOKS`, `onTick`, `Living`, `onStart`, `onNew`, `onHear`, `onSpeechFinish`, `beforeOpen`/`onOpen`/`onClose`, `onSearch`, `onProfile`, `onDeleteAccount`, `onSave`, `onEnter`/`onExit`/`onReceive`/`onLoose`, `onReceiveItem`/`onLooseItem` |
 
 ---
 
@@ -84,6 +84,7 @@ Every command cycle follows this processing pipeline:
 | **`say`** | `text`, `[target]` | - | Speaks aloud to room/world, or directly to a specific person if target provided | `onHear` |
 | **`profile`** | - | - | Displays custom game profile output (via `onProfile`) followed by the built-in `[Profile Settings]` panel on `#console` *(DimensioneY)* | `onProfile` |
 | **`chgpass`** | `current_password`, `new_password`, `[confirm_password]` | - | Changes the connected player's account password after verifying the current password *(DimensioneY)* | - |
+| **`saveprof`** | `email` | - | Saves the connected player's notification email / profile preferences into `dimx_player_prefs` *(DimensioneY)* | - |
 | **`delacct`** | `current_password` | - | Permanently deletes the connected player's engine account after verifying the current password *(DimensioneY)* | `onDeleteAccount`, `onExit`, `onLoose` |
 | **`save`** | - | - | Saves current player data (location, inventory, properties, score) | `onSave` |
 | **`popmsg`** | `msgid` | - | Discards/deletes a message from the player's incoming message queue after reading | - |
@@ -193,7 +194,7 @@ Every command cycle follows this processing pipeline:
   2. `onProfile` may return a `string` or `null` (and/or use `Print` / `Display`). If `onProfile` returns a non-empty string, that string is outputted on `#console` **prior** to the built-in profile settings block.
   3. Outputs the built-in `[Profile Settings]` form (change password and delete profile controls) on `#console`.
 * **Events**: Fires `onProfile` (not cancellable; return value is optional custom HTML/text string prepended before built-in profile settings).
-* **Reserved System Commands (`GameEngine::RESERVED_COMMANDS`)**: The commands **`profile`**, **`chgpass`** (change password), and **`delacct`** (delete account) are reserved exclusively to the game engine (`protected const RESERVED_COMMANDS` in `GameEngine.php`) and **cannot be redefined** by game developers via `GUI` `HOOKS`, `$WORLD.hooks`, `EVENT cmd_<name>`, or custom `PANEL` `BUTTON`/`CMD` event overrides (`chgpass` and `delacct` cannot be placed in panels at all; `BUTTON profile` may optionally customize its caption, tooltip, and `ICON`/`IMAGE`—e.g. `BUTTON profile,"Info","Profilo"`—without overriding `onProfile`). Attempting to redefine a reserved command in a `.dxw` / `.dxl` file triggers an error in `debug.log` during game loading.
+* **Reserved System Commands (`GameEngine::RESERVED_COMMANDS`)**: The commands **`profile`**, **`chgpass`** (change password), **`delacct`** (delete account), and **`saveprof`** (save profile notification settings) are reserved exclusively to the game engine (`protected const RESERVED_COMMANDS` in `GameEngine.php`) and **cannot be redefined** by game developers via `GUI` `HOOKS`, `$WORLD.hooks`, `EVENT cmd_<name>`, or custom `PANEL` `BUTTON`/`CMD` event overrides (`chgpass`, `delacct`, and `saveprof` cannot be placed in panels at all; `BUTTON profile` may optionally customize its caption, tooltip, and `ICON`/`IMAGE`—e.g. `BUTTON profile,"Info","Profilo"`—without overriding `onProfile`). Attempting to redefine a reserved command in a `.dxw` / `.dxl` file triggers an error in `debug.log` during game loading.
 
 ### 13c. `chgpass` *(DimensioneY)*
 * **Intent**: Changes the authenticated player's password from the `[Profile Settings]` form rendered on `#console` (or via JSON/API request) without disconnecting or altering location/inventory.
@@ -218,8 +219,17 @@ Every command cycle follows this processing pipeline:
   2. Requires `current_password` to be provided in the profile form (if missing, writes `"Current password must be provided in the profile form."` on `#console` and re-displays the profile form) and to match the player's stored password.
   3. If `EVENT onDeleteAccount` (or `<player>.onDeleteAccount`) is defined, executes it (`$OWNER = $player`, `$AGENT = $player`, `$TARGET = null`) so the game can clean up any game-managed data (`SaveSetting` keys, bank accounts, marriages, buildings, etc.).
   4. Force-drops carried inventory items into the current room/container, notifies room occupants, fires `onExit` / `onLoose`, and removes the player from the active world.
-  5. Removes engine persistence records belonging to the account (`dimx_players` / `player_*.json` and `dimx_commands` / `cmd_*.txt`) and terminates the player's session (`logged_out = true`, `account_deleted = true`).
+  5. Removes engine persistence records belonging to the account (`dimx_players` / `player_*.json`, `dimx_player_prefs` / `player_prefs_*.json`, and `dimx_commands` / `cmd_*.txt`) and terminates the player's session (`logged_out = true`, `account_deleted = true`).
 * **Events**: Fires `onDeleteAccount` (if defined), followed by standard departure `onExit` / `onLoose`.
+
+### 13e. `saveprof` *(DimensioneY)*
+* **Intent**: Saves engine-level player profile/notification settings (starting with `email`) triggered by the **[Save]** button next to the `email` input in `[Profile Settings]`.
+* **Storage (`dimx_player_prefs`)**:
+  * Stored in a dedicated table **`dimx_player_prefs`** (`player_id INT UNSIGNED PRIMARY KEY`, `world_id`, `email`, `prefs_json`, `last_read_at`, `updated_at` — or `player_prefs_<world>_<player_id>.json` in file-fallback mode), linked `1:1` to `dimx_players.id` so notification emails and future notification preferences / last-read timestamps remain isolated from `dimx_players`.
+* **Behavior**:
+  * Requires the player to be actively connected in `$world->players`.
+  * Validates `email` format when non-empty (an empty string clears a previously saved email).
+  * Does not fire any SmallBasic event (pure engine-managed storage).
 
 ### 14. `save`
 * **Intent**: Saves current player data to the database without leaving the game.

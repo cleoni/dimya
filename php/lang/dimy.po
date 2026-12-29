@@ -1164,3 +1164,19 @@ msgstr ""
 #, php-format
 msgid "Your account \"%1$s\" has been permanently deleted from <b>%2$s</b>."
 msgstr ""
+
+#: php/src/GameEngine.php:2345
+msgid "Email"
+msgstr ""
+
+#: php/src/GameEngine.php:2193
+msgid "Please enter a valid email address."
+msgstr ""
+
+#: php/src/GameEngine.php:2200
+msgid "Failed saving profile settings."
+msgstr ""
+
+#: php/src/GameEngine.php:2208
+msgid "Profile settings saved."
+msgstr ""

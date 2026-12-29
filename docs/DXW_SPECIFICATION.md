@@ -222,7 +222,7 @@ END_GUI
 
 * **Invocation URL**: `http://server/dimya/php/multiplayer.php?cmd=findobj&obj=sword`
 * Triggers the corresponding SmallBasic `Function doFindObj(obj)` or `EVENT` and returns outputs produced by `Print` as a `direct_html` response.
-* **Reserved System Commands**: Engine-reserved commands (`profile`, `chgpass`, `delacct` — defined in `GameEngine::RESERVED_COMMANDS`) cannot be bound or redefined in `HOOKS`, `$WORLD.hooks`, `EVENT cmd_<name>`, or custom `PANEL` `BUTTON`/`CMD` event overrides (`BUTTON profile` may customize caption, tooltip, and `ICON`/`IMAGE`—e.g. `BUTTON profile,"Info","Profilo"`—without overriding `onProfile`, while `chgpass` and `delacct` cannot be defined in panels). Attempting to redefine any reserved command triggers an error in `debug.log` during game loading. *(DimensioneY only)*
+* **Reserved System Commands**: Engine-reserved commands (`profile`, `chgpass`, `delacct`, `saveprof` — defined in `GameEngine::RESERVED_COMMANDS`) cannot be bound or redefined in `HOOKS`, `$WORLD.hooks`, `EVENT cmd_<name>`, or custom `PANEL` `BUTTON`/`CMD` event overrides (`BUTTON profile` may customize caption, tooltip, and `ICON`/`IMAGE`—e.g. `BUTTON profile,"Info","Profilo"`—without overriding `onProfile`, while `chgpass`, `delacct`, and `saveprof` cannot be defined in panels). Attempting to redefine any reserved command triggers an error in `debug.log` during game loading. *(DimensioneY only)*
 
 ---
 

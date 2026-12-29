@@ -188,6 +188,16 @@ class PersistenceManager
                 INDEX idx_world_player (world_id, player_name),
                 INDEX idx_world_time (world_id, created_at)
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
+
+            'create_player_prefs' => "CREATE TABLE IF NOT EXISTS dimx_player_prefs (
+                player_id    INT UNSIGNED PRIMARY KEY,
+                world_id     VARCHAR(64)  NOT NULL DEFAULT '',
+                email        VARCHAR(255) NOT NULL DEFAULT '',
+                prefs_json   MEDIUMTEXT   DEFAULT NULL,
+                last_read_at DATETIME     DEFAULT NULL,
+                updated_at   TIMESTAMP    DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                INDEX idx_world (world_id)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
         ];
 
         foreach ($statements as $key => $sql) {
@@ -383,6 +393,8 @@ class PersistenceManager
                 if ($purgePlayers) {
                     $stmt = $this->pdo->prepare("DELETE FROM dimx_players WHERE world_id = :wid");
                     $stmt->execute([':wid' => $worldId]);
+                    $stmtPrefs = $this->pdo->prepare("DELETE FROM dimx_player_prefs WHERE world_id = :wid");
+                    $stmtPrefs->execute([':wid' => $worldId]);
                 }
             } catch (PDOException $e) {
                 error_log("PersistenceManager::resetWorld DB error: " . $e->getMessage());
@@ -400,6 +412,10 @@ class PersistenceManager
             $playerFiles = glob("{$this->storageDir}/player_{$worldId}_*.json") ?: [];
             foreach ($playerFiles as $pf) {
                 @unlink($pf);
+            }
+            $prefFiles = glob("{$this->storageDir}/player_prefs_{$worldId}_*.json") ?: [];
+            foreach ($prefFiles as $prf) {
+                @unlink($prf);
             }
         }
         if ($this->isConnected()) {
@@ -1171,7 +1187,8 @@ class PersistenceManager
 
     /**
      * Permanently delete a player's engine persistence records (account profile in dimx_players /
-     * player_*.json and queued UI commands in dimx_commands / cmd_*.txt).
+     * player_*.json, notification preferences in dimx_player_prefs / player_prefs_*.json, and
+     * queued UI commands in dimx_commands / cmd_*.txt).
      */
     public function deletePlayerAccount(
         string $worldId,
@@ -1184,12 +1201,18 @@ class PersistenceManager
             return false;
         }
 
+        $resolvedId = ($numericId !== null && $numericId > 0)
+            ? $numericId
+            : $this->resolvePlayerAccountId($worldId, $playerName, null);
+
         $dbOk = true;
         if ($this->isConnected()) {
             try {
-                if ($numericId !== null && $numericId > 0) {
+                if ($resolvedId !== null && $resolvedId > 0) {
+                    $prefStmt = $this->pdo->prepare("DELETE FROM dimx_player_prefs WHERE player_id = :id");
+                    $prefStmt->execute([':id' => $resolvedId]);
                     $stmt = $this->pdo->prepare("DELETE FROM dimx_players WHERE id = :id");
-                    $stmt->execute([':id' => $numericId]);
+                    $stmt->execute([':id' => $resolvedId]);
                 }
                 $stmt2 = $this->pdo->prepare("
                     DELETE FROM dimx_players
@@ -1215,7 +1238,13 @@ class PersistenceManager
             }
         }
 
-        // Remove any file-based player profile and queued command files
+        // Remove any file-based player profile, notification prefs, and queued command files
+        if ($resolvedId !== null && $resolvedId > 0) {
+            $prefFile = "{$this->storageDir}/player_prefs_{$worldId}_{$resolvedId}.json";
+            if (file_exists($prefFile)) {
+                @unlink($prefFile);
+            }
+        }
         $directFiles = [
             "{$this->storageDir}/player_{$worldId}_{$playerName}.json",
         ];
@@ -1233,8 +1262,15 @@ class PersistenceManager
                 continue;
             }
             $nameMatch = strcasecmp((string)($candData['name'] ?? ''), $playerName) === 0;
-            $idMatch   = ($numericId !== null && $numericId > 0 && (int)($candData['numeric_id'] ?? 0) === $numericId);
+            $idMatch   = ($resolvedId !== null && $resolvedId > 0 && (int)($candData['numeric_id'] ?? 0) === $resolvedId);
             if ($nameMatch || $idMatch) {
+                $candId = (int)($candData['numeric_id'] ?? 0);
+                if ($candId > 0) {
+                    $candPref = "{$this->storageDir}/player_prefs_{$worldId}_{$candId}.json";
+                    if (file_exists($candPref)) {
+                        @unlink($candPref);
+                    }
+                }
                 @unlink($cand);
             }
         }
@@ -1246,6 +1282,217 @@ class PersistenceManager
         }
 
         return $dbOk;
+    }
+
+    /**
+     * Resolve a player's permanent numeric account ID (`dimx_players.id` / file `numeric_id`).
+     */
+    public function resolvePlayerAccountId(
+        string $worldId,
+        string $playerName,
+        ?int $numericId = null
+    ): ?int {
+        if ($numericId !== null && $numericId > 0) {
+            return $numericId;
+        }
+        $playerName = trim($playerName);
+        if ($playerName === '') {
+            return null;
+        }
+
+        if ($this->isConnected()) {
+            try {
+                $stmt = $this->pdo->prepare("
+                    SELECT id
+                    FROM dimx_players
+                    WHERE world_id = :wid AND (player_id = :pid OR LOWER(name) = :pname)
+                    LIMIT 1
+                ");
+                $stmt->execute([
+                    ':wid'   => $worldId,
+                    ':pid'   => $playerName,
+                    ':pname' => strtolower($playerName),
+                ]);
+                $val = $stmt->fetchColumn();
+                if ($val !== false && (int)$val > 0) {
+                    return (int)$val;
+                }
+            } catch (PDOException $e) {
+                error_log("PersistenceManager::resolvePlayerAccountId DB error: " . $e->getMessage());
+            }
+            return null;
+        }
+
+        $file = "{$this->storageDir}/player_{$worldId}_{$playerName}.json";
+        if (!file_exists($file)) {
+            foreach (glob("{$this->storageDir}/player_{$worldId}_*.json") ?: [] as $cand) {
+                $candData = json_decode((string)@file_get_contents($cand), true);
+                if (is_array($candData) && strcasecmp((string)($candData['name'] ?? ''), $playerName) === 0) {
+                    $file = $cand;
+                    break;
+                }
+            }
+        }
+        if (file_exists($file)) {
+            $data = json_decode((string)@file_get_contents($file), true);
+            if (is_array($data) && !empty($data['numeric_id'])) {
+                return (int)$data['numeric_id'];
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Load a player's engine notification settings (email, preferences, last_read_at)
+     * from the dedicated `dimx_player_prefs` table (or separate `player_prefs_<world>_<id>.json` file)
+     * linked to `dimx_players.id`.
+     *
+     * @return array{player_id: int, world_id: string, email: string, prefs: array<string, mixed>, last_read_at: ?string}
+     */
+    public function getPlayerPrefs(
+        string $worldId,
+        string $playerName,
+        ?int $numericId = null
+    ): array {
+        $defaults = [
+            'player_id'    => 0,
+            'world_id'     => $worldId,
+            'email'        => '',
+            'prefs'        => [],
+            'last_read_at' => null,
+        ];
+
+        $accountId = $this->resolvePlayerAccountId($worldId, $playerName, $numericId);
+        if ($accountId === null || $accountId <= 0) {
+            return $defaults;
+        }
+        $defaults['player_id'] = $accountId;
+
+        if ($this->isConnected()) {
+            try {
+                $stmt = $this->pdo->prepare("
+                    SELECT player_id, world_id, email, prefs_json, last_read_at
+                    FROM dimx_player_prefs
+                    WHERE player_id = :pid
+                    LIMIT 1
+                ");
+                $stmt->execute([':pid' => $accountId]);
+                $row = $stmt->fetch();
+                if ($row) {
+                    $decodedPrefs = !empty($row['prefs_json']) ? json_decode((string)$row['prefs_json'], true) : [];
+                    return [
+                        'player_id'    => (int)$row['player_id'],
+                        'world_id'     => (string)($row['world_id'] ?: $worldId),
+                        'email'        => (string)($row['email'] ?? ''),
+                        'prefs'        => is_array($decodedPrefs) ? $decodedPrefs : [],
+                        'last_read_at' => isset($row['last_read_at']) && $row['last_read_at'] !== '' ? (string)$row['last_read_at'] : null,
+                    ];
+                }
+            } catch (PDOException $e) {
+                error_log("PersistenceManager::getPlayerPrefs DB error: " . $e->getMessage());
+            }
+            return $defaults;
+        }
+
+        // File-based fallback: dedicated per-account prefs file linked by numeric account ID
+        $prefFile = "{$this->storageDir}/player_prefs_{$worldId}_{$accountId}.json";
+        if (file_exists($prefFile)) {
+            $data = json_decode((string)@file_get_contents($prefFile), true);
+            if (is_array($data)) {
+                return [
+                    'player_id'    => $accountId,
+                    'world_id'     => (string)($data['world_id'] ?? $worldId),
+                    'email'        => (string)($data['email'] ?? ''),
+                    'prefs'        => is_array($data['prefs'] ?? null) ? $data['prefs'] : [],
+                    'last_read_at' => isset($data['last_read_at']) && $data['last_read_at'] !== '' ? (string)$data['last_read_at'] : null,
+                ];
+            }
+        }
+
+        return $defaults;
+    }
+
+    /**
+     * Save or update a player's engine notification settings (email, preferences, last_read_at)
+     * in `dimx_player_prefs` (or `player_prefs_<world>_<id>.json`), linked to `dimx_players.id`.
+     *
+     * @param array<string, mixed> $settings Keys: 'email' (string), 'prefs' (array), 'last_read_at' (?string)
+     * @return array{success: bool, player_id?: int, error?: string, code?: string}
+     */
+    public function savePlayerPrefs(
+        string $worldId,
+        string $playerName,
+        array $settings,
+        ?int $numericId = null
+    ): array {
+        $accountId = $this->resolvePlayerAccountId($worldId, $playerName, $numericId);
+        if ($accountId === null || $accountId <= 0) {
+            return [
+                'success' => false,
+                'error'   => I18n::t('Player account not found.'),
+                'code'    => 'not_found',
+            ];
+        }
+
+        $current = $this->getPlayerPrefs($worldId, $playerName, $accountId);
+        $email = array_key_exists('email', $settings)
+            ? trim((string)$settings['email'])
+            : $current['email'];
+        $prefs = array_key_exists('prefs', $settings) && is_array($settings['prefs'])
+            ? array_merge($current['prefs'], $settings['prefs'])
+            : $current['prefs'];
+        $lastReadAt = array_key_exists('last_read_at', $settings)
+            ? ($settings['last_read_at'] !== null && $settings['last_read_at'] !== '' ? (string)$settings['last_read_at'] : null)
+            : $current['last_read_at'];
+
+        if ($this->isConnected()) {
+            try {
+                $stmt = $this->pdo->prepare("
+                    INSERT INTO dimx_player_prefs
+                        (player_id, world_id, email, prefs_json, last_read_at)
+                    VALUES
+                        (:pid, :wid, :email, :prefs, :lread)
+                    ON DUPLICATE KEY UPDATE
+                        world_id     = VALUES(world_id),
+                        email        = VALUES(email),
+                        prefs_json   = VALUES(prefs_json),
+                        last_read_at = VALUES(last_read_at)
+                ");
+                $stmt->execute([
+                    ':pid'   => $accountId,
+                    ':wid'   => $worldId,
+                    ':email' => $email,
+                    ':prefs' => !empty($prefs) ? json_encode($prefs, JSON_UNESCAPED_UNICODE) : null,
+                    ':lread' => $lastReadAt,
+                ]);
+                return [
+                    'success'   => true,
+                    'player_id' => $accountId,
+                ];
+            } catch (PDOException $e) {
+                error_log("PersistenceManager::savePlayerPrefs DB error: " . $e->getMessage());
+                return ['success' => false, 'error' => 'Database error: ' . $e->getMessage(), 'code' => 'db_error'];
+            }
+        }
+
+        // File-based fallback: dedicated per-account prefs file linked by numeric account ID
+        $prefFile = "{$this->storageDir}/player_prefs_{$worldId}_{$accountId}.json";
+        $payload = [
+            'player_id'    => $accountId,
+            'world_id'     => $worldId,
+            'email'        => $email,
+            'prefs'        => $prefs,
+            'last_read_at' => $lastReadAt,
+            'updated_at'   => date('Y-m-d H:i:s'),
+        ];
+        if (file_put_contents($prefFile, json_encode($payload, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE)) === false) {
+            return ['success' => false, 'error' => 'Failed writing profile settings.', 'code' => 'io_error'];
+        }
+
+        return [
+            'success'   => true,
+            'player_id' => $accountId,
+        ];
     }
 
     /**

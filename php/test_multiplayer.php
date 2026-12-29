@@ -10688,14 +10688,15 @@ SB, 'inline_onprofile_empty.dxl');
         "EVENT onProfile returning empty string outputs only built-in Profile Settings"
     );
 
-    // 6. Reserved commands protection: profile, chgpass, delacct
+    // 6. Reserved commands protection: profile, chgpass, delacct, saveprof
     assertTest(
-        \Dimx\GameEngine::getReservedCommands() === ['profile', 'chgpass', 'delacct']
+        \Dimx\GameEngine::getReservedCommands() === ['profile', 'chgpass', 'delacct', 'saveprof']
         && \Dimx\GameEngine::isReservedCommand('profile')
         && \Dimx\GameEngine::isReservedCommand('CHGPASS')
         && \Dimx\GameEngine::isReservedCommand('DelAcct')
+        && \Dimx\GameEngine::isReservedCommand('SaveProf')
         && !\Dimx\GameEngine::isReservedCommand('attack'),
-        "GameEngine::RESERVED_COMMANDS protects profile, chgpass, delacct case-insensitively"
+        "GameEngine::RESERVED_COMMANDS protects profile, chgpass, delacct, saveprof case-insensitively"
     );
 
     // 6a. BUTTON profile may customize caption/tooltip/icon as long as onProfile is not overridden; overriding event or defining chgpass/delacct throws error
@@ -11141,6 +11142,120 @@ SB, 'inline_ondeleteaccount.dxl');
         && str_contains($delScreenHtml, 'CrisPass')
         && !str_contains($delScreenHtml, 'id="scene"'),
         "UIhtml renders standalone Account Deleted screen on delacct completion"
+    );
+
+    // 9. Profile Email & Settings ('saveprof') stored separately in dimx_player_prefs / player_prefs_*.json
+    $authEmail = $pmPass->authenticateOrCreatePlayer('w88_chgpass', 'EmailHero', 'MailPass123', false);
+    $emailAcctId = (int)($authEmail['numeric_id'] ?? 0);
+    $wMail = $engPass->loadOrSeedWorld(false);
+    $pMail = $engPass->ensurePlayer($wMail, 'EmailHero', null, $emailAcctId, false, true);
+    $pmPass->saveWorld($wMail);
+
+    // 9a. Unconnected request for saveprof is rejected
+    $resColdSaveProf = $engPass->processCommand('EmailHero', 'saveprof', 'hero@example.com', '', null, $emailAcctId, false, true, null);
+    assertTest(
+        !empty($resColdSaveProf['login_error'])
+        && str_contains((string)$resColdSaveProf['login_error'], 'You must be connected to manage your account.'),
+        "Unconnected 'saveprof' request is refused"
+    );
+
+    // 9b. Invalid email address is rejected with console error and preserves typed value in re-rendered form
+    $resBadMail = $engPass->processCommand(
+        'EmailHero',
+        'saveprof',
+        '',
+        '',
+        null,
+        $emailAcctId,
+        false,
+        false,
+        $pMail->id,
+        null,
+        null,
+        null,
+        'scene',
+        ['cmd' => 'saveprof', 'email' => 'not-an-email']
+    );
+    $badMailMsgs = implode("\n", $resBadMail['messages'] ?? []);
+    assertTest(
+        str_contains($badMailMsgs, 'Please enter a valid email address.')
+        && str_contains($badMailMsgs, 'name="email" value="not-an-email"')
+        && $pmPass->getPlayerPrefs('w88_chgpass', 'EmailHero', $emailAcctId)['email'] === '',
+        "saveprof rejects malformed email, re-renders profile form, and does not store invalid email"
+    );
+
+    // 9c. Valid email is saved in separate player_prefs_<world>_<id>.json (NOT in player_<world>_<name>.json) and pre-filled on next 'profile'
+    $resGoodMail = $engPass->processCommand(
+        'EmailHero',
+        'saveprof',
+        '',
+        '',
+        null,
+        $emailAcctId,
+        false,
+        false,
+        $pMail->id,
+        null,
+        null,
+        null,
+        'scene',
+        ['cmd' => 'saveprof', 'email' => 'hero@example.com']
+    );
+    $goodMailMsgs = implode("\n", $resGoodMail['messages'] ?? []);
+    $storedPrefs = $pmPass->getPlayerPrefs('w88_chgpass', 'EmailHero', $emailAcctId);
+    $rawPlayerRecord = json_decode((string)@file_get_contents($tmpPassDir . DIRECTORY_SEPARATOR . 'player_w88_chgpass_EmailHero.json'), true) ?: [];
+    $sepPrefsFile = $tmpPassDir . DIRECTORY_SEPARATOR . "player_prefs_w88_chgpass_{$emailAcctId}.json";
+    assertTest(
+        str_contains($goodMailMsgs, 'Profile settings saved.')
+        && $storedPrefs['email'] === 'hero@example.com'
+        && $storedPrefs['player_id'] === $emailAcctId
+        && file_exists($sepPrefsFile)
+        && !array_key_exists('email', $rawPlayerRecord),
+        "saveprof stores email in separate dimx_player_prefs / player_prefs_<world>_<id>.json linked by player_id without polluting player record"
+    );
+
+    // Future prefs & last_read_at columns preserve existing email on partial update
+    $pmPass->savePlayerPrefs('w88_chgpass', 'EmailHero', [
+        'prefs'        => ['notify_msgs' => true],
+        'last_read_at' => '2026-12-29 18:00:00',
+    ], $emailAcctId);
+    $mergedPrefs = $pmPass->getPlayerPrefs('w88_chgpass', 'EmailHero', $emailAcctId);
+    assertTest(
+        $mergedPrefs['email'] === 'hero@example.com'
+        && ($mergedPrefs['prefs']['notify_msgs'] ?? false) === true
+        && $mergedPrefs['last_read_at'] === '2026-12-29 18:00:00',
+        "savePlayerPrefs supports future notification prefs and last_read_at while preserving saved email"
+    );
+
+    // Next 'profile' command pre-populates the saved email in the email field alongside [Save] button
+    $resProfPrefill = $engPass->processCommand('EmailHero', 'profile', '', '', null, $emailAcctId, false, false, $pMail->id);
+    $prefillHtml = implode("\n", $resProfPrefill['messages'] ?? []);
+    assertTest(
+        str_contains($prefillHtml, 'name="email" value="hero@example.com"')
+        && str_contains($prefillHtml, 'id="btn_saveprof"'),
+        "profile command pre-populates saved email in name=\"email\" field alongside [Save] button"
+    );
+
+    // Deleting account also cleans up the separate player_prefs record
+    $engPass->processCommand(
+        'EmailHero',
+        'delacct',
+        '',
+        '',
+        null,
+        $emailAcctId,
+        false,
+        false,
+        $pMail->id,
+        null,
+        null,
+        null,
+        'scene',
+        ['cmd' => 'delacct', 'current_password' => 'MailPass123']
+    );
+    assertTest(
+        !file_exists($sepPrefsFile),
+        "Deleting player account also deletes its linked dimx_player_prefs / player_prefs_*.json record"
     );
 
     foreach (glob($tmpPassDir . DIRECTORY_SEPARATOR . '*') ?: [] as $f) {
