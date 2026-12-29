@@ -10800,6 +10800,159 @@ SB, 'inline_onprofile_empty.dxl');
             "Script '{$badCmdEvt}' is rejected as a reserved engine command"
         );
     }
+
+    // 7. Change Password ('chgpass') form markup, validation, persistence update, and log masking
+    $tmpPassDir = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'dimx_chgpass_' . uniqid();
+    @mkdir($tmpPassDir, 0777, true);
+    $pmPass = new \Dimx\PersistenceManager([], $tmpPassDir);
+    $engPass = new class($pmPass, 'w88_chgpass', null, '', ['debugTo' => 'none']) extends \Dimx\GameEngine {
+        /** @var array<int, string> */
+        public array $capturedLogs = [];
+        public function log(mixed $message): void
+        {
+            $this->capturedLogs[] = (string)$message;
+        }
+    };
+
+    $authInit = $pmPass->authenticateOrCreatePlayer('w88_chgpass', 'CrisPass', 'OldSecret123', false);
+    assertTest(!empty($authInit['success']) && !empty($authInit['created']), "Created test account 'CrisPass' with initial password");
+
+    $wPass = $engPass->loadOrSeedWorld();
+    $pPass = $engPass->ensurePlayer($wPass, 'CrisPass', null, (int)($authInit['numeric_id'] ?? 1), false, true);
+    $startRoomPass = $pPass->container;
+    $gemPass = new \Dimx\Item($wPass, 'Ruby', 'ruby_pass', 'Red gem.');
+    $wPass->addItem($gemPass);
+    $gemPass->move($pPass);
+    $pPass->drainConsole();
+
+    // 7a. Profile form HTML passes cmd=chgpass and active password inputs
+    $engPass->executeCommandAction($wPass, $pPass, 'profile', '', '');
+    $profFormHtml = implode("\n", $pPass->drainConsole());
+    assertTest(
+        str_contains($profFormHtml, 'id="form_chgpass"')
+        && str_contains($profFormHtml, 'name="cmd" value="chgpass"')
+        && str_contains($profFormHtml, 'sendCmd(\'chgpass\',\'\',\'\',this)')
+        && str_contains($profFormHtml, 'name="current_password"')
+        && str_contains($profFormHtml, 'name="new_password"')
+        && str_contains($profFormHtml, 'name="confirm_password"')
+        && str_contains($profFormHtml, 'id="btn_chgpass"'),
+        "Profile form renders live #form_chgpass posting cmd=chgpass along with current_password, new_password, and confirm_password"
+    );
+
+    // 7b. Missing fields rejected and form re-displayed
+    $engPass->executeCommandAction($wPass, $pPass, 'chgpass', '', '', 'scene', [
+        'current_password' => 'OldSecret123',
+        'new_password'     => '',
+        'confirm_password' => '',
+    ]);
+    $outMissing = implode("\n", $pPass->drainConsole());
+    assertTest(
+        str_contains($outMissing, 'Please fill in all password fields.')
+        && str_contains($outMissing, 'id="form_chgpass"'),
+        "chgpass rejects empty password fields and re-renders the form"
+    );
+
+    // 7c. Mismatched confirmation rejected without modifying stored password
+    $engPass->executeCommandAction($wPass, $pPass, 'chgpass', '', '', 'scene', [
+        'current_password' => 'OldSecret123',
+        'new_password'     => 'NewSecret456',
+        'confirm_password' => 'TypoSecret999',
+    ]);
+    $outMismatch = implode("\n", $pPass->drainConsole());
+    assertTest(
+        str_contains($outMismatch, 'New password and confirmation do not match.')
+        && !empty($pmPass->authenticateOrCreatePlayer('w88_chgpass', 'CrisPass', 'OldSecret123')['success']),
+        "chgpass rejects mismatched confirmation and keeps original password intact"
+    );
+
+    // 7d. Wrong current_password rejected
+    $engPass->executeCommandAction($wPass, $pPass, 'chgpass', '', '', 'scene', [
+        'current_password' => 'WrongOldPass',
+        'new_password'     => 'NewSecret456',
+        'confirm_password' => 'NewSecret456',
+    ]);
+    $outWrongCur = implode("\n", $pPass->drainConsole());
+    assertTest(
+        str_contains($outWrongCur, 'Current password is incorrect.')
+        && !empty($pmPass->authenticateOrCreatePlayer('w88_chgpass', 'CrisPass', 'OldSecret123')['success']),
+        "chgpass rejects wrong current_password and keeps original password intact"
+    );
+
+    // 7e. Valid chgpass updates password, keeps player location & inventory, survives subsequent 'save', and masks logs
+    $pmPass->saveWorld($wPass);
+    $resChg = $engPass->processCommand(
+        'CrisPass',
+        'chgpass',
+        '',
+        '',
+        null,
+        (int)($authInit['numeric_id'] ?? 1),
+        false,
+        false,
+        $pPass->id,
+        null,
+        null,
+        null,
+        'scene',
+        [
+            'cmd'              => 'chgpass',
+            'current_password' => 'OldSecret123',
+            'new_password'     => 'NewSecret456',
+            'confirm_password' => 'NewSecret456',
+        ]
+    );
+    $chgMsgs = implode("\n", $resChg['messages'] ?? []);
+    assertTest(
+        str_contains($chgMsgs, 'Password changed successfully.'),
+        "Valid chgpass via processCommand outputs 'Password changed successfully.'"
+    );
+    $afterPlayer = $resChg['player'];
+    assertTest(
+        $afterPlayer instanceof \Dimx\Player
+        && $afterPlayer->container?->id === $startRoomPass?->id
+        && isset($afterPlayer->contents['ruby_pass']),
+        "Valid chgpass preserves player room location and inventory"
+    );
+    assertTest(
+        empty($pmPass->authenticateOrCreatePlayer('w88_chgpass', 'CrisPass', 'OldSecret123')['success'])
+        && !empty($pmPass->authenticateOrCreatePlayer('w88_chgpass', 'CrisPass', 'NewSecret456')['success']),
+        "Old password no longer authenticates and new password authenticates immediately"
+    );
+
+    // Subsequent 'save' must NOT overwrite the updated password with stale in-memory password
+    $pmPass->savePlayer($afterPlayer);
+    assertTest(
+        !empty($pmPass->authenticateOrCreatePlayer('w88_chgpass', 'CrisPass', 'NewSecret456')['success']),
+        "Subsequent savePlayer() preserves the newly changed password hash"
+    );
+
+    // API/arg0/arg1 invocation also masks passwords in debug logs and echoed response fields
+    $engPass->capturedLogs = [];
+    $resApiChg = $engPass->processCommand(
+        'CrisPass',
+        'chgpass',
+        'NewSecret456',
+        'ApiSecret789',
+        null,
+        (int)($authInit['numeric_id'] ?? 1),
+        false,
+        false,
+        $afterPlayer->id
+    );
+    $joinedPassLogs = implode("\n", $engPass->capturedLogs);
+    assertTest(
+        !str_contains($joinedPassLogs, 'NewSecret456')
+        && !str_contains($joinedPassLogs, 'ApiSecret789')
+        && $resApiChg['arg0'] === '***'
+        && $resApiChg['arg1'] === '***'
+        && !empty($pmPass->authenticateOrCreatePlayer('w88_chgpass', 'CrisPass', 'ApiSecret789')['success']),
+        "API arg0/arg1 chgpass updates password while masking plaintext secrets in debug logs and response payload"
+    );
+
+    foreach (glob($tmpPassDir . DIRECTORY_SEPARATOR . '*') ?: [] as $f) {
+        @unlink($f);
+    }
+    @rmdir($tmpPassDir);
 }
 
 // Clean up test worlds

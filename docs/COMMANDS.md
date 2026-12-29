@@ -82,6 +82,7 @@ Every command cycle follows this processing pipeline:
 | **`exit`** | - | `leave`, `disembark` | Disembarks vehicle into the surrounding room | `onExitVehicle` |
 | **`say`** | `text`, `[target]` | - | Speaks aloud to room/world, or directly to a specific person if target provided | `onHear` |
 | **`profile`** | - | - | Displays custom game profile output (via `onProfile`) followed by the built-in `[Profile Settings]` panel on `#console` *(DimensioneY)* | `onProfile` |
+| **`chgpass`** | `current_password`, `new_password`, `[confirm_password]` | - | Changes the authenticated player's account password after verifying the current password *(DimensioneY)* | - |
 | **`save`** | - | - | Saves current player data (location, inventory, properties, score) | `onSave` |
 | **`popmsg`** | `msgid` | - | Discards/deletes a message from the player's incoming message queue after reading | - |
 | **`login`** | `[password]` | - | Authenticates player and displays initial room snapshot | `onLogin` |
@@ -191,6 +192,18 @@ Every command cycle follows this processing pipeline:
   3. Outputs the built-in `[Profile Settings]` form (change password and delete profile controls) on `#console`.
 * **Events**: Fires `onProfile` (not cancellable; return value is optional custom HTML/text string prepended before built-in profile settings).
 * **Reserved System Commands (`GameEngine::RESERVED_COMMANDS`)**: The commands **`profile`**, **`chgpass`** (change password), and **`delacct`** (delete account) are reserved exclusively to the game engine (`protected const RESERVED_COMMANDS` in `GameEngine.php`) and **cannot be redefined** by game developers via `GUI` `HOOKS`, `$WORLD.hooks`, `EVENT cmd_<name>`, or custom `PANEL` `BUTTON`/`CMD` event overrides (`chgpass` and `delacct` cannot be placed in panels at all; `BUTTON profile` may optionally customize its caption, tooltip, and `ICON`/`IMAGE`—e.g. `BUTTON profile,"Info","Profilo"`—without overriding `onProfile`). Attempting to redefine a reserved command in a `.dxw` / `.dxl` file triggers an error in `debug.log` during game loading.
+
+### 13c. `chgpass` *(DimensioneY)*
+* **Intent**: Changes the authenticated player's password from the `[Profile Settings]` form rendered on `#console` (or via JSON/API request) without disconnecting or altering location/inventory.
+* **HTTP / Form Parameters**:
+  * `cmd=chgpass` (always passed by `#form_chgpass` in `#console`, both via asynchronous `sendCmd('chgpass', '', '', this)` POST and standard HTML form POST fallback).
+  * `current_password` (or `arg0` / `param` for API clients): player's existing password, verified against the stored hash.
+  * `new_password` (or `arg1` / `target` for API clients): desired new password (stored encrypted with `password_hash(..., PASSWORD_DEFAULT)`).
+  * `confirm_password`: confirmation of the new password (validated against `new_password` whenever supplied).
+* **Behavior**:
+  * Validates that all fields are non-empty, `new_password === confirm_password`, and `current_password` matches the player's stored password.
+  * On failure, displays an error message on `#console` alongside the `[Profile Settings]` form so the player can retry.
+  * On success, updates the password hash in `dimx_players` (or file persistence) and in memory, and displays `"Password changed successfully."` on `#console`. Plaintext passwords are never written to `debug.log`.
 
 ### 14. `save`
 * **Intent**: Saves current player data to the database without leaving the game.

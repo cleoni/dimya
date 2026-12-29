@@ -1061,6 +1061,131 @@ class PersistenceManager
     }
 
     /**
+     * Verify a player's current password and update it to a new bcrypt-hashed password.
+     *
+     * @return array{success: bool, error?: string, code?: string, password_hash?: string, numeric_id?: int}
+     */
+    public function changePlayerPassword(
+        string $worldId,
+        string $playerName,
+        string $currentPassword,
+        string $newPassword,
+        ?int $numericId = null
+    ): array {
+        $playerName = trim($playerName);
+        if ($playerName === '') {
+            return ['success' => false, 'error' => I18n::t('Player nickname cannot be empty.'), 'code' => 'empty_username'];
+        }
+        if ($newPassword === '') {
+            return ['success' => false, 'error' => I18n::t('New password cannot be empty.'), 'code' => 'empty_password'];
+        }
+
+        if ($this->isConnected()) {
+            try {
+                $row = null;
+                if ($numericId !== null && $numericId > 0) {
+                    $stmt = $this->pdo->prepare("SELECT id, name, password FROM dimx_players WHERE id = :id LIMIT 1");
+                    $stmt->execute([':id' => $numericId]);
+                    $row = $stmt->fetch() ?: null;
+                }
+                if (!$row) {
+                    $stmt = $this->pdo->prepare("
+                        SELECT id, name, password
+                        FROM dimx_players
+                        WHERE world_id = :wid AND (player_id = :pid OR LOWER(name) = :pname)
+                        LIMIT 1
+                    ");
+                    $stmt->execute([
+                        ':wid'   => $worldId,
+                        ':pid'   => $playerName,
+                        ':pname' => strtolower($playerName),
+                    ]);
+                    $row = $stmt->fetch() ?: null;
+                }
+
+                if (!$row) {
+                    return [
+                        'success' => false,
+                        'error'   => I18n::t('Player account not found.'),
+                        'code'    => 'not_found',
+                    ];
+                }
+
+                $hash = (string)$row['password'];
+                $valid = ($hash === '')
+                    ? ($currentPassword === '')
+                    : (password_verify($currentPassword, $hash) || $hash === $currentPassword);
+
+                if (!$valid) {
+                    return [
+                        'success' => false,
+                        'error'   => I18n::t('Current password is incorrect.'),
+                        'code'    => 'invalid_password',
+                    ];
+                }
+
+                $newHash = password_hash($newPassword, PASSWORD_DEFAULT);
+                $upStmt = $this->pdo->prepare("UPDATE dimx_players SET password = :p WHERE id = :id");
+                $upStmt->execute([':p' => $newHash, ':id' => (int)$row['id']]);
+
+                return [
+                    'success'       => true,
+                    'password_hash' => $newHash,
+                    'numeric_id'    => (int)$row['id'],
+                ];
+            } catch (PDOException $e) {
+                error_log("PersistenceManager::changePlayerPassword DB error: " . $e->getMessage());
+                return ['success' => false, 'error' => 'Database error: ' . $e->getMessage(), 'code' => 'db_error'];
+            }
+        }
+
+        // File-based fallback
+        $file = "{$this->storageDir}/player_{$worldId}_{$playerName}.json";
+        if (!file_exists($file)) {
+            foreach (glob("{$this->storageDir}/player_{$worldId}_*.json") ?: [] as $cand) {
+                $candData = json_decode((string)file_get_contents($cand), true);
+                if (is_array($candData) && strcasecmp((string)($candData['name'] ?? ''), $playerName) === 0) {
+                    $file = $cand;
+                    break;
+                }
+            }
+        }
+        if (!file_exists($file)) {
+            return [
+                'success' => false,
+                'error'   => I18n::t('Player account not found.'),
+                'code'    => 'not_found',
+            ];
+        }
+
+        $data = json_decode((string)file_get_contents($file), true) ?: [];
+        $hash = (string)($data['password'] ?? '');
+        $valid = ($hash === '')
+            ? ($currentPassword === '')
+            : (password_verify($currentPassword, $hash) || $hash === $currentPassword);
+
+        if (!$valid) {
+            return [
+                'success' => false,
+                'error'   => I18n::t('Current password is incorrect.'),
+                'code'    => 'invalid_password',
+            ];
+        }
+
+        $newHash = password_hash($newPassword, PASSWORD_DEFAULT);
+        $data['password'] = $newHash;
+        if (file_put_contents($file, json_encode($data, JSON_PRETTY_PRINT)) === false) {
+            return ['success' => false, 'error' => 'Failed writing player account.', 'code' => 'io_error'];
+        }
+
+        return [
+            'success'       => true,
+            'password_hash' => $newHash,
+            'numeric_id'    => (int)($data['numeric_id'] ?? 1),
+        ];
+    }
+
+    /**
      * Retrieve basic player account details including numeric ID and bot status.
      *
      * @return array{id: int, player_id: string, name: string, is_bot: bool}|null

@@ -1105,3 +1105,31 @@ msgstr ""
 #: php/src/GameEngine.php:2056
 msgid "Delete Profile"
 msgstr ""
+
+#: php/src/PersistenceManager.php:1086
+msgid "New password cannot be empty."
+msgstr ""
+
+#: php/src/PersistenceManager.php:1113 php/src/PersistenceManager.php:1158
+msgid "Player account not found."
+msgstr ""
+
+#: php/src/PersistenceManager.php:1126 php/src/PersistenceManager.php:1171
+msgid "Current password is incorrect."
+msgstr ""
+
+#: php/src/GameEngine.php:2022
+msgid "Please fill in all password fields."
+msgstr ""
+
+#: php/src/GameEngine.php:2027
+msgid "New password and confirmation do not match."
+msgstr ""
+
+#: php/src/GameEngine.php:2034
+msgid "Password change failed."
+msgstr ""
+
+#: php/src/GameEngine.php:2045
+msgid "Password changed successfully."
+msgstr ""

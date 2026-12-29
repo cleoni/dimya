@@ -2234,6 +2234,7 @@ class UIhtml extends UI
               },
               'help':    { noArgs: 0, model: '',  desc: <?= json_encode(I18n::t('Help'), JSON_UNESCAPED_UNICODE) ?> },
               'profile': { noArgs: 0, model: '',  desc: <?= json_encode(I18n::t('Profile'), JSON_UNESCAPED_UNICODE) ?> },
+              'chgpass': { noArgs: 0, model: '',  desc: <?= json_encode(I18n::t('Change Password'), JSON_UNESCAPED_UNICODE) ?> },
               'save':    { noArgs: 0, model: 'T', desc: <?= json_encode(I18n::t('Save'), JSON_UNESCAPED_UNICODE) ?> },
               'logout': { noArgs: 0, model: '',  desc: <?= json_encode(I18n::t('Disconnect'), JSON_UNESCAPED_UNICODE) ?> },
               'exit':   { noArgs: 0, model: '',  desc: <?= json_encode(I18n::t('Exit'), JSON_UNESCAPED_UNICODE) ?> },

@@ -1017,7 +1017,10 @@ class GameEngine
                     if ($isNpcCollision || $isPlayerCollision) {
                         $room = $activeInWorld?->getRoom();
                         $roomStr = ($room !== null) ? ($room->name . ' (' . $room->id . ')') : '';
-                        $commandStr = $cmd . '(' . $arg0 . ',' . $arg1 . ')';
+                        $isChgPassCmd = (strcasecmp((string)$cmd, 'chgpass') === 0);
+                $logArg0    = ($isChgPassCmd && $arg0 !== '') ? '***' : $arg0;
+                $logArg1    = ($isChgPassCmd && $arg1 !== '') ? '***' : $arg1;
+                $commandStr = $cmd . '(' . $logArg0 . ',' . $logArg1 . ')';
                         $dateStr = date('Y-m-d H:i:s');
                         $reason = $isNpcCollision ? 'NPC name collision' : 'player name in use';
                         $this->log("{$dateStr} USER: {$playerName} | COMMAND: {$commandStr} | VIEW: {$view} | ROOM: {$roomStr} | STATUS: DISCONNECTED (REFUSAL: {$reason})");
@@ -1070,7 +1073,10 @@ class GameEngine
                 $room       = $player->getRoom();
                 $roomStr    = ($room !== null) ? ($room->name . ' (' . $room->id . ')') : '';
                 $status     = ($player !== null && !$loggedOut) ? 'CONNECTED' : 'DISCONNECTED';
-                $commandStr = $cmd . '(' . $arg0 . ',' . $arg1 . ')';
+                $isChgPassCmd = (strcasecmp((string)$cmd, 'chgpass') === 0);
+                $logArg0    = ($isChgPassCmd && $arg0 !== '') ? '***' : $arg0;
+                $logArg1    = ($isChgPassCmd && $arg1 !== '') ? '***' : $arg1;
+                $commandStr = $cmd . '(' . $logArg0 . ',' . $logArg1 . ')';
                 $dateStr    = date('Y-m-d H:i:s');
                 $this->log("{$dateStr} USER: {$userStr} | COMMAND: {$commandStr} | VIEW: {$view} | ROOM: {$roomStr} | STATUS: {$status}");
 
@@ -1225,7 +1231,10 @@ class GameEngine
                 if ($isNpcCollision || $isPlayerCollision) {
                     $room = $activeInWorld?->getRoom();
                     $roomStr = ($room !== null) ? ($room->name . ' (' . $room->id . ')') : '';
-                    $commandStr = $cmd . '(' . $arg0 . ',' . $arg1 . ')';
+                    $isChgPassCmd = (strcasecmp((string)$cmd, 'chgpass') === 0);
+                $logArg0    = ($isChgPassCmd && $arg0 !== '') ? '***' : $arg0;
+                $logArg1    = ($isChgPassCmd && $arg1 !== '') ? '***' : $arg1;
+                $commandStr = $cmd . '(' . $logArg0 . ',' . $logArg1 . ')';
                     $dateStr = date('Y-m-d H:i:s');
                     $reason = $isNpcCollision ? 'NPC name collision' : 'player name in use';
                     $this->log("{$dateStr} USER: {$playerName} | COMMAND: {$commandStr} | VIEW: {$view} | ROOM: {$roomStr} | STATUS: DISCONNECTED (REFUSAL: {$reason})");
@@ -1289,7 +1298,10 @@ class GameEngine
                 $room       = $player->getRoom();
                 $roomStr    = ($room !== null) ? ($room->name . ' (' . $room->id . ')') : '';
                 $status     = ($player !== null && !$loggedOut) ? 'CONNECTED' : 'DISCONNECTED';
-                $commandStr = $cmd . '(' . $arg0 . ',' . $arg1 . ')';
+                $isChgPassCmd = (strcasecmp((string)$cmd, 'chgpass') === 0);
+                $logArg0    = ($isChgPassCmd && $arg0 !== '') ? '***' : $arg0;
+                $logArg1    = ($isChgPassCmd && $arg1 !== '') ? '***' : $arg1;
+                $commandStr = $cmd . '(' . $logArg0 . ',' . $logArg1 . ')';
                 $dateStr    = date('Y-m-d H:i:s');
                 $this->log("{$dateStr} USER: {$userStr} | COMMAND: {$commandStr} | VIEW: {$view} | ROOM: {$roomStr} | STATUS: {$status}");
 
@@ -1352,6 +1364,10 @@ class GameEngine
         // Messages box (Cell C) displays the player's 10 most recent incoming messages only (arrival order)
         $chatMessages = $player ? $player->getMessages() : [];
 
+        $isChgPassOut = (strcasecmp((string)$cmd, 'chgpass') === 0);
+        $outArg0 = ($isChgPassOut && $arg0 !== '') ? '***' : $arg0;
+        $outArg1 = ($isChgPassOut && $arg1 !== '') ? '***' : $arg1;
+
         return [
             'world'            => $world,
             'player'           => $player,
@@ -1364,10 +1380,10 @@ class GameEngine
             'commands'         => $pendingCommands,
             'lockError'        => $lockError,
             'cmd'              => $cmd,
-            'arg0'             => $arg0,
-            'arg1'             => $arg1,
-            'param'            => $arg0,
-            'target'           => $arg1,
+            'arg0'             => $outArg0,
+            'arg1'             => $outArg1,
+            'param'            => $outArg0,
+            'target'           => $outArg1,
             'storageLabel'     => $storageLabel,
             'worldId'          => $this->worldId,
             'msgRefreshRate'   => $msgRefreshRate,
@@ -2004,8 +2020,44 @@ class GameEngine
                 break;
 
             case 'chgpass':
+                if ($player->container === null) {
+                    break;
+                }
+                $curPass  = trim((string)($rawInput['current_password'] ?? $arg0));
+                $newPass  = trim((string)($rawInput['new_password'] ?? $arg1));
+                $hasConf  = array_key_exists('confirm_password', $rawInput);
+                $confPass = $hasConf ? trim((string)$rawInput['confirm_password']) : $newPass;
+
+                if ($curPass === '' || $newPass === '' || ($hasConf && $confPass === '')) {
+                    $player->display('<span style="color:#f87171">' . htmlspecialchars(I18n::t('Please fill in all password fields.'), ENT_QUOTES, 'UTF-8') . '</span>');
+                    $player->display($this->renderProfileMockup($player));
+                    break;
+                }
+                if ($newPass !== $confPass) {
+                    $player->display('<span style="color:#f87171">' . htmlspecialchars(I18n::t('New password and confirmation do not match.'), ENT_QUOTES, 'UTF-8') . '</span>');
+                    $player->display($this->renderProfileMockup($player));
+                    break;
+                }
+
+                $chgRes = $this->pm->changePlayerPassword($world->id, $player->name, $curPass, $newPass, $player->numericId);
+                if (empty($chgRes['success'])) {
+                    $errMsg = (string)($chgRes['error'] ?? I18n::t('Password change failed.'));
+                    $player->display('<span style="color:#f87171">' . htmlspecialchars($errMsg, ENT_QUOTES, 'UTF-8') . '</span>');
+                    $player->display($this->renderProfileMockup($player));
+                    break;
+                }
+
+                if (!empty($chgRes['password_hash'])) {
+                    $player->password = (string)$chgRes['password_hash'];
+                }
+                if ($player->numericId === null && !empty($chgRes['numeric_id'])) {
+                    $player->numericId = (int)$chgRes['numeric_id'];
+                }
+                $player->display('<span style="color:#4ade80"><b>' . htmlspecialchars(I18n::t('Password changed successfully.'), ENT_QUOTES, 'UTF-8') . '</b></span>');
+                break;
+
             case 'delacct':
-                // Reserved system commands for password change and account deletion (implementation pending)
+                // Reserved system command for account deletion (implementation pending)
                 break;
 
             case 'save':
@@ -2096,11 +2148,12 @@ class GameEngine
     }
 
     /**
-     * Render the built-in [Profile Settings] HTML form mockup outputted on #console
-     * by the `profile` command (Change Password and Delete Profile placeholders).
+     * Render the built-in [Profile Settings] HTML form outputted on #console
+     * by the `profile` command (live Change Password form submitting `chgpass` + Delete Profile placeholder).
      */
     protected function renderProfileMockup(Player $player): string
     {
+        $actionUrl    = htmlspecialchars(($player->world !== null) ? $player->world->getNavigatorUrl() : 'multiplayer.php', ENT_QUOTES, 'UTF-8');
         $safeName     = htmlspecialchars($player->name, ENT_QUOTES, 'UTF-8');
         $title        = htmlspecialchars(I18n::t('Profile Settings'), ENT_QUOTES, 'UTF-8');
         $lblAccount   = htmlspecialchars(I18n::t('Account'), ENT_QUOTES, 'UTF-8');
@@ -2113,18 +2166,22 @@ class GameEngine
         return '<fieldset class="dimx-profile-box">'
             . '<legend><font color="yellow">' . $title . '</font></legend> '
             . '<b>' . $lblAccount . ':</b> ' . $safeName . '<br/>'
-            . '<form class="dimx-profile-form" onsubmit="return false;" style="margin:6px 0 0 0">'
+            . '<form id="form_chgpass" class="dimx-profile-form" method="POST" action="' . $actionUrl . '"'
+            . ' onsubmit="if(typeof window.fetch===\'function\'&amp;&amp;typeof sendCmd===\'function\'){sendCmd(\'chgpass\',\'\',\'\',this);return false;}"'
+            . ' style="margin:6px 0 0 0">'
+            . '<input type="hidden" name="view" value="scene" />'
+            . '<input type="hidden" name="cmd" value="chgpass" />'
             . '<div style="margin-bottom:8px">'
             . '<b>' . $lblChangePwd . '</b><br/>'
-            . '<input type="password" name="current_password" placeholder="' . $lblCurPwd . '" autocomplete="current-password" style="margin:2px 4px 2px 0" disabled /> '
-            . '<input type="password" name="new_password" placeholder="' . $lblNewPwd . '" autocomplete="new-password" style="margin:2px 4px 2px 0" disabled /> '
-            . '<input type="password" name="confirm_password" placeholder="' . $lblConfPwd . '" autocomplete="new-password" style="margin:2px 4px 2px 0" disabled /> '
-            . '<button type="button" class="dimx-btn" disabled>' . $lblChangePwd . '</button>'
-            . '</div> '
+            . '<input type="password" name="current_password" placeholder="' . $lblCurPwd . '" autocomplete="current-password" required style="margin:2px 4px 2px 0" /> '
+            . '<input type="password" name="new_password" placeholder="' . $lblNewPwd . '" autocomplete="new-password" required style="margin:2px 4px 2px 0" /> '
+            . '<input type="password" name="confirm_password" placeholder="' . $lblConfPwd . '" autocomplete="new-password" required style="margin:2px 4px 2px 0" /> '
+            . '<button type="submit" class="dimx-btn" id="btn_chgpass" data-cmd="chgpass">' . $lblChangePwd . '</button>'
+            . '</div>'
+            . '</form> '
             . '<div style="margin-top:6px;padding-top:6px;border-top:1px solid rgba(255,255,255,0.15)">'
             . '<button type="button" class="dimx-btn" style="color:#fca5a5" disabled>' . $lblDelete . '</button>'
             . '</div>'
-            . '</form>'
             . '</fieldset>';
     }
 
