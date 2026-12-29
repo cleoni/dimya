@@ -453,6 +453,31 @@ class World extends DimxObject
             $this->interphone = max(0, min(2, $parsed));
             return parent::setProperty('INTERPHONE', $this->interphone);
         }
+        if ($lower === 'hooks' || $lower === 'gui.hooks') {
+            if (is_string($value)) {
+                $validPairs = [];
+                foreach (explode(',', $value) as $hookPair) {
+                    $trimmedPair = trim($hookPair);
+                    if ($trimmedPair === '') {
+                        continue;
+                    }
+                    $eqPos = strpos($trimmedPair, '=');
+                    $hookCmd = trim($eqPos !== false ? substr($trimmedPair, 0, $eqPos) : $trimmedPair);
+                    if ($hookCmd !== '' && GameEngine::isReservedCommand($hookCmd)) {
+                        $this->triggerError(
+                            "Command '{$hookCmd}' is reserved by the game engine and cannot be redefined in HOOKS",
+                            null,
+                            GameEngine::$currentScriptFile !== '' ? GameEngine::$currentScriptFile : null,
+                            GameEngine::$currentScriptLine > 0 ? GameEngine::$currentScriptLine : null
+                        );
+                        continue;
+                    }
+                    $validPairs[] = $trimmedPair;
+                }
+                $value = implode(',', $validPairs);
+            }
+            return parent::setProperty('hooks', $value);
+        }
         // Protect core internal collections from being overwritten by SmallBasic script variables/arrays (e.g. ARRAY players)
         if (in_array($lower, ['players', 'rooms', 'characters', 'items', 'links', 'contents', 'sets', 'events', 'skins'], true)) {
             $key = $this->resolvePropertyKey($name);
@@ -876,7 +901,7 @@ class World extends DimxObject
     public function getHookEvent(string $hookCmd): ?string
     {
         $hookCmd = trim($hookCmd);
-        if ($hookCmd === '') {
+        if ($hookCmd === '' || GameEngine::isReservedCommand($hookCmd)) {
             return null;
         }
         $hooksRaw = (string)$this->getProperty('hooks');

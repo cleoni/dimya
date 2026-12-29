@@ -118,6 +118,7 @@ All subsequent gameplay actions are sent as JSON POST payloads to the same endpo
 | **Vehicles** | `enter` | `[vehicle_id]` | `""` | Board or enter a vehicle/elevator. | `{"cmd": "enter", "param": "car1"}` |
 | **Vehicle Exit** | `exit` | `""` | `""` | Disembark from the current vehicle back to the room. | `{"cmd": "exit"}` |
 | **Speech** | `say` | `[message]` | `""` | Say something to everyone present in the room. | `{"cmd": "say", "param": "Hello!"}` |
+| **Profile** | `profile` | `""` | `""` | Display player profile output (`onProfile`) and profile settings on `console`. | `{"cmd": "profile"}` |
 | **Save State** | `save` | `""` | `""` | Explicitly persist player location and inventory. | `{"cmd": "save"}` |
 | **HTML Tolerance** | `html` | `"on"` or `"off"` | `""` | Toggle whether UIbot preserves (`on`) or strips (`off`, default) HTML tags in `console`, `msgs` (`#msgs`), and descriptions. | `{"cmd": "html", "param": "on"}` |
 | **Disconnect** | `logout` | `""` | `""` | Gracefully save and end the session. | `{"cmd": "logout"}` |

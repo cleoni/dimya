@@ -89,6 +89,7 @@ $sections = [
     85 => ['title' => 'Testing UIbot / UIjson CORS Headers & OPTIONS Preflight Handling (204 No Content, No Session Leak, Cookie-less JSON Body Flow)...', 'keywords' => ['cors', 'options', 'preflight', 'uibot', 'uijson', 'origin', 'headers', 'webview']],
     86 => ['title' => 'Testing WORLD CHARTS Attribute & view=charts (Tabbed Saved Player Rankings)...', 'keywords' => ['charts', 'world', 'view', 'ranking', 'stats', 'tabs', 'login']],
     87 => ['title' => 'Testing Native containsType() & getContainedType() Built-ins and Built-in Redefinition Error...', 'keywords' => ['containstype', 'getcontainedtype', 'builtin', 'redefinition', 'duplicate', 'recursive']],
+    88 => ['title' => 'Testing Built-in profile Command & onProfile Event ($OWNER, $AGENT, $TARGET=null, Prepend Return String & Profile Settings Mockup)...', 'keywords' => ['profile', 'onprofile', 'settings', 'password', 'delete', 'panel']],
 ];
 
 // CLI Options parsing
@@ -10559,6 +10560,246 @@ if (shouldRun(87)) {
         is_array($onlyArr) && count($onlyArr) === 1 && isset($onlyArr['swd1']),
         'getItemsIn($AGENT, NewArray("money, bottle, scroll.hints")) accepts an ARRAY of excluded types'
     );
+}
+
+// =========================================================================
+// 88. Built-in profile Command & onProfile Event
+// =========================================================================
+if (shouldRun(88)) {
+    echo "\n=== 88. Built-in profile Command & onProfile Event ===\n";
+
+    // 1. Default and Chat panels include 'profile' button
+    $defPan88 = \Dimx\Panel::createDefaultPanel();
+    $chatPan88 = \Dimx\Panel::createChatPanel();
+    assertTest(
+        $defPan88->getButton('profile') !== null && $defPan88->getButton('profile')?->event === 'onProfile',
+        "Panel::createDefaultPanel() includes 'profile' button bound to 'onProfile'"
+    );
+    assertTest(
+        $chatPan88->getButton('profile') !== null && $chatPan88->isCommandAllowed('profile'),
+        "Panel::createChatPanel() includes and allows 'profile' command"
+    );
+
+    // 2. Short 'BUTTON profile' in custom .dxw PANEL inherits from default panel
+    $dxw88 = <<<'DXW'
+WORLD
+    NAME ProfileTestWorld
+    GUI
+        PANEL default
+            BUTTON profile
+            BUTTON save
+            BUTTON logout
+    END_GUI
+    ROOMS
+        ROOM hall DEFAULT
+            NAME Grand Hall
+    END_ROOMS
+END_WORLD
+DXW;
+    $tmpDxw88 = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'dimx_profile_test_' . uniqid() . '.dxw';
+    file_put_contents($tmpDxw88, $dxw88);
+    $loader88 = new \Dimx\DxwLoader();
+    $w88 = $loader88->load($tmpDxw88, 'w88_profile');
+    @unlink($tmpDxw88);
+
+    assertTest(
+        $w88->defaultPanel !== null && $w88->defaultPanel->getButton('profile')?->caption === 'Profile',
+        "Short 'BUTTON profile' in .dxw PANEL inherits caption and definition from base default panel"
+    );
+
+    $pm88 = new \Dimx\PersistenceManager([], sys_get_temp_dir());
+    $eng88 = new \Dimx\GameEngine($pm88, 'w88_profile', null);
+
+    $room88 = $w88->getRoom('hall');
+    $p88 = new \Dimx\Player($w88, 'CrisProfile', 'p_cris88');
+    $w88->addPlayer($p88);
+    $p88->move($room88);
+    $p88->setPanel($w88->defaultPanel);
+
+    $amulet88 = new \Dimx\Item($w88, 'Amulet', 'amu88', 'Shiny amulet.');
+    $w88->addItem($amulet88);
+    $amulet88->move($p88);
+    $p88->drainConsole();
+
+    // 3. Built-in 'profile' without onProfile event: keeps location & inventory unchanged and outputs form mockup
+    $eng88->executeCommandAction($w88, $p88, 'profile', '', '');
+    $outNoEvent = $p88->drainConsole();
+    assertTest(
+        $p88->container === $room88 && isset($p88->contents['amu88']) && count($p88->contents) === 1,
+        "'profile' command does not change player location or inventory"
+    );
+    assertTest(
+        count($outNoEvent) === 1
+        && str_contains($outNoEvent[0], 'Profile Settings')
+        && str_contains($outNoEvent[0], 'CrisProfile')
+        && str_contains($outNoEvent[0], 'Change Password')
+        && str_contains($outNoEvent[0], 'Delete Profile'),
+        "'profile' without onProfile outputs built-in [Profile Settings] form mockup (Change Password & Delete Profile)"
+    );
+
+    // 4. With EVENT onProfile returning a non-empty string: verifies $OWNER=player, $AGENT=player, $TARGET=null and prepends return string
+    $loader88->loadScriptCode($w88, <<<'SB'
+EVENT onProfile
+    Dim targetState = "not_null"
+    If $TARGET = null
+        targetState = "is_null"
+    End_If
+    Return "<div class='custom-checkup'>Owner=" & $OWNER.name & "|Agent=" & $AGENT.name & "|Target=" & targetState & "</div>"
+END_EVENT
+SB, 'inline_onprofile_return.dxl');
+
+    $eng88->executeCommandAction($w88, $p88, 'profile', '', '');
+    $outWithReturn = $p88->drainConsole();
+    assertTest(
+        count($outWithReturn) === 2
+        && $outWithReturn[0] === "<div class='custom-checkup'>Owner=CrisProfile|Agent=CrisProfile|Target=is_null</div>"
+        && str_contains($outWithReturn[1], 'Profile Settings'),
+        "EVENT onProfile receives \$OWNER=player, \$AGENT=player, \$TARGET=null and its returned string is outputted prior to built-in Profile Settings"
+    );
+
+    // 5. With EVENT onProfile returning null or empty string (or using Print without Return): no spurious '1' or empty console entry
+    unset($w88->events['onProfile']);
+    $loader88->loadScriptCode($w88, <<<'SB'
+EVENT onProfile
+    Print "<fieldset><legend>Equipaggiamento</legend>Spada</fieldset>"
+END_EVENT
+SB, 'inline_onprofile_print.dxl');
+
+    $eng88->executeCommandAction($w88, $p88, 'profile', '', '');
+    $outWithPrint = $p88->drainConsole();
+    assertTest(
+        count($outWithPrint) === 2
+        && $outWithPrint[0] === '<fieldset><legend>Equipaggiamento</legend>Spada</fieldset>'
+        && str_contains($outWithPrint[1], 'Profile Settings'),
+        "EVENT onProfile using Print without explicit Return outputs printed content prior to Profile Settings without emitting default '1'"
+    );
+
+    unset($w88->events['onProfile']);
+    $loader88->loadScriptCode($w88, <<<'SB'
+EVENT onProfile
+    Return ""
+END_EVENT
+SB, 'inline_onprofile_empty.dxl');
+
+    $eng88->executeCommandAction($w88, $p88, 'profile', '', '');
+    $outWithEmpty = $p88->drainConsole();
+    assertTest(
+        count($outWithEmpty) === 1 && str_contains($outWithEmpty[0], 'Profile Settings'),
+        "EVENT onProfile returning empty string outputs only built-in Profile Settings"
+    );
+
+    // 6. Reserved commands protection: profile, chgpass, delacct
+    assertTest(
+        \Dimx\GameEngine::getReservedCommands() === ['profile', 'chgpass', 'delacct']
+        && \Dimx\GameEngine::isReservedCommand('profile')
+        && \Dimx\GameEngine::isReservedCommand('CHGPASS')
+        && \Dimx\GameEngine::isReservedCommand('DelAcct')
+        && !\Dimx\GameEngine::isReservedCommand('attack'),
+        "GameEngine::RESERVED_COMMANDS protects profile, chgpass, delacct case-insensitively"
+    );
+
+    // 6a. BUTTON profile may customize caption/tooltip/icon as long as onProfile is not overridden; overriding event or defining chgpass/delacct throws error
+    $customProfileDxw = "WORLD\n  NAME CustomProfileBtn\n  GUI\n    PANEL default\n      BUTTON profile,\"Info\",\"Profilo\"\n        ICON paninfo.gif\n  END_GUI\n  ROOMS\n    ROOM r1 DEFAULT\n      NAME R1\n  END_ROOMS\nEND_WORLD\n";
+    $tmpCustomProf = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'dimx_custom_prof_' . uniqid() . '.dxw';
+    file_put_contents($tmpCustomProf, $customProfileDxw);
+    $wCustomProf = $loader88->load($tmpCustomProf, 'custom_prof_w');
+    @unlink($tmpCustomProf);
+    $profBtnCustom = $wCustomProf->defaultPanel?->getButton('profile');
+    assertTest(
+        $profBtnCustom !== null
+        && $profBtnCustom->caption === 'Info'
+        && $profBtnCustom->tooltip === 'Profilo'
+        && $profBtnCustom->icon === 'paninfo.gif'
+        && $profBtnCustom->event === 'onProfile',
+        "PANEL 'BUTTON profile,\"Info\",\"Profilo\"' with 'ICON paninfo.gif' is allowed and preserves event='onProfile'"
+    );
+
+    $panelRedefCases = [
+        'BUTTON profile, "Info", "Profilo", mySub'  => 'profile',
+        'BUTTON profile, "Info", "Profilo", , O'    => 'profile',
+        'BUTTON chgpass, "Pass", "Pass", mySub'     => 'chgpass',
+        'BUTTON chgpass, "Pass", "Pass"'            => 'chgpass',
+        'CMD delacct, "Del", "Del", mySub'          => 'delacct',
+        'BUTTON chgpass'                            => 'chgpass',
+        'CMD delacct'                               => 'delacct',
+    ];
+    foreach ($panelRedefCases as $badDirective => $expectedCmd) {
+        $badDxw = "WORLD\n  NAME BadPanel\n  GUI\n    PANEL default\n      {$badDirective}\n  END_GUI\n  ROOMS\n    ROOM r1 DEFAULT\n      NAME R1\n  END_ROOMS\nEND_WORLD\n";
+        $tmpBad = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'dimx_bad_panel_' . uniqid() . '.dxw';
+        file_put_contents($tmpBad, $badDxw);
+        $caughtErr = '';
+        try {
+            $loader88->load($tmpBad, 'bad_panel_w');
+        } catch (\RuntimeException $e) {
+            $caughtErr = $e->getMessage();
+        } finally {
+            @unlink($tmpBad);
+        }
+        assertTest(
+            str_contains($caughtErr, "Command '{$expectedCmd}' is reserved by the game engine"),
+            "PANEL '{$badDirective}' is rejected at load time as reserved command"
+        );
+    }
+
+    // 6b. Redefining reserved commands via GUI HOOKS throws error and logs during GameEngine::loadOrSeedWorld()
+    foreach (['profile', 'chgpass', 'delacct'] as $resHookCmd) {
+        $badHookDxw = "WORLD\n  NAME BadHook\n  GUI\n    HOOKS viewitem=doView,{$resHookCmd}=hackSub\n  END_GUI\n  ROOMS\n    ROOM r1 DEFAULT\n      NAME R1\n  END_ROOMS\nEND_WORLD\n";
+        $tmpHookDxw = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'dimx_bad_hook_' . $resHookCmd . '_' . uniqid() . '.dxw';
+        $tmpLogDir  = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'dimx_hook_log_' . uniqid();
+        @mkdir($tmpLogDir, 0777, true);
+        file_put_contents($tmpHookDxw, $badHookDxw);
+
+        $pmHook = new \Dimx\PersistenceManager([], $tmpLogDir);
+        $engHook = new class($pmHook, 'w_bad_hook_' . $resHookCmd, $tmpHookDxw, '', ['debugTo' => 'none']) extends \Dimx\GameEngine {
+            /** @var array<int, string> */
+            public array $capturedLogs = [];
+            public function log(mixed $message): void
+            {
+                $this->capturedLogs[] = (string)$message;
+            }
+        };
+        $engHook->loadOrSeedWorld();
+        $logContents = implode("\n", $engHook->capturedLogs);
+
+        // Clean up temp files
+        @unlink($tmpHookDxw);
+        foreach (glob($tmpLogDir . DIRECTORY_SEPARATOR . '*') ?: [] as $f) {
+            @unlink($f);
+        }
+        @rmdir($tmpLogDir);
+
+        assertTest(
+            str_contains($logContents, 'ERROR: Failed loading world')
+            && str_contains($logContents, "Command '{$resHookCmd}' is reserved by the game engine and cannot be redefined in HOOKS"),
+            "GUI HOOKS redefining '{$resHookCmd}' logs an error during game loading"
+        );
+    }
+
+    // 6c. Runtime $WORLD.hooks assignment and EVENT cmd_<reserved> are also rejected
+    $w88->log = [];
+    $w88->setProperty('hooks', 'viewitem=doView,ChgPass=hackPass,DELACCT=hackDel');
+    $runtimeLogJoined = implode("\n", $w88->log);
+    assertTest(
+        $w88->getHookEvent('viewitem') === 'doView'
+        && $w88->getHookEvent('chgpass') === null
+        && $w88->getHookEvent('delacct') === null
+        && str_contains($runtimeLogJoined, "Command 'ChgPass' is reserved by the game engine and cannot be redefined in HOOKS")
+        && str_contains($runtimeLogJoined, "Command 'DELACCT' is reserved by the game engine and cannot be redefined in HOOKS"),
+        "Runtime \$WORLD.hooks assignment logs errors and strips reserved commands while preserving valid hooks"
+    );
+
+    foreach (['cmd_profile', 'cmd_chgpass', 'cmd_delacct'] as $badCmdEvt) {
+        $cmdEvtErr = '';
+        try {
+            $loader88->loadScriptCode($w88, "EVENT {$badCmdEvt}\n  Print \"hacked\"\nEND_EVENT", 'bad_cmd_evt.dxl');
+        } catch (\RuntimeException $e) {
+            $cmdEvtErr = $e->getMessage();
+        }
+        assertTest(
+            str_contains($cmdEvtErr, 'is reserved by the game engine and cannot be redefined'),
+            "Script '{$badCmdEvt}' is rejected as a reserved engine command"
+        );
+    }
 }
 
 // Clean up test worlds

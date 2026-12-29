@@ -15,6 +15,41 @@ class GameEngine
     public const ENGINE_VERSION = '1.0.0 (PHP) / DimensioneX 7.1.8-compat';
     private const ENGINE_SUFFIX = ' (PHP) / DimensioneX 7.1.8-compat';
 
+    /**
+     * System-reserved engine commands that cannot be redefined by game developers
+     * (via PANEL BUTTON/CMD definitions, GUI HOOKS, $WORLD.hooks, or EVENT cmd_<name>).
+     * Extend this list whenever new protected engine commands are introduced.
+     *
+     * @var array<int, string>
+     */
+    protected const RESERVED_COMMANDS = [
+        'profile',
+        'chgpass',
+        'delacct',
+    ];
+
+    /**
+     * Return the list of system-reserved engine command names (lowercase).
+     *
+     * @return array<int, string>
+     */
+    public static function getReservedCommands(): array
+    {
+        return self::RESERVED_COMMANDS;
+    }
+
+    /**
+     * Check whether a command identifier is reserved by the game engine (case-insensitive).
+     */
+    public static function isReservedCommand(string $cmd): bool
+    {
+        $normalized = strtolower(trim($cmd));
+        if ($normalized === '') {
+            return false;
+        }
+        return in_array($normalized, self::RESERVED_COMMANDS, true);
+    }
+
     /** Replaced automatically by `git archive` / GitHub Release ZIPs via `.gitattributes` export-subst */
     private const ARCHIVE_VERSION = '$Format:%(describe:tags=true)|%D|%h$';
 
@@ -1347,7 +1382,10 @@ class GameEngine
      */
     protected function dispatchHookCommand(World $world, Player $player, string $cmd, array $rawInput): ?array
     {
-        $hookEvent = ($cmd !== '') ? $world->getHookEvent($cmd) : null;
+        if ($cmd === '' || self::isReservedCommand($cmd)) {
+            return null;
+        }
+        $hookEvent = $world->getHookEvent($cmd);
         if ($hookEvent === null) {
             return null;
         }
@@ -1377,25 +1415,27 @@ class GameEngine
         if ($cmd === '') {
             return;
         }
+        $cmdKey = strtolower($cmd);
+        $isReservedCmd = self::isReservedCommand($cmdKey);
         $arg0 = trim($arg0);
         $arg1 = trim($arg1);
 
         // When just 1 parameter is passed, arg0 has to be the argument that gets filled
-        if ($arg0 === '' && $arg1 !== '' && $cmd !== 'say') {
+        if ($arg0 === '' && $arg1 !== '' && $cmdKey !== 'say') {
             $arg0 = $arg1;
             $arg1 = '';
         }
 
         $activePanels = $player->getActivePanels();
         $panel = $activePanels[0] ?? $world->defaultPanel;
-        $isCoreCommand = in_array($cmd, [
+        $isCoreCommand = in_array($cmdKey, [
             'look', 'click', 'go', 'pick', 'drop',
-            'give', 'put', 'insert', 'use', 'use2', 'usewith', 'open', 'close', 'search', 'hide', 'say', 'help', 'save', 'enter', 'exit', 
+            'give', 'put', 'insert', 'use', 'use2', 'usewith', 'open', 'close', 'search', 'hide', 'say', 'help', 'profile', 'save', 'enter', 'exit', 
             'logout', 'rotl', 'rotr', 'rev'
         ], true);
 
         $btn = null;
-        $cmdAllowed = empty($activePanels);
+        $cmdAllowed = empty($activePanels) || in_array($cmdKey, ['chgpass', 'delacct'], true);
         foreach ($activePanels as $ap) {
             if ($btn === null) {
                 $btn = $ap->getButton($cmd);
@@ -1404,10 +1444,10 @@ class GameEngine
                 $cmdAllowed = true;
             }
         }
-        $hasCustomEvent = ($btn !== null && !empty($btn->event)) || isset($world->events["cmd_{$cmd}"]);
-        if ($panel !== null && ($isCoreCommand || $hasCustomEvent || $btn !== null) && !$cmdAllowed) {
+        $hasCustomEvent = !$isReservedCmd && (($btn !== null && !empty($btn->event)) || isset($world->events["cmd_{$cmd}"]));
+        if ($panel !== null && ($isCoreCommand || $hasCustomEvent || (!$isReservedCmd && $btn !== null)) && !$cmdAllowed) {
             $isWorldPanelCustomBtn = false;
-            if (!$isCoreCommand && $btn === null) {
+            if (!$isCoreCommand && !$isReservedCmd && $btn === null) {
                 foreach ($world->panels as $wp) {
                     if ($wp->getButton($cmd) !== null) {
                         $isWorldPanelCustomBtn = true;
@@ -1424,7 +1464,7 @@ class GameEngine
         $currentRoom = $player->getRoom();
         $player->focus = null;
 
-        switch ($cmd) {
+        switch ($cmdKey) {
             case 'look':
             case 'click':
                 $lookTarget = !empty($arg0) ? $arg0 : $arg1;
@@ -1948,6 +1988,26 @@ class GameEngine
                 $player->actExit();
                 break;
 
+            case 'profile':
+                if ($player->container === null) {
+                    break;
+                }
+                $safeProfileInput = $rawInput;
+                if (isset($safeProfileInput['txtBox']) && is_string($safeProfileInput['txtBox'])) {
+                    $safeProfileInput['txtBox'] = self::escapePlayerText($safeProfileInput['txtBox']);
+                }
+                $profileOut = $world->fireEvent('onProfile', $player, $player, null, $safeProfileInput, null);
+                if (is_string($profileOut) && $profileOut !== '') {
+                    $player->display($profileOut);
+                }
+                $player->display($this->renderProfileMockup($player));
+                break;
+
+            case 'chgpass':
+            case 'delacct':
+                // Reserved system commands for password change and account deletion (implementation pending)
+                break;
+
             case 'save':
                 if ($player->container === null) {
                     break;
@@ -2033,6 +2093,39 @@ class GameEngine
                 }
                 break;
         }
+    }
+
+    /**
+     * Render the built-in [Profile Settings] HTML form mockup outputted on #console
+     * by the `profile` command (Change Password and Delete Profile placeholders).
+     */
+    protected function renderProfileMockup(Player $player): string
+    {
+        $safeName     = htmlspecialchars($player->name, ENT_QUOTES, 'UTF-8');
+        $title        = htmlspecialchars(I18n::t('Profile Settings'), ENT_QUOTES, 'UTF-8');
+        $lblAccount   = htmlspecialchars(I18n::t('Account'), ENT_QUOTES, 'UTF-8');
+        $lblChangePwd = htmlspecialchars(I18n::t('Change Password'), ENT_QUOTES, 'UTF-8');
+        $lblCurPwd    = htmlspecialchars(I18n::t('Current password'), ENT_QUOTES, 'UTF-8');
+        $lblNewPwd    = htmlspecialchars(I18n::t('New password'), ENT_QUOTES, 'UTF-8');
+        $lblConfPwd   = htmlspecialchars(I18n::t('Confirm new password'), ENT_QUOTES, 'UTF-8');
+        $lblDelete    = htmlspecialchars(I18n::t('Delete Profile'), ENT_QUOTES, 'UTF-8');
+
+        return '<fieldset class="dimx-profile-box">'
+            . '<legend><font color="yellow">' . $title . '</font></legend> '
+            . '<b>' . $lblAccount . ':</b> ' . $safeName . '<br/>'
+            . '<form class="dimx-profile-form" onsubmit="return false;" style="margin:6px 0 0 0">'
+            . '<div style="margin-bottom:8px">'
+            . '<b>' . $lblChangePwd . '</b><br/>'
+            . '<input type="password" name="current_password" placeholder="' . $lblCurPwd . '" autocomplete="current-password" style="margin:2px 4px 2px 0" disabled /> '
+            . '<input type="password" name="new_password" placeholder="' . $lblNewPwd . '" autocomplete="new-password" style="margin:2px 4px 2px 0" disabled /> '
+            . '<input type="password" name="confirm_password" placeholder="' . $lblConfPwd . '" autocomplete="new-password" style="margin:2px 4px 2px 0" disabled /> '
+            . '<button type="button" class="dimx-btn" disabled>' . $lblChangePwd . '</button>'
+            . '</div> '
+            . '<div style="margin-top:6px;padding-top:6px;border-top:1px solid rgba(255,255,255,0.15)">'
+            . '<button type="button" class="dimx-btn" style="color:#fca5a5" disabled>' . $lblDelete . '</button>'
+            . '</div>'
+            . '</form>'
+            . '</fieldset>';
     }
 
     /**

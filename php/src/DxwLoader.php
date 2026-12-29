@@ -486,16 +486,39 @@ class DxwLoader
                             if ($subDir === 'BUTTON' || $subDir === 'CMD') {
                                 $isGhost = ($subDir === 'CMD');
                                 $rest = trim(substr($subLine, strlen($subTokens[0])));
+                                $subLineNo = $cleanLineNumbers[$i] ?? ($i + 1);
+                                $subFileShort = basename($cleanLineSources[$i] ?? $sourceName);
                                 if (str_contains($rest, ',')) {
-                                    // Full definition: BUTTON id, name, description, event [, eventModel]
+                                    // Full definition: BUTTON id, name [, description [, event [, eventModel]]]
                                     $parts = array_map('trim', str_getcsv($rest));
                                     $btnId = $parts[0] ?? '';
-                                    $caption = $parts[1] ?? $btnId;
-                                    $tooltip = $parts[2] ?? $caption;
+                                    $caption = ($parts[1] ?? '') !== '' ? $parts[1] : $btnId;
+                                    $tooltip = ($parts[2] ?? '') !== '' ? $parts[2] : $caption;
                                     $event = $parts[3] ?? '';
                                     $eventModel = $parts[4] ?? '';
-                                    $icon = null;
 
+                                    if (GameEngine::isReservedCommand($btnId)) {
+                                        $baseBtn = $baseDefault->getButton($btnId);
+                                        if ($baseBtn === null) {
+                                            throw new \RuntimeException(
+                                                "Command '{$btnId}' is reserved by the game engine and cannot be redefined near line {$subLineNo} in {$subFileShort}"
+                                            );
+                                        }
+                                        if ($event !== '' && strcasecmp($event, $baseBtn->event) !== 0) {
+                                            throw new \RuntimeException(
+                                                "Command '{$btnId}' is reserved by the game engine and cannot override event '{$baseBtn->event}' near line {$subLineNo} in {$subFileShort}"
+                                            );
+                                        }
+                                        if ($eventModel !== '' && strcasecmp($eventModel, $baseBtn->eventModel) !== 0) {
+                                            throw new \RuntimeException(
+                                                "Command '{$btnId}' is reserved by the game engine and cannot override event model near line {$subLineNo} in {$subFileShort}"
+                                            );
+                                        }
+                                        $event = $baseBtn->event;
+                                        $eventModel = $baseBtn->eventModel;
+                                    }
+
+                                    $icon = null;
                                     if (preg_match('/\bICON\s+(\S+)/i', $subLine, $icm)) {
                                         $icon = $this->resolveImageUrl($icm[1], $imagesFolder);
                                     }
@@ -506,12 +529,26 @@ class DxwLoader
                                 } else {
                                     // Short definition: id only - copy from parent or base default panel
                                     $btnId = trim($subTokens[1] ?? '');
+                                    $baseReservedBtn = null;
+                                    if (GameEngine::isReservedCommand($btnId)) {
+                                        $baseReservedBtn = $baseDefault->getButton($btnId);
+                                        if ($baseReservedBtn === null) {
+                                            throw new \RuntimeException(
+                                                "Command '{$btnId}' is reserved by the game engine and cannot be defined in a panel near line {$subLineNo} in {$subFileShort}"
+                                            );
+                                        }
+                                    }
                                     $srcBtn = ($parentPanelId !== null ? $world->getPanel($parentPanelId)?->getButton($btnId) : null)
                                         ?? $world->getPanel('default')?->getButton($btnId)
                                         ?? $baseDefault->getButton($btnId);
 
                                     if ($srcBtn !== null) {
                                         $cloned = clone $srcBtn;
+                                        $cloned->type = $isGhost ? Ctrl::TYPE_CMD : Ctrl::TYPE_BUTTON;
+                                        if ($baseReservedBtn !== null) {
+                                            $cloned->event = $baseReservedBtn->event;
+                                            $cloned->eventModel = $baseReservedBtn->eventModel;
+                                        }
                                         if (preg_match('/\bICON\s+(\S+)/i', $subLine, $icm)) {
                                             $cloned->icon = $icm[1];
                                         }
@@ -696,7 +733,19 @@ class DxwLoader
                     } elseif ($directive === 'SHOW' && isset($tokens[1]) && strtoupper($tokens[1]) === 'PROPERTIES') {
                         $world->setProperty('showproperties', trim(substr($line, strlen($tokens[0]) + strlen($tokens[1]) + 1)));
                     } elseif ($directive === 'HOOKS') {
-                        $world->setProperty('hooks', trim(substr($line, strlen($tokens[0]))));
+                        $hooksRaw = trim(substr($line, strlen($tokens[0])));
+                        $hookLineNo = $cleanLineNumbers[$i] ?? ($i + 1);
+                        $hookFileShort = basename($cleanLineSources[$i] ?? $sourceName);
+                        foreach (explode(',', $hooksRaw) as $hookPair) {
+                            $eqPos = strpos($hookPair, '=');
+                            $hookCmd = trim($eqPos !== false ? substr($hookPair, 0, $eqPos) : $hookPair);
+                            if ($hookCmd !== '' && GameEngine::isReservedCommand($hookCmd)) {
+                                throw new \RuntimeException(
+                                    "Command '{$hookCmd}' is reserved by the game engine and cannot be redefined in HOOKS near line {$hookLineNo} in {$hookFileShort}"
+                                );
+                            }
+                        }
+                        $world->setProperty('hooks', $hooksRaw);
                     }
                     $i++;
                     break;
@@ -1198,6 +1247,11 @@ class DxwLoader
         if (ActionsRunner::isBuiltinFunction($eventQual)) {
             throw new \RuntimeException(
                 "Function '{$eventQual}' already exists as a built-in system function near line {$headerLineNo} in {$fileShort}"
+            );
+        }
+        if (!str_contains($eventQual, '.') && preg_match('/^cmd_(.+)$/i', $eventQual, $cmdMatch) && GameEngine::isReservedCommand($cmdMatch[1])) {
+            throw new \RuntimeException(
+                "Command '{$cmdMatch[1]}' is reserved by the game engine and cannot be redefined ('{$eventQual}') near line {$headerLineNo} in {$fileShort}"
             );
         }
         $actionLines = [];

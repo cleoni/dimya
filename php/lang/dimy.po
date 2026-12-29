@@ -1069,3 +1069,39 @@ msgstr ""
 #: php/src/UIhtml.php:183
 msgid "who's there?"
 msgstr ""
+
+#: php/src/Panel.php:119 php/src/Panel.php:137 php/src/UIhtml.php:2236
+msgid "Profile"
+msgstr ""
+
+#: php/src/Panel.php:119 php/src/Panel.php:137
+msgid "Manage player profile"
+msgstr ""
+
+#: php/src/GameEngine.php:2050
+msgid "Profile Settings"
+msgstr ""
+
+#: php/src/GameEngine.php:2051
+msgid "Account"
+msgstr ""
+
+#: php/src/GameEngine.php:2052
+msgid "Change Password"
+msgstr ""
+
+#: php/src/GameEngine.php:2053
+msgid "Current password"
+msgstr ""
+
+#: php/src/GameEngine.php:2054
+msgid "New password"
+msgstr ""
+
+#: php/src/GameEngine.php:2055
+msgid "Confirm new password"
+msgstr ""
+
+#: php/src/GameEngine.php:2056
+msgid "Delete Profile"
+msgstr ""

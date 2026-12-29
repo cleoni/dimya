@@ -12,6 +12,7 @@ This document defines the authoritative command catalog and execution model for 
 | `put` / `insert` command | **Implemented** | Implemented via `Character::actPut`, `GameEngine::executeCommandAction`, `UIhtml` `COMMAND_DEFS` ('OO' model) |
 | `hide` command | **Implemented** | Implemented via `Character::actHide` and `AdvObject::hide()` (`GameEngine::executeCommandAction`, `UIhtml` `COMMAND_DEFS` 'O' model); hides room item in place or drops & hides carried item (firing `onLooseItem` / `onReceiveItem`) |
 | `save` command & `onSave` event | **Implemented** | Fires `onSave($OWNER=$player, $AGENT=$player, $TARGET=$player)`; returning `0` / `false` aborts saving |
+| `profile` command & `onProfile` event | **Implemented (DimY)** | Fires `onProfile($OWNER=$player, $AGENT=$player, $TARGET=null)` (if it returns a non-empty string, prints it on `#console` first) and outputs the built-in `[Profile Settings]` form without altering player location or inventory |
 | `look`: `onLook` cancel / `$TARGET` | **Implemented** | Fires `onLook` with `$TARGET = "explicit"` (via Look command) or `""` (via click); returning `0` / `false` suppresses standard description/items/properties output while preserving any custom `Print`/`Display` from `onLook` |
 | `pick`, `drop`, `give`, `put`, `Move` event chains | **Implemented** | Fire full DimX `objRemove` ➔ `objPlace` event sequence (`onExit`/`onLoose`/`onLooseItem`/`whenDropped` ➔ `onEnter`/`onReceive`/`onReceiveItem`/`whenPicked`) with cancellation and rollback if an event returns `0`/`false` |
 | `onRotate` event | **DimX only - not yet implemented in DimY** | `rotate`/`rotl`/`rotr`/`rev` update facing and refresh scene, but no `onRotate` event fires |
@@ -22,7 +23,7 @@ This document defines the authoritative command catalog and execution model for 
 | `logout` events | **DimY: partial** | Drops carried items (`whenDropped`) and fires `onQuit`, `onExit`, `onLoose`; cancellation not honoured |
 | `Cluster` / clustering | **dropped in DimY** | Intentionally removed |
 | `Dict` / `DictSorted` | **dropped in DimY** | Replaced by native PHP arrays |
-| Core & Custom Commands | **Implemented** | `go`, `look`, `click`, `use`, `use2`/`usewith`, `open`, `close`, `pick`, `drop`, `search`, `hide`, `put`/`insert`, `give`, `say`, `enter`, `exit`, `save`, `login`, `logout`, `popmsg`, `rotl`/`rotr`/`rev`, custom `PANEL` `BUTTON` commands (models `""`, `"O"`, `"T"`, `"OO"`, `"TO"`), `HOOKS`, `onTick`, `Living`, `onStart`, `onNew`, `onHear`, `onSpeechFinish`, `beforeOpen`/`onOpen`/`onClose`, `onSearch`, `onSave`, `onEnter`/`onExit`/`onReceive`/`onLoose`, `onReceiveItem`/`onLooseItem` |
+| Core & Custom Commands | **Implemented** | `go`, `look`, `click`, `use`, `use2`/`usewith`, `open`, `close`, `pick`, `drop`, `search`, `hide`, `put`/`insert`, `give`, `say`, `enter`, `exit`, `profile`, `save`, `login`, `logout`, `popmsg`, `rotl`/`rotr`/`rev`, custom `PANEL` `BUTTON` commands (models `""`, `"O"`, `"T"`, `"OO"`, `"TO"`), `HOOKS`, `onTick`, `Living`, `onStart`, `onNew`, `onHear`, `onSpeechFinish`, `beforeOpen`/`onOpen`/`onClose`, `onSearch`, `onProfile`, `onSave`, `onEnter`/`onExit`/`onReceive`/`onLoose`, `onReceiveItem`/`onLooseItem` |
 
 ---
 
@@ -80,6 +81,7 @@ Every command cycle follows this processing pipeline:
 | **`enter`** | `vehicle` | `board` | Enters a vehicle item | `onEnterVehicle` |
 | **`exit`** | - | `leave`, `disembark` | Disembarks vehicle into the surrounding room | `onExitVehicle` |
 | **`say`** | `text`, `[target]` | - | Speaks aloud to room/world, or directly to a specific person if target provided | `onHear` |
+| **`profile`** | - | - | Displays custom game profile output (via `onProfile`) followed by the built-in `[Profile Settings]` panel on `#console` *(DimensioneY)* | `onProfile` |
 | **`save`** | - | - | Saves current player data (location, inventory, properties, score) | `onSave` |
 | **`popmsg`** | `msgid` | - | Discards/deletes a message from the player's incoming message queue after reading | - |
 | **`login`** | `[password]` | - | Authenticates player and displays initial room snapshot | `onLogin` |
@@ -180,6 +182,15 @@ Every command cycle follows this processing pipeline:
   * If `target` is a player/character name: whispers privately.
   * Speech messages from chat controls (`say`, speech textbox) and script instructions (`Speak`) are delivered directly to the chat messages queue (`#msgs` / `multiplayer.php?view=msgs` / UIjson `'chat'`) and do not pollute the room description / console space.
 * **Events**: Fires `onHear` on each receiving occupant.
+
+### 13b. `profile` *(DimensioneY)*
+* **Intent**: Displays in-game player profile options and built-in account/profile settings on `#console` without modifying player location, inventory, or world state.
+* **Effect**:
+  1. Fires `onProfile` (`$OWNER = $player`, `$AGENT = $player`, `$TARGET = null`).
+  2. `onProfile` may return a `string` or `null` (and/or use `Print` / `Display`). If `onProfile` returns a non-empty string, that string is outputted on `#console` **prior** to the built-in profile settings block.
+  3. Outputs the built-in `[Profile Settings]` form (change password and delete profile controls) on `#console`.
+* **Events**: Fires `onProfile` (not cancellable; return value is optional custom HTML/text string prepended before built-in profile settings).
+* **Reserved System Commands (`GameEngine::RESERVED_COMMANDS`)**: The commands **`profile`**, **`chgpass`** (change password), and **`delacct`** (delete account) are reserved exclusively to the game engine (`protected const RESERVED_COMMANDS` in `GameEngine.php`) and **cannot be redefined** by game developers via `GUI` `HOOKS`, `$WORLD.hooks`, `EVENT cmd_<name>`, or custom `PANEL` `BUTTON`/`CMD` event overrides (`chgpass` and `delacct` cannot be placed in panels at all; `BUTTON profile` may optionally customize its caption, tooltip, and `ICON`/`IMAGE`—e.g. `BUTTON profile,"Info","Profilo"`—without overriding `onProfile`). Attempting to redefine a reserved command in a `.dxw` / `.dxl` file triggers an error in `debug.log` during game loading.
 
 ### 14. `save`
 * **Intent**: Saves current player data to the database without leaving the game.
@@ -301,6 +312,7 @@ Whenever an event fires (e.g. `onLook`, `onUseWith`, `onEnter`, `whenPicked`, `L
 | `onLoose` | Container losing character | Character causing move | Destination Link or object | Yes | Returning `0` / `false` aborts departure |
 | `onReceiveItem`| Container receiving item | Character causing move | Item being received | Yes | Triggers right after `whenPicked` |
 | `onLooseItem` | Container losing item | Character causing move | Item being lost | Yes | Returning `0` / `false` cancels pickup/loss |
+| `onProfile` | Player viewing profile | Player | `null` | No | *(DimensioneY)* Returns `string` or `null`; if non-empty string, outputted on `#console` prior to built-in `[Profile Settings]` form |
 | `onSave` | Player saving | Player | Player (if Save) or `""` (if exit) | Yes | Returning `0` / `false` aborts save operation |
 | `onSearch` | Item to be found | Character searching | Unused | Yes | Returning `0` / `false` leaves item hidden |
 | `Living` | Character evaluated | Same character | Same character | Yes | Evaluated each tick; returning `0` / `false` causes NPC death |

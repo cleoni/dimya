@@ -116,6 +116,7 @@ class Panel
         $panel->addButton(new Ctrl('txtBox', Ctrl::TYPE_TEXTBOX, '', 'Enter speech or action...'));
         $panel->addButton(new Ctrl('say', Ctrl::TYPE_BUTTON, 'Say', 'Speak to characters in the room', 'onSay', null, 'TO'));
         $panel->addButton(new Ctrl('help', Ctrl::TYPE_BUTTON, 'Help', 'Show help instructions', '', null, ''));
+        $panel->addButton(new Ctrl('profile', Ctrl::TYPE_BUTTON, 'Profile', 'Manage player profile', 'onProfile', null, ''));
         $panel->addButton(new Ctrl('save', Ctrl::TYPE_BUTTON, 'Save', 'Save current player data', 'onSave', null, 'T'));
         $panel->addButton(new Ctrl('logout', Ctrl::TYPE_BUTTON, 'Disconnect', 'Logout from the world', 'onQuit', null, ''));
         return $panel;
@@ -123,7 +124,7 @@ class Panel
 
     /**
      * Factory to generate the DimensioneX prebuilt 'chat' command panel.
-     * Allows Look, Click, Use, speech box (txtBox), Say, Save, and Disconnect (logout) commands.
+     * Allows Look, Click, Use, speech box (txtBox), Say, Profile, Save, and Disconnect (logout) commands.
      */
     public static function createChatPanel(): self
     {
@@ -133,6 +134,7 @@ class Panel
         $panel->addButton(new Ctrl('use', Ctrl::TYPE_BUTTON, 'Use', 'Use an item or activate mechanism', 'onUse', null, 'O'));
         $panel->addButton(new Ctrl('txtBox', Ctrl::TYPE_TEXTBOX, '', 'Enter speech...'));
         $panel->addButton(new Ctrl('say', Ctrl::TYPE_BUTTON, 'Say', 'Speak to characters in the room', 'onSay', null, 'TO'));
+        $panel->addButton(new Ctrl('profile', Ctrl::TYPE_BUTTON, 'Profile', 'Manage player profile', 'onProfile', null, ''));
         $panel->addButton(new Ctrl('save', Ctrl::TYPE_BUTTON, 'Save', 'Save current player data', 'onSave', null, 'T'));
         $panel->addButton(new Ctrl('logout', Ctrl::TYPE_BUTTON, 'Disconnect', 'Logout from the world', 'onQuit', null, ''));
         return $panel;
