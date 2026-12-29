@@ -931,6 +931,59 @@ class GameEngine
     }
 
     /**
+     * Check whether a Player instance is actively connected and placed in the given World.
+     */
+    public function isPlayerConnected(World $world, ?Player $player): bool
+    {
+        if (!$player instanceof Player || !empty($player->isDead) || $player->container === null) {
+            return false;
+        }
+        if ($player->id === '' || !isset($world->players[$player->id])) {
+            return false;
+        }
+        return $world->players[$player->id] === $player;
+    }
+
+    /**
+     * Locate an already-connected Player in $world for commands that require an active connection
+     * (such as `chgpass` and `delacct`), without spawning a new player instance.
+     */
+    protected function resolveAlreadyConnectedPlayer(
+        World $world,
+        string $playerName,
+        ?int $numericId,
+        bool $isBot,
+        bool &$isNewLogin,
+        ?string $existingEngineId
+    ): ?Player {
+        $existingConnected = null;
+        if (!$isNewLogin) {
+            if (!empty($existingEngineId)) {
+                $existingConnected = $world->getPlayer($existingEngineId);
+            }
+            if ($existingConnected === null) {
+                $existingConnected = $world->getPlayerByName($playerName);
+            }
+            if ($existingConnected === null && $numericId !== null && $numericId > 0) {
+                $cand = $world->getPlayerByNumericId($numericId);
+                if ($cand !== null && strcasecmp(trim($cand->name), trim($playerName)) === 0) {
+                    $existingConnected = $cand;
+                }
+            }
+        } elseif ($isBot) {
+            // Cookie-less bots re-authenticate per request ($isNewLogin=true in multiplayer.php);
+            // allow only if this bot is already actively connected in $world->players.
+            $cand = $world->getPlayerByName($playerName);
+            if ($cand !== null && ($numericId === null || (int)$cand->numericId === (int)$numericId)) {
+                $existingConnected = $cand;
+                $isNewLogin = false;
+            }
+        }
+
+        return $this->isPlayerConnected($world, $existingConnected) ? $existingConnected : null;
+    }
+
+    /**
      * Process an incoming player command inside the concurrency critical section.
      *
      * @param string $playerName Unique player name / ID
@@ -984,7 +1037,11 @@ class GameEngine
         $lockError       = false;
         $loggedOut       = in_array($cmd, ['logout'], true);
         $isDead          = false;
+        $accountDeleted  = false;
         $wasReset        = false;
+        $isSensitiveCmd  = in_array($cmd, ['chgpass', 'delacct'], true);
+        $outArg0         = ($isSensitiveCmd && $arg0 !== '') ? '***' : $arg0;
+        $outArg1         = ($isSensitiveCmd && $arg1 !== '') ? '***' : $arg1;
 
         // Concurrency-controlled execution via WorldLock (MySQL GET_LOCK)
         if ($this->pdo !== null && $this->lock !== null) {
@@ -992,6 +1049,20 @@ class GameEngine
                 $playerName, $cmd, $arg0, $arg1, $ui, $loggedOut, $numericId, $isBot, $isNewLogin, $existingEngineId, $skinId, $sounds, $music, $view, $rawInput
             ): array {
                 $world = $this->loadOrSeedWorld(true);
+
+                if (in_array($cmd, ['chgpass', 'delacct'], true)) {
+                    $alreadyConnected = $this->resolveAlreadyConnectedPlayer($world, $playerName, $numericId, $isBot, $isNewLogin, $existingEngineId);
+                    if ($alreadyConnected === null) {
+                        $dateStr = date('Y-m-d H:i:s');
+                        $this->log("{$dateStr} USER: {$playerName} | COMMAND: {$cmd}(,) | VIEW: {$view} | ROOM: | STATUS: DISCONNECTED (REFUSAL: player not connected)");
+                        $this->pm->saveWorld($world);
+                        return [
+                            'world'       => $world,
+                            'player'      => null,
+                            'login_error' => I18n::t('You must be connected to manage your account.'),
+                        ];
+                    }
+                }
 
                 if ($isNewLogin) {
                     $isNpcCollision = false;
@@ -1073,9 +1144,9 @@ class GameEngine
                 $room       = $player->getRoom();
                 $roomStr    = ($room !== null) ? ($room->name . ' (' . $room->id . ')') : '';
                 $status     = ($player !== null && !$loggedOut) ? 'CONNECTED' : 'DISCONNECTED';
-                $isChgPassCmd = (strcasecmp((string)$cmd, 'chgpass') === 0);
-                $logArg0    = ($isChgPassCmd && $arg0 !== '') ? '***' : $arg0;
-                $logArg1    = ($isChgPassCmd && $arg1 !== '') ? '***' : $arg1;
+                $isSensLog  = in_array(strtolower((string)$cmd), ['chgpass', 'delacct'], true);
+                $logArg0    = ($isSensLog && $arg0 !== '') ? '***' : $arg0;
+                $logArg1    = ($isSensLog && $arg1 !== '') ? '***' : $arg1;
                 $commandStr = $cmd . '(' . $logArg0 . ',' . $logArg1 . ')';
                 $dateStr    = date('Y-m-d H:i:s');
                 $this->log("{$dateStr} USER: {$userStr} | COMMAND: {$commandStr} | VIEW: {$view} | ROOM: {$roomStr} | STATUS: {$status}");
@@ -1086,6 +1157,11 @@ class GameEngine
                 }
 
                 $this->executeCommandAction($world, $player, $cmd, $arg0, $arg1, $view, $rawInput);
+
+                $accountDeleted = !empty($player->accountDeleted);
+                if ($accountDeleted) {
+                    $loggedOut = true;
+                }
 
                 // Advance world clock tick
                 $world->tick();
@@ -1137,6 +1213,7 @@ class GameEngine
                     'new_messages'     => $hasNewMsgs,
                     'commands'         => $cmdsToDeliver,
                     'logged_out'       => $loggedOut,
+                    'account_deleted'  => $accountDeleted,
                     'is_dead'          => $isDead,
                     'reset'            => $wasReset,
                 ];
@@ -1179,10 +1256,10 @@ class GameEngine
                         'login_error'      => $result['login_error'],
                         'success'          => false,
                         'cmd'              => $cmd,
-                        'arg0'             => $arg0,
-                        'arg1'             => $arg1,
-                        'param'            => $arg0,
-                        'target'           => $arg1,
+                        'arg0'             => $outArg0,
+                        'arg1'             => $outArg1,
+                        'param'            => $outArg0,
+                        'target'           => $outArg1,
                         'storageLabel'     => $storageLabel,
                         'worldId'          => $this->worldId,
                         'status'           => 'login_required',
@@ -1200,12 +1277,46 @@ class GameEngine
                 $hasNewMsgs      = (bool)($result['new_messages'] ?? false);
                 $pendingCommands = (string)($result['commands'] ?? '');
                 $loggedOut       = $result['logged_out'] ?? $loggedOut;
+                $accountDeleted  = (bool)($result['account_deleted'] ?? false);
                 $isDead          = (bool)($result['is_dead'] ?? false);
                 $wasReset        = (bool)($result['reset'] ?? false);
             }
         } else {
             // Graceful degradation when DB is offline (session / memory fallback)
             $world  = $this->loadOrSeedWorld(true);
+
+            if (in_array($cmd, ['chgpass', 'delacct'], true)) {
+                $alreadyConnected = $this->resolveAlreadyConnectedPlayer($world, $playerName, $numericId, $isBot, $isNewLogin, $existingEngineId);
+                if ($alreadyConnected === null) {
+                    $dateStr = date('Y-m-d H:i:s');
+                    $this->log("{$dateStr} USER: {$playerName} | COMMAND: {$cmd}(,) | VIEW: {$view} | ROOM: | STATUS: DISCONNECTED (REFUSAL: player not connected)");
+                    $this->pm->saveWorld($world);
+                    $storageLabel = $this->pm->checkConnection()['type'];
+                    return [
+                        'world'            => $world,
+                        'player'           => null,
+                        'room'             => null,
+                        'messages'         => [],
+                        'chat'             => [],
+                        'sound'            => null,
+                        'background_music' => null,
+                        'new_messages'     => false,
+                        'commands'         => '',
+                        'lockError'        => false,
+                        'login_error'      => I18n::t('You must be connected to manage your account.'),
+                        'success'          => false,
+                        'cmd'              => $cmd,
+                        'arg0'             => $outArg0,
+                        'arg1'             => $outArg1,
+                        'param'            => $outArg0,
+                        'target'           => $outArg1,
+                        'storageLabel'     => $storageLabel,
+                        'worldId'          => $this->worldId,
+                        'status'           => 'login_required',
+                        'error'            => I18n::t('You must be connected to manage your account.'),
+                    ];
+                }
+            }
 
             if ($isNewLogin) {
                 $isNpcCollision = false;
@@ -1298,9 +1409,9 @@ class GameEngine
                 $room       = $player->getRoom();
                 $roomStr    = ($room !== null) ? ($room->name . ' (' . $room->id . ')') : '';
                 $status     = ($player !== null && !$loggedOut) ? 'CONNECTED' : 'DISCONNECTED';
-                $isChgPassCmd = (strcasecmp((string)$cmd, 'chgpass') === 0);
-                $logArg0    = ($isChgPassCmd && $arg0 !== '') ? '***' : $arg0;
-                $logArg1    = ($isChgPassCmd && $arg1 !== '') ? '***' : $arg1;
+                $isSensLog  = in_array(strtolower((string)$cmd), ['chgpass', 'delacct'], true);
+                $logArg0    = ($isSensLog && $arg0 !== '') ? '***' : $arg0;
+                $logArg1    = ($isSensLog && $arg1 !== '') ? '***' : $arg1;
                 $commandStr = $cmd . '(' . $logArg0 . ',' . $logArg1 . ')';
                 $dateStr    = date('Y-m-d H:i:s');
                 $this->log("{$dateStr} USER: {$userStr} | COMMAND: {$commandStr} | VIEW: {$view} | ROOM: {$roomStr} | STATUS: {$status}");
@@ -1311,6 +1422,11 @@ class GameEngine
                 }
 
                 $this->executeCommandAction($world, $player, $cmd, $arg0, $arg1, $view, $rawInput);
+
+                $accountDeleted = !empty($player->accountDeleted);
+                if ($accountDeleted) {
+                    $loggedOut = true;
+                }
 
                 $world->tick();
 
@@ -1364,10 +1480,6 @@ class GameEngine
         // Messages box (Cell C) displays the player's 10 most recent incoming messages only (arrival order)
         $chatMessages = $player ? $player->getMessages() : [];
 
-        $isChgPassOut = (strcasecmp((string)$cmd, 'chgpass') === 0);
-        $outArg0 = ($isChgPassOut && $arg0 !== '') ? '***' : $arg0;
-        $outArg1 = ($isChgPassOut && $arg1 !== '') ? '***' : $arg1;
-
         return [
             'world'            => $world,
             'player'           => $player,
@@ -1388,6 +1500,7 @@ class GameEngine
             'worldId'          => $this->worldId,
             'msgRefreshRate'   => $msgRefreshRate,
             'logged_out'       => $loggedOut,
+            'account_deleted'  => $accountDeleted,
             'is_dead'          => $isDead,
             'reset'            => $wasReset,
         ];
@@ -2020,7 +2133,8 @@ class GameEngine
                 break;
 
             case 'chgpass':
-                if ($player->container === null) {
+                if (!$this->isPlayerConnected($world, $player)) {
+                    $player->display('<span style="color:#f87171">' . htmlspecialchars(I18n::t('You must be connected to manage your account.'), ENT_QUOTES, 'UTF-8') . '</span>');
                     break;
                 }
                 $curPass  = trim((string)($rawInput['current_password'] ?? $arg0));
@@ -2057,7 +2171,54 @@ class GameEngine
                 break;
 
             case 'delacct':
-                // Reserved system command for account deletion (implementation pending)
+                if (!$this->isPlayerConnected($world, $player)) {
+                    $player->display('<span style="color:#f87171">' . htmlspecialchars(I18n::t('You must be connected to manage your account.'), ENT_QUOTES, 'UTF-8') . '</span>');
+                    break;
+                }
+                $curPassDel = trim((string)($rawInput['current_password'] ?? $arg0));
+                if ($curPassDel === '') {
+                    $player->display('<span style="color:#f87171">' . htmlspecialchars(I18n::t('Current password must be provided in the profile form.'), ENT_QUOTES, 'UTF-8') . '</span>');
+                    $player->display($this->renderProfileMockup($player));
+                    break;
+                }
+
+                $verRes = $this->pm->verifyPlayerPassword($world->id, $player->name, $curPassDel, $player->numericId);
+                if (empty($verRes['success'])) {
+                    $errMsg = (string)($verRes['error'] ?? I18n::t('Current password is incorrect.'));
+                    $player->display('<span style="color:#f87171">' . htmlspecialchars($errMsg, ENT_QUOTES, 'UTF-8') . '</span>');
+                    $player->display($this->renderProfileMockup($player));
+                    break;
+                }
+
+                // Execute game-level cleanup hook if defined before removing player & persistence records
+                if ($world->getEvent("{$player->id}.onDeleteAccount") !== null || $world->getEvent('onDeleteAccount') !== null) {
+                    $safeDelInput = $rawInput;
+                    if (isset($safeDelInput['txtBox']) && is_string($safeDelInput['txtBox'])) {
+                        $safeDelInput['txtBox'] = self::escapePlayerText($safeDelInput['txtBox']);
+                    }
+                    unset($safeDelInput['current_password'], $safeDelInput['new_password'], $safeDelInput['confirm_password']);
+                    $world->fireEvent('onDeleteAccount', $player, $player, null, $safeDelInput);
+                }
+
+                // Drop carried items into current room/container and disconnect player from world
+                $world->forceDropCharacterItems($player);
+                if ($currentRoom !== null) {
+                    foreach ($currentRoom->getOccupants() as $occ) {
+                        if ($occ !== $player) {
+                            $occ->display(I18n::t("<b>%s</b> has left the game.", $player->name));
+                        }
+                    }
+                    $world->fireEvent('onExit', $player, $player, null);
+                    $world->fireEvent('onLoose', $currentRoom, $player, $player);
+                }
+                $world->removePlayer($player);
+
+                // Delete engine persistence records (dimx_players / player_*.json, dimx_commands / cmd_*.txt)
+                $resolvedNumericId = isset($verRes['numeric_id']) ? (int)$verRes['numeric_id'] : $player->numericId;
+                $this->pm->deletePlayerAccount($world->id, $player->name, $resolvedNumericId, $player->id);
+
+                $player->accountDeleted = true;
+                $player->display(I18n::t('Your account "%s" has been deleted.', $player->name));
                 break;
 
             case 'save':
@@ -2149,7 +2310,7 @@ class GameEngine
 
     /**
      * Render the built-in [Profile Settings] HTML form outputted on #console
-     * by the `profile` command (live Change Password form submitting `chgpass` + Delete Profile placeholder).
+     * by the `profile` command (Change Password -> `chgpass` and Delete Profile -> `delacct`).
      */
     protected function renderProfileMockup(Player $player): string
     {
@@ -2162,26 +2323,38 @@ class GameEngine
         $lblNewPwd    = htmlspecialchars(I18n::t('New password'), ENT_QUOTES, 'UTF-8');
         $lblConfPwd   = htmlspecialchars(I18n::t('Confirm new password'), ENT_QUOTES, 'UTF-8');
         $lblDelete    = htmlspecialchars(I18n::t('Delete Profile'), ENT_QUOTES, 'UTF-8');
+        $confirmMsgJs = json_encode(
+            I18n::t('Your account cannot be recovered after deletion. Are you sure?'),
+            JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP | JSON_UNESCAPED_UNICODE
+        );
+        $delOnclick   = htmlspecialchars(
+            "if(!window.confirm({$confirmMsgJs})){return false;}this.form.cmd.value='delacct';",
+            ENT_QUOTES,
+            'UTF-8'
+        );
 
         return '<fieldset class="dimx-profile-box">'
             . '<legend><font color="yellow">' . $title . '</font></legend> '
             . '<b>' . $lblAccount . ':</b> ' . $safeName . '<br/>'
             . '<form id="form_chgpass" class="dimx-profile-form" method="POST" action="' . $actionUrl . '"'
-            . ' onsubmit="if(typeof window.fetch===\'function\'&amp;&amp;typeof sendCmd===\'function\'){sendCmd(\'chgpass\',\'\',\'\',this);return false;}"'
+            . ' onsubmit="var c=(this.cmd&amp;&amp;this.cmd.value)||\'chgpass\';if(typeof window.fetch===\'function\'&amp;&amp;typeof sendCmd===\'function\'){sendCmd(c,\'\',\'\',this);return false;}"'
             . ' style="margin:6px 0 0 0">'
             . '<input type="hidden" name="view" value="scene" />'
             . '<input type="hidden" name="cmd" value="chgpass" />'
             . '<div style="margin-bottom:8px">'
+            . '<b>' . $lblCurPwd . ':</b><br/>'
+            . '<input type="password" name="current_password" placeholder="' . $lblCurPwd . '" autocomplete="current-password" style="margin:2px 4px 2px 0" />'
+            . '</div> '
+            . '<div style="margin-bottom:8px">'
             . '<b>' . $lblChangePwd . '</b><br/>'
-            . '<input type="password" name="current_password" placeholder="' . $lblCurPwd . '" autocomplete="current-password" required style="margin:2px 4px 2px 0" /> '
-            . '<input type="password" name="new_password" placeholder="' . $lblNewPwd . '" autocomplete="new-password" required style="margin:2px 4px 2px 0" /> '
-            . '<input type="password" name="confirm_password" placeholder="' . $lblConfPwd . '" autocomplete="new-password" required style="margin:2px 4px 2px 0" /> '
-            . '<button type="submit" class="dimx-btn" id="btn_chgpass" data-cmd="chgpass">' . $lblChangePwd . '</button>'
-            . '</div>'
-            . '</form> '
+            . '<input type="password" name="new_password" placeholder="' . $lblNewPwd . '" autocomplete="new-password" style="margin:2px 4px 2px 0" /> '
+            . '<input type="password" name="confirm_password" placeholder="' . $lblConfPwd . '" autocomplete="new-password" style="margin:2px 4px 2px 0" /> '
+            . '<button type="submit" class="dimx-btn" id="btn_chgpass" data-cmd="chgpass" onclick="this.form.cmd.value=\'chgpass\';">' . $lblChangePwd . '</button>'
+            . '</div> '
             . '<div style="margin-top:6px;padding-top:6px;border-top:1px solid rgba(255,255,255,0.15)">'
-            . '<button type="button" class="dimx-btn" style="color:#fca5a5" disabled>' . $lblDelete . '</button>'
+            . '<button type="submit" class="dimx-btn" id="btn_delacct" data-cmd="delacct" style="color:#fca5a5" onclick="' . $delOnclick . '">' . $lblDelete . '</button>'
             . '</div>'
+            . '</form>'
             . '</fieldset>';
     }
 

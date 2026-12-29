@@ -10825,18 +10825,22 @@ SB, 'inline_onprofile_empty.dxl');
     $gemPass->move($pPass);
     $pPass->drainConsole();
 
-    // 7a. Profile form HTML passes cmd=chgpass and active password inputs
+    // 7a. Profile form HTML passes cmd=chgpass / cmd=delacct, confirmation dialog, and active password inputs
     $engPass->executeCommandAction($wPass, $pPass, 'profile', '', '');
     $profFormHtml = implode("\n", $pPass->drainConsole());
+    $profFormDecoded = html_entity_decode($profFormHtml, ENT_QUOTES, 'UTF-8');
     assertTest(
         str_contains($profFormHtml, 'id="form_chgpass"')
         && str_contains($profFormHtml, 'name="cmd" value="chgpass"')
-        && str_contains($profFormHtml, 'sendCmd(\'chgpass\',\'\',\'\',this)')
+        && str_contains($profFormHtml, 'sendCmd(c,\'\',\'\',this)')
         && str_contains($profFormHtml, 'name="current_password"')
         && str_contains($profFormHtml, 'name="new_password"')
         && str_contains($profFormHtml, 'name="confirm_password"')
-        && str_contains($profFormHtml, 'id="btn_chgpass"'),
-        "Profile form renders live #form_chgpass posting cmd=chgpass along with current_password, new_password, and confirm_password"
+        && str_contains($profFormHtml, 'id="btn_chgpass"')
+        && str_contains($profFormHtml, 'id="btn_delacct"')
+        && str_contains($profFormDecoded, 'Your account cannot be recovered after deletion. Are you sure?')
+        && str_contains($profFormDecoded, "this.form.cmd.value='delacct'"),
+        "Profile form renders live #form_chgpass with chgpass and delacct buttons plus confirmation prompt"
     );
 
     // 7b. Missing fields rejected and form re-displayed
@@ -10947,6 +10951,196 @@ SB, 'inline_onprofile_empty.dxl');
         && $resApiChg['arg1'] === '***'
         && !empty($pmPass->authenticateOrCreatePlayer('w88_chgpass', 'CrisPass', 'ApiSecret789')['success']),
         "API arg0/arg1 chgpass updates password while masking plaintext secrets in debug logs and response payload"
+    );
+
+    // 8. Connection requirement for both 'chgpass' and 'delacct' + Delete Profile ('delacct') & EVENT onDeleteAccount
+    // 8a. Disconnected / cold login-request ($isNewLogin=true) cannot execute chgpass or delacct
+    $resColdChg = $engPass->processCommand(
+        'CrisPass',
+        'chgpass',
+        'ApiSecret789',
+        'HackedPass',
+        null,
+        (int)($authInit['numeric_id'] ?? 1),
+        false,
+        true,
+        null
+    );
+    $resColdDel = $engPass->processCommand(
+        'CrisPass',
+        'delacct',
+        'ApiSecret789',
+        '',
+        null,
+        (int)($authInit['numeric_id'] ?? 1),
+        false,
+        true,
+        null
+    );
+    assertTest(
+        !empty($resColdChg['login_error'])
+        && str_contains((string)$resColdChg['login_error'], 'You must be connected to manage your account.')
+        && !empty($resColdDel['login_error'])
+        && str_contains((string)$resColdDel['login_error'], 'You must be connected to manage your account.')
+        && !empty($pmPass->authenticateOrCreatePlayer('w88_chgpass', 'CrisPass', 'ApiSecret789')['success']),
+        "Cold/unconnected requests for 'chgpass' and 'delacct' are refused without altering or deleting the account"
+    );
+
+    // 8b. Pruned / disconnected session (player no longer in $world->players) cannot execute chgpass or delacct
+    $wDisconn = $engPass->loadOrSeedWorld(false);
+    $liveCris = $wDisconn->getPlayerByName('CrisPass');
+    if ($liveCris !== null) {
+        $wDisconn->removePlayer($liveCris);
+        $pmPass->saveWorld($wDisconn);
+    }
+    $resStaleChg = $engPass->processCommand('CrisPass', 'chgpass', 'ApiSecret789', 'ShouldFail', null, (int)($authInit['numeric_id'] ?? 1), false, false, 'p_stale_id');
+    $resStaleDel = $engPass->processCommand('CrisPass', 'delacct', 'ApiSecret789', '', null, (int)($authInit['numeric_id'] ?? 1), false, false, 'p_stale_id');
+    $wAfterStale = $engPass->loadOrSeedWorld(false);
+    assertTest(
+        !empty($resStaleChg['login_error'])
+        && !empty($resStaleDel['login_error'])
+        && $wAfterStale->getPlayerByName('CrisPass') === null
+        && !empty($pmPass->authenticateOrCreatePlayer('w88_chgpass', 'CrisPass', 'ApiSecret789')['success']),
+        "Disconnected/pruned session cannot execute 'chgpass' or 'delacct' and is not silently respawned into the world"
+    );
+
+    // Reconnect CrisPass cleanly to test delacct flow
+    $wDel = $engPass->loadOrSeedWorld(false);
+    $pDel = $engPass->ensurePlayer($wDel, 'CrisPass', null, (int)($authInit['numeric_id'] ?? 1), false, true);
+    $roomDel = $pDel->getRoom();
+    $crownDel = new \Dimx\Item($wDel, 'Crown', 'crown_del', 'Royal crown.');
+    $wDel->addItem($crownDel);
+    $crownDel->move($pDel);
+
+    $bystanderDel = new \Dimx\Player($wDel, 'Witness', 'p_witness88');
+    $wDel->addPlayer($bystanderDel);
+    if ($roomDel !== null) {
+        $bystanderDel->move($roomDel);
+    }
+    $bystanderDel->drainConsole();
+    $pDel->drainConsole();
+
+    // Seed game-managed setting + queued engine command + EVENT onDeleteAccount cleanup script
+    $pmPass->saveSetting('w88_chgpass', 'CrisPass_bank', '5000');
+    $pmPass->queueCommand('w88_chgpass', 'CrisPass', 'refresh!scene');
+    $loader88->loadScriptCode($wDel, <<<'SB'
+EVENT onDeleteAccount
+    Dim tNull = "no"
+    If $TARGET = null
+        tNull = "yes"
+    End_If
+    $WORLD.deletedAudit = $OWNER.name & "|" & $AGENT.name & "|" & tNull
+    SaveSetting $OWNER.name & "_bank", ""
+END_EVENT
+SB, 'inline_ondeleteaccount.dxl');
+    $pmPass->saveWorld($wDel);
+
+    // 8c. delacct without current_password writes required notice on console and keeps account intact
+    $resDelNoPass = $engPass->processCommand(
+        'CrisPass',
+        'delacct',
+        '',
+        '',
+        null,
+        (int)($authInit['numeric_id'] ?? 1),
+        false,
+        false,
+        $pDel->id,
+        null,
+        null,
+        null,
+        'scene',
+        ['cmd' => 'delacct', 'current_password' => '']
+    );
+    $delNoPassMsgs = implode("\n", $resDelNoPass['messages'] ?? []);
+    assertTest(
+        empty($resDelNoPass['logged_out'])
+        && empty($resDelNoPass['account_deleted'])
+        && str_contains($delNoPassMsgs, 'Current password must be provided in the profile form.')
+        && str_contains($delNoPassMsgs, 'id="form_chgpass"'),
+        "delacct with missing current_password writes response on #console and keeps player connected"
+    );
+
+    // 8d. delacct with wrong current_password writes error on console and does NOT fire onDeleteAccount or delete account
+    $resDelBadPass = $engPass->processCommand(
+        'CrisPass',
+        'delacct',
+        '',
+        '',
+        null,
+        (int)($authInit['numeric_id'] ?? 1),
+        false,
+        false,
+        $pDel->id,
+        null,
+        null,
+        null,
+        'scene',
+        ['cmd' => 'delacct', 'current_password' => 'WrongPass999']
+    );
+    $delBadPassMsgs = implode("\n", $resDelBadPass['messages'] ?? []);
+    assertTest(
+        empty($resDelBadPass['logged_out'])
+        && str_contains($delBadPassMsgs, 'Current password is incorrect.')
+        && $resDelBadPass['world']->getProperty('deletedAudit') === null
+        && $pmPass->getSetting('w88_chgpass', 'CrisPass_bank') === '5000',
+        "delacct with wrong current_password writes error on #console without firing onDeleteAccount or deleting account"
+    );
+
+    // 8e. Valid delacct fires onDeleteAccount, drops carried items to room, removes player & engine persistence records, and masks password
+    $engPass->capturedLogs = [];
+    $resDelOk = $engPass->processCommand(
+        'CrisPass',
+        'delacct',
+        'ApiSecret789',
+        '',
+        null,
+        (int)($authInit['numeric_id'] ?? 1),
+        false,
+        false,
+        $pDel->id,
+        null,
+        null,
+        null,
+        'scene',
+        ['cmd' => 'delacct', 'current_password' => 'ApiSecret789']
+    );
+    $wAfterDel = $resDelOk['world'];
+    $delLogsJoined = implode("\n", $engPass->capturedLogs);
+    assertTest(
+        !empty($resDelOk['logged_out'])
+        && !empty($resDelOk['account_deleted'])
+        && $wAfterDel->getPlayerByName('CrisPass') === null
+        && $wAfterDel->getProperty('deletedAudit') === 'CrisPass|CrisPass|yes'
+        && (string)$pmPass->getSetting('w88_chgpass', 'CrisPass_bank', '') === '',
+        "Valid delacct fires EVENT onDeleteAccount (\$OWNER=player, \$AGENT=player, \$TARGET=null), removes player from world, and sets logged_out & account_deleted"
+    );
+    $roomAfterDel = $wAfterDel->getRoom($roomDel?->id ?? '');
+    assertTest(
+        $roomAfterDel !== null && isset($roomAfterDel->contents['crown_del']),
+        "Valid delacct force-drops carried items into the player's current room"
+    );
+    $playerFilesRemaining = glob($tmpPassDir . DIRECTORY_SEPARATOR . 'player_w88_chgpass_*.json') ?: [];
+    $crisCmdFileExists    = file_exists($tmpPassDir . DIRECTORY_SEPARATOR . 'cmd_w88_chgpass_CrisPass.txt');
+    assertTest(
+        empty($playerFilesRemaining)
+        && !$crisCmdFileExists
+        && $pmPass->drainCommands('w88_chgpass', 'CrisPass') === ''
+        && !str_contains($delLogsJoined, 'ApiSecret789')
+        && $resDelOk['arg0'] === '***',
+        "Valid delacct removes player account & queued commands from engine persistence and masks password in logs"
+    );
+
+    // UIhtml renders standalone Account Deleted confirmation screen
+    $uiDelHtml = new \Dimx\UIhtml($resDelOk['player']);
+    ob_start();
+    $uiDelHtml->render($resDelOk);
+    $delScreenHtml = ob_get_clean();
+    assertTest(
+        str_contains($delScreenHtml, 'Account Deleted')
+        && str_contains($delScreenHtml, 'CrisPass')
+        && !str_contains($delScreenHtml, 'id="scene"'),
+        "UIhtml renders standalone Account Deleted screen on delacct completion"
     );
 
     foreach (glob($tmpPassDir . DIRECTORY_SEPARATOR . '*') ?: [] as $f) {

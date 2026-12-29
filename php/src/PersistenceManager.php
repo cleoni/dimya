@@ -1061,23 +1061,19 @@ class PersistenceManager
     }
 
     /**
-     * Verify a player's current password and update it to a new bcrypt-hashed password.
+     * Verify a player's current password against stored persistence (MySQL or file fallback).
      *
-     * @return array{success: bool, error?: string, code?: string, password_hash?: string, numeric_id?: int}
+     * @return array{success: bool, error?: string, code?: string, numeric_id?: int}
      */
-    public function changePlayerPassword(
+    public function verifyPlayerPassword(
         string $worldId,
         string $playerName,
         string $currentPassword,
-        string $newPassword,
         ?int $numericId = null
     ): array {
         $playerName = trim($playerName);
         if ($playerName === '') {
             return ['success' => false, 'error' => I18n::t('Player nickname cannot be empty.'), 'code' => 'empty_username'];
-        }
-        if ($newPassword === '') {
-            return ['success' => false, 'error' => I18n::t('New password cannot be empty.'), 'code' => 'empty_password'];
         }
 
         if ($this->isConnected()) {
@@ -1124,17 +1120,12 @@ class PersistenceManager
                     ];
                 }
 
-                $newHash = password_hash($newPassword, PASSWORD_DEFAULT);
-                $upStmt = $this->pdo->prepare("UPDATE dimx_players SET password = :p WHERE id = :id");
-                $upStmt->execute([':p' => $newHash, ':id' => (int)$row['id']]);
-
                 return [
-                    'success'       => true,
-                    'password_hash' => $newHash,
-                    'numeric_id'    => (int)$row['id'],
+                    'success'    => true,
+                    'numeric_id' => (int)$row['id'],
                 ];
             } catch (PDOException $e) {
-                error_log("PersistenceManager::changePlayerPassword DB error: " . $e->getMessage());
+                error_log("PersistenceManager::verifyPlayerPassword DB error: " . $e->getMessage());
                 return ['success' => false, 'error' => 'Database error: ' . $e->getMessage(), 'code' => 'db_error'];
             }
         }
@@ -1172,6 +1163,146 @@ class PersistenceManager
             ];
         }
 
+        return [
+            'success'    => true,
+            'numeric_id' => (int)($data['numeric_id'] ?? 1),
+        ];
+    }
+
+    /**
+     * Permanently delete a player's engine persistence records (account profile in dimx_players /
+     * player_*.json and queued UI commands in dimx_commands / cmd_*.txt).
+     */
+    public function deletePlayerAccount(
+        string $worldId,
+        string $playerName,
+        ?int $numericId = null,
+        ?string $enginePlayerId = null
+    ): bool {
+        $playerName = trim($playerName);
+        if ($playerName === '') {
+            return false;
+        }
+
+        $dbOk = true;
+        if ($this->isConnected()) {
+            try {
+                if ($numericId !== null && $numericId > 0) {
+                    $stmt = $this->pdo->prepare("DELETE FROM dimx_players WHERE id = :id");
+                    $stmt->execute([':id' => $numericId]);
+                }
+                $stmt2 = $this->pdo->prepare("
+                    DELETE FROM dimx_players
+                    WHERE world_id = :wid AND (player_id = :pid OR LOWER(name) = :pname)
+                ");
+                $stmt2->execute([
+                    ':wid'   => $worldId,
+                    ':pid'   => $playerName,
+                    ':pname' => strtolower($playerName),
+                ]);
+
+                $cmdStmt = $this->pdo->prepare("
+                    DELETE FROM dimx_commands
+                    WHERE world_id = :wid AND LOWER(player_name) = :pname
+                ");
+                $cmdStmt->execute([
+                    ':wid'   => $worldId,
+                    ':pname' => strtolower($playerName),
+                ]);
+            } catch (PDOException $e) {
+                error_log("PersistenceManager::deletePlayerAccount DB error: " . $e->getMessage());
+                $dbOk = false;
+            }
+        }
+
+        // Remove any file-based player profile and queued command files
+        $directFiles = [
+            "{$this->storageDir}/player_{$worldId}_{$playerName}.json",
+        ];
+        if ($enginePlayerId !== null && $enginePlayerId !== '') {
+            $directFiles[] = "{$this->storageDir}/player_{$worldId}_{$enginePlayerId}.json";
+        }
+        foreach ($directFiles as $df) {
+            if (file_exists($df)) {
+                @unlink($df);
+            }
+        }
+        foreach (glob("{$this->storageDir}/player_{$worldId}_*.json") ?: [] as $cand) {
+            $candData = json_decode((string)@file_get_contents($cand), true);
+            if (!is_array($candData)) {
+                continue;
+            }
+            $nameMatch = strcasecmp((string)($candData['name'] ?? ''), $playerName) === 0;
+            $idMatch   = ($numericId !== null && $numericId > 0 && (int)($candData['numeric_id'] ?? 0) === $numericId);
+            if ($nameMatch || $idMatch) {
+                @unlink($cand);
+            }
+        }
+
+        $safeName = preg_replace('/[^a-zA-Z0-9_\-]/', '_', $playerName);
+        $cmdFile  = "{$this->storageDir}/cmd_{$worldId}_{$safeName}.txt";
+        if (file_exists($cmdFile)) {
+            @unlink($cmdFile);
+        }
+
+        return $dbOk;
+    }
+
+    /**
+     * Verify a player's current password and update it to a new bcrypt-hashed password.
+     *
+     * @return array{success: bool, error?: string, code?: string, password_hash?: string, numeric_id?: int}
+     */
+    public function changePlayerPassword(
+        string $worldId,
+        string $playerName,
+        string $currentPassword,
+        string $newPassword,
+        ?int $numericId = null
+    ): array {
+        $playerName = trim($playerName);
+        if ($playerName === '') {
+            return ['success' => false, 'error' => I18n::t('Player nickname cannot be empty.'), 'code' => 'empty_username'];
+        }
+        if ($newPassword === '') {
+            return ['success' => false, 'error' => I18n::t('New password cannot be empty.'), 'code' => 'empty_password'];
+        }
+
+        $verified = $this->verifyPlayerPassword($worldId, $playerName, $currentPassword, $numericId);
+        if (empty($verified['success'])) {
+            return $verified;
+        }
+        $resolvedId = isset($verified['numeric_id']) ? (int)$verified['numeric_id'] : $numericId;
+
+        if ($this->isConnected()) {
+            try {
+                $newHash = password_hash($newPassword, PASSWORD_DEFAULT);
+                $upStmt = $this->pdo->prepare("UPDATE dimx_players SET password = :p WHERE id = :id");
+                $upStmt->execute([':p' => $newHash, ':id' => (int)$resolvedId]);
+
+                return [
+                    'success'       => true,
+                    'password_hash' => $newHash,
+                    'numeric_id'    => (int)$resolvedId,
+                ];
+            } catch (PDOException $e) {
+                error_log("PersistenceManager::changePlayerPassword DB error: " . $e->getMessage());
+                return ['success' => false, 'error' => 'Database error: ' . $e->getMessage(), 'code' => 'db_error'];
+            }
+        }
+
+        // File-based fallback
+        $file = "{$this->storageDir}/player_{$worldId}_{$playerName}.json";
+        if (!file_exists($file)) {
+            foreach (glob("{$this->storageDir}/player_{$worldId}_*.json") ?: [] as $cand) {
+                $candData = json_decode((string)file_get_contents($cand), true);
+                if (is_array($candData) && strcasecmp((string)($candData['name'] ?? ''), $playerName) === 0) {
+                    $file = $cand;
+                    break;
+                }
+            }
+        }
+        $data = json_decode((string)file_get_contents($file), true) ?: [];
         $newHash = password_hash($newPassword, PASSWORD_DEFAULT);
         $data['password'] = $newHash;
         if (file_put_contents($file, json_encode($data, JSON_PRETTY_PRINT)) === false) {

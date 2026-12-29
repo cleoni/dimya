@@ -119,7 +119,8 @@ All subsequent gameplay actions are sent as JSON POST payloads to the same endpo
 | **Vehicle Exit** | `exit` | `""` | `""` | Disembark from the current vehicle back to the room. | `{"cmd": "exit"}` |
 | **Speech** | `say` | `[message]` | `""` | Say something to everyone present in the room. | `{"cmd": "say", "param": "Hello!"}` |
 | **Profile** | `profile` | `""` | `""` | Display player profile output (`onProfile`) and profile settings on `console`. | `{"cmd": "profile"}` |
-| **Change Password** | `chgpass` | `[current_password]` | `[new_password]` | Update the authenticated player's password (also accepts `current_password`, `new_password`, `confirm_password` fields). | `{"cmd": "chgpass", "current_password": "old", "new_password": "new", "confirm_password": "new"}` |
+| **Change Password** | `chgpass` | `[current_password]` | `[new_password]` | Update the connected player's password (also accepts `current_password`, `new_password`, `confirm_password` fields). | `{"cmd": "chgpass", "current_password": "old", "new_password": "new", "confirm_password": "new"}` |
+| **Delete Account** | `delacct` | `[current_password]` | `""` | Permanently delete the connected player's account after verifying `current_password` (fires `onDeleteAccount` if defined and ends session). | `{"cmd": "delacct", "current_password": "secret"}` |
 | **Save State** | `save` | `""` | `""` | Explicitly persist player location and inventory. | `{"cmd": "save"}` |
 | **HTML Tolerance** | `html` | `"on"` or `"off"` | `""` | Toggle whether UIbot preserves (`on`) or strips (`off`, default) HTML tags in `console`, `msgs` (`#msgs`), and descriptions. | `{"cmd": "html", "param": "on"}` |
 | **Disconnect** | `logout` | `""` | `""` | Gracefully save and end the session. | `{"cmd": "logout"}` |

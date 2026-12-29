@@ -13,6 +13,7 @@ This document defines the authoritative command catalog and execution model for 
 | `hide` command | **Implemented** | Implemented via `Character::actHide` and `AdvObject::hide()` (`GameEngine::executeCommandAction`, `UIhtml` `COMMAND_DEFS` 'O' model); hides room item in place or drops & hides carried item (firing `onLooseItem` / `onReceiveItem`) |
 | `save` command & `onSave` event | **Implemented** | Fires `onSave($OWNER=$player, $AGENT=$player, $TARGET=$player)`; returning `0` / `false` aborts saving |
 | `profile` command & `onProfile` event | **Implemented (DimY)** | Fires `onProfile($OWNER=$player, $AGENT=$player, $TARGET=null)` (if it returns a non-empty string, prints it on `#console` first) and outputs the built-in `[Profile Settings]` form without altering player location or inventory |
+| `chgpass` & `delacct` commands & `onDeleteAccount` event | **Implemented (DimY)** | Require the player to be actively connected; `chgpass` verifies `current_password` and updates the bcrypt hash; `delacct` verifies `current_password`, fires `onDeleteAccount($OWNER=$player, $AGENT=$player, $TARGET=null)` if defined, drops carried items, disconnects the player, and removes engine persistence records (`dimx_players`, `dimx_commands`) |
 | `look`: `onLook` cancel / `$TARGET` | **Implemented** | Fires `onLook` with `$TARGET = "explicit"` (via Look command) or `""` (via click); returning `0` / `false` suppresses standard description/items/properties output while preserving any custom `Print`/`Display` from `onLook` |
 | `pick`, `drop`, `give`, `put`, `Move` event chains | **Implemented** | Fire full DimX `objRemove` ➔ `objPlace` event sequence (`onExit`/`onLoose`/`onLooseItem`/`whenDropped` ➔ `onEnter`/`onReceive`/`onReceiveItem`/`whenPicked`) with cancellation and rollback if an event returns `0`/`false` |
 | `onRotate` event | **DimX only - not yet implemented in DimY** | `rotate`/`rotl`/`rotr`/`rev` update facing and refresh scene, but no `onRotate` event fires |
@@ -23,7 +24,7 @@ This document defines the authoritative command catalog and execution model for 
 | `logout` events | **DimY: partial** | Drops carried items (`whenDropped`) and fires `onQuit`, `onExit`, `onLoose`; cancellation not honoured |
 | `Cluster` / clustering | **dropped in DimY** | Intentionally removed |
 | `Dict` / `DictSorted` | **dropped in DimY** | Replaced by native PHP arrays |
-| Core & Custom Commands | **Implemented** | `go`, `look`, `click`, `use`, `use2`/`usewith`, `open`, `close`, `pick`, `drop`, `search`, `hide`, `put`/`insert`, `give`, `say`, `enter`, `exit`, `profile`, `save`, `login`, `logout`, `popmsg`, `rotl`/`rotr`/`rev`, custom `PANEL` `BUTTON` commands (models `""`, `"O"`, `"T"`, `"OO"`, `"TO"`), `HOOKS`, `onTick`, `Living`, `onStart`, `onNew`, `onHear`, `onSpeechFinish`, `beforeOpen`/`onOpen`/`onClose`, `onSearch`, `onProfile`, `onSave`, `onEnter`/`onExit`/`onReceive`/`onLoose`, `onReceiveItem`/`onLooseItem` |
+| Core & Custom Commands | **Implemented** | `go`, `look`, `click`, `use`, `use2`/`usewith`, `open`, `close`, `pick`, `drop`, `search`, `hide`, `put`/`insert`, `give`, `say`, `enter`, `exit`, `profile`, `chgpass`, `delacct`, `save`, `login`, `logout`, `popmsg`, `rotl`/`rotr`/`rev`, custom `PANEL` `BUTTON` commands (models `""`, `"O"`, `"T"`, `"OO"`, `"TO"`), `HOOKS`, `onTick`, `Living`, `onStart`, `onNew`, `onHear`, `onSpeechFinish`, `beforeOpen`/`onOpen`/`onClose`, `onSearch`, `onProfile`, `onDeleteAccount`, `onSave`, `onEnter`/`onExit`/`onReceive`/`onLoose`, `onReceiveItem`/`onLooseItem` |
 
 ---
 
@@ -82,7 +83,8 @@ Every command cycle follows this processing pipeline:
 | **`exit`** | - | `leave`, `disembark` | Disembarks vehicle into the surrounding room | `onExitVehicle` |
 | **`say`** | `text`, `[target]` | - | Speaks aloud to room/world, or directly to a specific person if target provided | `onHear` |
 | **`profile`** | - | - | Displays custom game profile output (via `onProfile`) followed by the built-in `[Profile Settings]` panel on `#console` *(DimensioneY)* | `onProfile` |
-| **`chgpass`** | `current_password`, `new_password`, `[confirm_password]` | - | Changes the authenticated player's account password after verifying the current password *(DimensioneY)* | - |
+| **`chgpass`** | `current_password`, `new_password`, `[confirm_password]` | - | Changes the connected player's account password after verifying the current password *(DimensioneY)* | - |
+| **`delacct`** | `current_password` | - | Permanently deletes the connected player's engine account after verifying the current password *(DimensioneY)* | `onDeleteAccount`, `onExit`, `onLoose` |
 | **`save`** | - | - | Saves current player data (location, inventory, properties, score) | `onSave` |
 | **`popmsg`** | `msgid` | - | Discards/deletes a message from the player's incoming message queue after reading | - |
 | **`login`** | `[password]` | - | Authenticates player and displays initial room snapshot | `onLogin` |
@@ -201,9 +203,23 @@ Every command cycle follows this processing pipeline:
   * `new_password` (or `arg1` / `target` for API clients): desired new password (stored encrypted with `password_hash(..., PASSWORD_DEFAULT)`).
   * `confirm_password`: confirmation of the new password (validated against `new_password` whenever supplied).
 * **Behavior**:
+  * Requires the player to be actively connected in the world (`$world->players`).
   * Validates that all fields are non-empty, `new_password === confirm_password`, and `current_password` matches the player's stored password.
   * On failure, displays an error message on `#console` alongside the `[Profile Settings]` form so the player can retry.
   * On success, updates the password hash in `dimx_players` (or file persistence) and in memory, and displays `"Password changed successfully."` on `#console`. Plaintext passwords are never written to `debug.log`.
+
+### 13d. `delacct` *(DimensioneY)*
+* **Intent**: Permanently deletes the connected player's account from engine persistence storage after password verification and optional game-level cleanup.
+* **UI Confirmation & HTTP Parameters**:
+  * In `UIhtml`, clicking **Delete Profile** inside `[Profile Settings]` pops up a confirmation dialog: `"Your account cannot be recovered after deletion. Are you sure?"` and proceeds only if the user confirms.
+  * Submits `cmd=delacct` along with `current_password` from the profile form (or `arg0` / `param` for API clients).
+* **Behavior**:
+  1. Requires the player to be actively connected in the world (`$world->players`).
+  2. Requires `current_password` to be provided in the profile form (if missing, writes `"Current password must be provided in the profile form."` on `#console` and re-displays the profile form) and to match the player's stored password.
+  3. If `EVENT onDeleteAccount` (or `<player>.onDeleteAccount`) is defined, executes it (`$OWNER = $player`, `$AGENT = $player`, `$TARGET = null`) so the game can clean up any game-managed data (`SaveSetting` keys, bank accounts, marriages, buildings, etc.).
+  4. Force-drops carried inventory items into the current room/container, notifies room occupants, fires `onExit` / `onLoose`, and removes the player from the active world.
+  5. Removes engine persistence records belonging to the account (`dimx_players` / `player_*.json` and `dimx_commands` / `cmd_*.txt`) and terminates the player's session (`logged_out = true`, `account_deleted = true`).
+* **Events**: Fires `onDeleteAccount` (if defined), followed by standard departure `onExit` / `onLoose`.
 
 ### 14. `save`
 * **Intent**: Saves current player data to the database without leaving the game.
@@ -326,6 +342,7 @@ Whenever an event fires (e.g. `onLook`, `onUseWith`, `onEnter`, `whenPicked`, `L
 | `onReceiveItem`| Container receiving item | Character causing move | Item being received | Yes | Triggers right after `whenPicked` |
 | `onLooseItem` | Container losing item | Character causing move | Item being lost | Yes | Returning `0` / `false` cancels pickup/loss |
 | `onProfile` | Player viewing profile | Player | `null` | No | *(DimensioneY)* Returns `string` or `null`; if non-empty string, outputted on `#console` prior to built-in `[Profile Settings]` form |
+| `onDeleteAccount` | Player deleting account | Player | `null` | No | *(DimensioneY)* Optional cleanup hook executed during `delacct` (after password verification, before player removal & engine account deletion) |
 | `onSave` | Player saving | Player | Player (if Save) or `""` (if exit) | Yes | Returning `0` / `false` aborts save operation |
 | `onSearch` | Item to be found | Character searching | Unused | Yes | Returning `0` / `false` leaves item hidden |
 | `Living` | Character evaluated | Same character | Same character | Yes | Evaluated each tick; returning `0` / `false` causes NPC death |

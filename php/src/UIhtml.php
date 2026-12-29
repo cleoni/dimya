@@ -559,22 +559,26 @@ class UIhtml extends UI
             return;
         }
 
-        // Render departure / logged-out screen
+        // Render departure / logged-out / account-deleted screen
         if (!empty($context['logged_out'])) {
+            $isAccountDeleted = !empty($context['account_deleted']) || ($player instanceof Player && !empty($player->accountDeleted));
             if (!headers_sent()) {
                 header('Content-Type: text/html; charset=utf-8');
             }
+            $pageTitle = $isAccountDeleted
+                ? I18n::t('%s — Account Deleted', $world->name)
+                : I18n::t('%s — Logged Out', $world->name);
             ?>
             <!DOCTYPE html>
             <html lang="<?= htmlspecialchars(I18n::getHtmlLang()) ?>">
             <head>
               <meta charset="UTF-8">
               <meta name="viewport" content="width=device-width, initial-scale=1.0">
-              <title><?= htmlspecialchars(I18n::t('%s — Logged Out', $world->name)) ?></title>
+              <title><?= htmlspecialchars($pageTitle) ?></title>
               <style>
                 body{background:#0f172a;color:#f8fafc;font-family:system-ui;display:flex;align-items:center;justify-content:center;height:100vh;margin:0}
                 .box{background:#1e293b;padding:36px 40px;border-radius:12px;border:1px solid #334155;width:340px;text-align:center;box-shadow:0 10px 25px rgba(0,0,0,0.5)}
-                h2{margin:0 0 16px;color:#38bdf8}
+                h2{margin:0 0 16px;color:<?= $isAccountDeleted ? '#fca5a5' : '#38bdf8' ?>}
                 p{font-size:14px;color:#94a3b8;line-height:1.6}
                 .btn{display:inline-block;margin-top:16px;padding:10px 20px;background:#2563eb;color:#fff;border-radius:4px;text-decoration:none;font-weight:600}
                 .btn:hover{background:#1d4ed8}
@@ -582,9 +586,15 @@ class UIhtml extends UI
             </head>
             <body>
               <div class="box">
-                <h2><?= htmlspecialchars(I18n::t('Goodbye, %s', $player->name)) ?></h2>
-                <p><?= I18n::t('Your game was saved and you have safely left <b>%s</b>.', htmlspecialchars($world->name)) ?></p>
-                <a href="multiplayer.php" class="btn"><?= htmlspecialchars(I18n::t('Play Again')) ?></a>
+                <?php if ($isAccountDeleted): ?>
+                  <h2><?= htmlspecialchars(I18n::t('Account Deleted')) ?></h2>
+                  <p><?= I18n::t('Your account "%1$s" has been permanently deleted from <b>%2$s</b>.', htmlspecialchars($player->name), htmlspecialchars($world->name)) ?></p>
+                  <a href="multiplayer.php" class="btn"><?= htmlspecialchars(I18n::t('Return to Login')) ?></a>
+                <?php else: ?>
+                  <h2><?= htmlspecialchars(I18n::t('Goodbye, %s', $player->name)) ?></h2>
+                  <p><?= I18n::t('Your game was saved and you have safely left <b>%s</b>.', htmlspecialchars($world->name)) ?></p>
+                  <a href="multiplayer.php" class="btn"><?= htmlspecialchars(I18n::t('Play Again')) ?></a>
+                <?php endif; ?>
               </div>
             </body>
             </html>
@@ -2235,6 +2245,7 @@ class UIhtml extends UI
               'help':    { noArgs: 0, model: '',  desc: <?= json_encode(I18n::t('Help'), JSON_UNESCAPED_UNICODE) ?> },
               'profile': { noArgs: 0, model: '',  desc: <?= json_encode(I18n::t('Profile'), JSON_UNESCAPED_UNICODE) ?> },
               'chgpass': { noArgs: 0, model: '',  desc: <?= json_encode(I18n::t('Change Password'), JSON_UNESCAPED_UNICODE) ?> },
+              'delacct': { noArgs: 0, model: '',  desc: <?= json_encode(I18n::t('Delete Profile'), JSON_UNESCAPED_UNICODE) ?> },
               'save':    { noArgs: 0, model: 'T', desc: <?= json_encode(I18n::t('Save'), JSON_UNESCAPED_UNICODE) ?> },
               'logout': { noArgs: 0, model: '',  desc: <?= json_encode(I18n::t('Disconnect'), JSON_UNESCAPED_UNICODE) ?> },
               'exit':   { noArgs: 0, model: '',  desc: <?= json_encode(I18n::t('Exit'), JSON_UNESCAPED_UNICODE) ?> },

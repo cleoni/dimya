@@ -1133,3 +1133,34 @@ msgstr ""
 #: php/src/GameEngine.php:2045
 msgid "Password changed successfully."
 msgstr ""
+
+#: php/src/GameEngine.php:1080 php/src/GameEngine.php:1350 php/src/GameEngine.php:2102 php/src/GameEngine.php:2141
+msgid "You must be connected to manage your account."
+msgstr ""
+
+#: php/src/GameEngine.php:2147
+msgid "Current password must be provided in the profile form."
+msgstr ""
+
+#: php/src/GameEngine.php:2185
+#, php-format
+msgid "Your account \"%s\" has been deleted."
+msgstr ""
+
+#: php/src/GameEngine.php:2252
+msgid "Your account cannot be recovered after deletion. Are you sure?"
+msgstr ""
+
+#: php/src/UIhtml.php:569
+#, php-format
+msgid "%s — Account Deleted"
+msgstr ""
+
+#: php/src/UIhtml.php:589
+msgid "Account Deleted"
+msgstr ""
+
+#: php/src/UIhtml.php:590
+#, php-format
+msgid "Your account \"%1$s\" has been permanently deleted from <b>%2$s</b>."
+msgstr ""
