@@ -11208,10 +11208,11 @@ SB, 'inline_ondeleteaccount.dxl');
     assertTest(
         str_contains($goodMailMsgs, 'Profile settings saved.')
         && $storedPrefs['email'] === 'hero@example.com'
+        && $storedPrefs['email_verified_at'] === null
         && $storedPrefs['player_id'] === $emailAcctId
         && file_exists($sepPrefsFile)
         && !array_key_exists('email', $rawPlayerRecord),
-        "saveprof stores email in separate dimx_player_prefs / player_prefs_<world>_<id>.json linked by player_id without polluting player record"
+        "saveprof stores email in separate dimx_player_prefs / player_prefs_<world>_<id>.json linked by player_id with email_verified_at initially null and without polluting player record"
     );
 
     // Future prefs & last_read_at columns preserve existing email on partial update

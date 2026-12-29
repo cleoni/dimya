@@ -23,6 +23,12 @@ use PDOException;
  */
 class PersistenceManager
 {
+    /**
+     * Increment whenever the MySQL schema in initTables() changes.
+     * Installations automatically run initTables() once after an upgrade.
+     */
+    public const SCHEMA_VERSION = 2;
+
     protected ?PDO $pdo = null;
     protected bool $dbConnected = false;
     protected string $storageDir = '';
@@ -81,7 +87,7 @@ class PersistenceManager
                 PDO::ATTR_EMULATE_PREPARES   => false,
             ]);
             $this->dbConnected = true;
-            $this->initTables();
+            $this->ensureSchema();
             return true;
         } catch (PDOException $e) {
             $this->pdo         = null;
@@ -104,6 +110,43 @@ class PersistenceManager
     // =========================================================================
     // Schema
     // =========================================================================
+
+    /**
+     * Path to the local schema-version stamp file for the configured database.
+     */
+    protected function getSchemaStampFile(): string
+    {
+        $host   = (string)($this->dbConfig['host']   ?? '127.0.0.1');
+        $port   = (string)($this->dbConfig['port']   ?? 3306);
+        $dbname = (string)($this->dbConfig['dbname'] ?? '');
+        $key    = substr(sha1("{$host}:{$port}/{$dbname}"), 0, 12);
+        return "{$this->storageDir}/.schema_version_{$key}";
+    }
+
+    /**
+     * Run initTables() only when the recorded schema version for this database
+     * is missing or older than self::SCHEMA_VERSION.
+     */
+    protected function ensureSchema(): void
+    {
+        $stampFile = $this->getSchemaStampFile();
+        $applied   = is_file($stampFile) ? (int)trim((string)@file_get_contents($stampFile)) : 0;
+        if ($applied >= self::SCHEMA_VERSION) {
+            return;
+        }
+        $this->initTables();
+    }
+
+    /**
+     * Record that self::SCHEMA_VERSION has been applied to the current database.
+     */
+    protected function writeSchemaStamp(): void
+    {
+        if (!is_dir($this->storageDir)) {
+            @mkdir($this->storageDir, 0777, true);
+        }
+        @file_put_contents($this->getSchemaStampFile(), (string)self::SCHEMA_VERSION, LOCK_EX);
+    }
 
     /**
      * Initialize required MySQL schema if not present.
@@ -190,12 +233,13 @@ class PersistenceManager
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
 
             'create_player_prefs' => "CREATE TABLE IF NOT EXISTS dimx_player_prefs (
-                player_id    INT UNSIGNED PRIMARY KEY,
-                world_id     VARCHAR(64)  NOT NULL DEFAULT '',
-                email        VARCHAR(255) NOT NULL DEFAULT '',
-                prefs_json   MEDIUMTEXT   DEFAULT NULL,
-                last_read_at DATETIME     DEFAULT NULL,
-                updated_at   TIMESTAMP    DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                player_id         INT UNSIGNED PRIMARY KEY,
+                world_id          VARCHAR(64)  NOT NULL DEFAULT '',
+                email             VARCHAR(255) NOT NULL DEFAULT '',
+                email_verified_at DATETIME     DEFAULT NULL,
+                prefs_json        MEDIUMTEXT   DEFAULT NULL,
+                last_read_at      DATETIME     DEFAULT NULL,
+                updated_at        TIMESTAMP    DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
                 INDEX idx_world (world_id)
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
         ];
@@ -223,6 +267,9 @@ class PersistenceManager
             ],
             'dimx_messages' => [
                 'recipient_name' => "ALTER TABLE dimx_messages ADD COLUMN recipient_name VARCHAR(128) DEFAULT NULL",
+            ],
+            'dimx_player_prefs' => [
+                'email_verified_at' => "ALTER TABLE dimx_player_prefs ADD COLUMN email_verified_at DATETIME DEFAULT NULL AFTER email",
             ],
         ];
 
@@ -262,7 +309,11 @@ class PersistenceManager
         // Return true if no errors, or only ALTER errors (which often just mean
         // the column already exists in the right form — not a real problem).
         $createErrors = array_filter($errors, fn($k) => str_starts_with($k, 'create_'), ARRAY_FILTER_USE_KEY);
-        return empty($createErrors);
+        $ok = empty($createErrors);
+        if ($ok) {
+            $this->writeSchemaStamp();
+        }
+        return $ok;
     }
 
     // =========================================================================
@@ -1347,7 +1398,7 @@ class PersistenceManager
      * from the dedicated `dimx_player_prefs` table (or separate `player_prefs_<world>_<id>.json` file)
      * linked to `dimx_players.id`.
      *
-     * @return array{player_id: int, world_id: string, email: string, prefs: array<string, mixed>, last_read_at: ?string}
+     * @return array{player_id: int, world_id: string, email: string, email_verified_at: ?string, prefs: array<string, mixed>, last_read_at: ?string}
      */
     public function getPlayerPrefs(
         string $worldId,
@@ -1355,11 +1406,12 @@ class PersistenceManager
         ?int $numericId = null
     ): array {
         $defaults = [
-            'player_id'    => 0,
-            'world_id'     => $worldId,
-            'email'        => '',
-            'prefs'        => [],
-            'last_read_at' => null,
+            'player_id'         => 0,
+            'world_id'          => $worldId,
+            'email'             => '',
+            'email_verified_at' => null,
+            'prefs'             => [],
+            'last_read_at'      => null,
         ];
 
         $accountId = $this->resolvePlayerAccountId($worldId, $playerName, $numericId);
@@ -1371,7 +1423,7 @@ class PersistenceManager
         if ($this->isConnected()) {
             try {
                 $stmt = $this->pdo->prepare("
-                    SELECT player_id, world_id, email, prefs_json, last_read_at
+                    SELECT player_id, world_id, email, email_verified_at, prefs_json, last_read_at
                     FROM dimx_player_prefs
                     WHERE player_id = :pid
                     LIMIT 1
@@ -1381,11 +1433,12 @@ class PersistenceManager
                 if ($row) {
                     $decodedPrefs = !empty($row['prefs_json']) ? json_decode((string)$row['prefs_json'], true) : [];
                     return [
-                        'player_id'    => (int)$row['player_id'],
-                        'world_id'     => (string)($row['world_id'] ?: $worldId),
-                        'email'        => (string)($row['email'] ?? ''),
-                        'prefs'        => is_array($decodedPrefs) ? $decodedPrefs : [],
-                        'last_read_at' => isset($row['last_read_at']) && $row['last_read_at'] !== '' ? (string)$row['last_read_at'] : null,
+                        'player_id'         => (int)$row['player_id'],
+                        'world_id'          => (string)($row['world_id'] ?: $worldId),
+                        'email'             => (string)($row['email'] ?? ''),
+                        'email_verified_at' => isset($row['email_verified_at']) && $row['email_verified_at'] !== '' ? (string)$row['email_verified_at'] : null,
+                        'prefs'             => is_array($decodedPrefs) ? $decodedPrefs : [],
+                        'last_read_at'      => isset($row['last_read_at']) && $row['last_read_at'] !== '' ? (string)$row['last_read_at'] : null,
                     ];
                 }
             } catch (PDOException $e) {
@@ -1400,11 +1453,12 @@ class PersistenceManager
             $data = json_decode((string)@file_get_contents($prefFile), true);
             if (is_array($data)) {
                 return [
-                    'player_id'    => $accountId,
-                    'world_id'     => (string)($data['world_id'] ?? $worldId),
-                    'email'        => (string)($data['email'] ?? ''),
-                    'prefs'        => is_array($data['prefs'] ?? null) ? $data['prefs'] : [],
-                    'last_read_at' => isset($data['last_read_at']) && $data['last_read_at'] !== '' ? (string)$data['last_read_at'] : null,
+                    'player_id'         => $accountId,
+                    'world_id'          => (string)($data['world_id'] ?? $worldId),
+                    'email'             => (string)($data['email'] ?? ''),
+                    'email_verified_at' => isset($data['email_verified_at']) && $data['email_verified_at'] !== '' ? (string)$data['email_verified_at'] : null,
+                    'prefs'             => is_array($data['prefs'] ?? null) ? $data['prefs'] : [],
+                    'last_read_at'      => isset($data['last_read_at']) && $data['last_read_at'] !== '' ? (string)$data['last_read_at'] : null,
                 ];
             }
         }
@@ -1413,10 +1467,10 @@ class PersistenceManager
     }
 
     /**
-     * Save or update a player's engine notification settings (email, preferences, last_read_at)
+     * Save or update a player's engine notification settings (email, email_verified_at, preferences, last_read_at)
      * in `dimx_player_prefs` (or `player_prefs_<world>_<id>.json`), linked to `dimx_players.id`.
      *
-     * @param array<string, mixed> $settings Keys: 'email' (string), 'prefs' (array), 'last_read_at' (?string)
+     * @param array<string, mixed> $settings Keys: 'email' (string), 'email_verified_at' (?string), 'prefs' (array), 'last_read_at' (?string)
      * @return array{success: bool, player_id?: int, error?: string, code?: string}
      */
     public function savePlayerPrefs(
@@ -1438,6 +1492,9 @@ class PersistenceManager
         $email = array_key_exists('email', $settings)
             ? trim((string)$settings['email'])
             : $current['email'];
+        $emailVerifiedAt = array_key_exists('email_verified_at', $settings)
+            ? ($settings['email_verified_at'] !== null && $settings['email_verified_at'] !== '' ? (string)$settings['email_verified_at'] : null)
+            : $current['email_verified_at'];
         $prefs = array_key_exists('prefs', $settings) && is_array($settings['prefs'])
             ? array_merge($current['prefs'], $settings['prefs'])
             : $current['prefs'];
@@ -1449,21 +1506,23 @@ class PersistenceManager
             try {
                 $stmt = $this->pdo->prepare("
                     INSERT INTO dimx_player_prefs
-                        (player_id, world_id, email, prefs_json, last_read_at)
+                        (player_id, world_id, email, email_verified_at, prefs_json, last_read_at)
                     VALUES
-                        (:pid, :wid, :email, :prefs, :lread)
+                        (:pid, :wid, :email, :everified, :prefs, :lread)
                     ON DUPLICATE KEY UPDATE
-                        world_id     = VALUES(world_id),
-                        email        = VALUES(email),
-                        prefs_json   = VALUES(prefs_json),
-                        last_read_at = VALUES(last_read_at)
+                        world_id          = VALUES(world_id),
+                        email             = VALUES(email),
+                        email_verified_at = VALUES(email_verified_at),
+                        prefs_json        = VALUES(prefs_json),
+                        last_read_at      = VALUES(last_read_at)
                 ");
                 $stmt->execute([
-                    ':pid'   => $accountId,
-                    ':wid'   => $worldId,
-                    ':email' => $email,
-                    ':prefs' => !empty($prefs) ? json_encode($prefs, JSON_UNESCAPED_UNICODE) : null,
-                    ':lread' => $lastReadAt,
+                    ':pid'       => $accountId,
+                    ':wid'       => $worldId,
+                    ':email'     => $email,
+                    ':everified' => $emailVerifiedAt,
+                    ':prefs'     => !empty($prefs) ? json_encode($prefs, JSON_UNESCAPED_UNICODE) : null,
+                    ':lread'     => $lastReadAt,
                 ]);
                 return [
                     'success'   => true,
@@ -1478,12 +1537,13 @@ class PersistenceManager
         // File-based fallback: dedicated per-account prefs file linked by numeric account ID
         $prefFile = "{$this->storageDir}/player_prefs_{$worldId}_{$accountId}.json";
         $payload = [
-            'player_id'    => $accountId,
-            'world_id'     => $worldId,
-            'email'        => $email,
-            'prefs'        => $prefs,
-            'last_read_at' => $lastReadAt,
-            'updated_at'   => date('Y-m-d H:i:s'),
+            'player_id'         => $accountId,
+            'world_id'          => $worldId,
+            'email'             => $email,
+            'email_verified_at' => $emailVerifiedAt,
+            'prefs'             => $prefs,
+            'last_read_at'      => $lastReadAt,
+            'updated_at'        => date('Y-m-d H:i:s'),
         ];
         if (file_put_contents($prefFile, json_encode($payload, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE)) === false) {
             return ['success' => false, 'error' => 'Failed writing profile settings.', 'code' => 'io_error'];

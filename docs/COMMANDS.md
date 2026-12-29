@@ -225,7 +225,7 @@ Every command cycle follows this processing pipeline:
 ### 13e. `saveprof` *(DimensioneY)*
 * **Intent**: Saves engine-level player profile/notification settings (starting with `email`) triggered by the **[Save]** button next to the `email` input in `[Profile Settings]`.
 * **Storage (`dimx_player_prefs`)**:
-  * Stored in a dedicated table **`dimx_player_prefs`** (`player_id INT UNSIGNED PRIMARY KEY`, `world_id`, `email`, `prefs_json`, `last_read_at`, `updated_at` — or `player_prefs_<world>_<player_id>.json` in file-fallback mode), linked `1:1` to `dimx_players.id` so notification emails and future notification preferences / last-read timestamps remain isolated from `dimx_players`.
+  * Stored in a dedicated table **`dimx_player_prefs`** (`player_id INT UNSIGNED PRIMARY KEY`, `world_id`, `email`, `email_verified_at`, `prefs_json`, `last_read_at`, `updated_at` — or `player_prefs_<world>_<player_id>.json` in file-fallback mode), linked `1:1` to `dimx_players.id` so notification emails, verification timestamps (`email_verified_at`, initially `NULL`), and future notification preferences / last-read timestamps remain isolated from `dimx_players`.
 * **Behavior**:
   * Requires the player to be actively connected in `$world->players`.
   * Validates `email` format when non-empty (an empty string clears a previously saved email).
