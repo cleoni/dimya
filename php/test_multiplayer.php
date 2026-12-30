@@ -11294,6 +11294,17 @@ if (shouldRun(89)) {
         "PersistenceManager::SCHEMA_VERSION is bumped to >= 3 for dimx_mail_queue"
     );
 
+    // URL builder checks (game root -> /php/mail.php, avoiding duplicate /php)
+    $mmRoot = new \Dimx\MailManager($pm, ['base_url' => 'https://www.dimensionex.net/thebeach/']);
+    $mmPhp  = new \Dimx\MailManager($pm, ['base_url' => 'https://www.dimensionex.net/thebeach/php']);
+    $mmFile = new \Dimx\MailManager($pm, ['base_url' => 'https://www.dimensionex.net/thebeach/php/mail.php']);
+    assertTest(
+        $mmRoot->buildMailEndpointUrl() === 'https://www.dimensionex.net/thebeach/php/mail.php'
+        && $mmPhp->buildMailEndpointUrl() === 'https://www.dimensionex.net/thebeach/php/mail.php'
+        && $mmFile->buildMailEndpointUrl() === 'https://www.dimensionex.net/thebeach/php/mail.php',
+        "MailManager::buildMailEndpointUrl() appends /php/mail.php from game root without duplicating /php"
+    );
+
     if ($pm->isConnected() && $pm->getPdo() !== null) {
         $pdo = $pm->getPdo();
         // Ensure tables exist (in case schema stamp predated this run)
@@ -11500,7 +11511,7 @@ if (shouldRun(89)) {
             && ($qRow['mail_type'] ?? '') === \Dimx\MailManager::TYPE_ACTIVATION
             && ($qRow['mailto'] ?? '') === $profEmail1
             && ($qRow['status'] ?? '') === \Dimx\MailManager::STATUS_PENDING
-            && str_contains((string)($qRow['text'] ?? ''), 'https://game.example.com/play/mail.php?action=confirm&t=' . (string)($qRow['token'] ?? '')),
+            && str_contains((string)($qRow['text'] ?? ''), 'https://game.example.com/play/php/mail.php?action=confirm&t=' . (string)($qRow['token'] ?? '')),
             "saveprof with new email queues a pending mail_type='activation' row in dimx_mail_queue with confirm URL"
         );
 

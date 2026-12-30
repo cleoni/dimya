@@ -59,15 +59,22 @@ class MailManager
     // =========================================================================
 
     /**
-     * Build the public base URL to `mail.php`.
+     * Build the public base URL to `php/mail.php`.
+     *
+     * `config['base_url']` points to the game root (e.g. `https://www.dimensionex.net/thebeach`),
+     * so `/php/mail.php` is appended unless `base_url` already ends with `/php` or `/mail.php`.
      */
     public function buildMailEndpointUrl(): string
     {
         $baseUrl = rtrim((string)($this->config['base_url'] ?? 'http://localhost'), '/');
-        if (str_ends_with(strtolower($baseUrl), '/mail.php')) {
+        $lower   = strtolower($baseUrl);
+        if (str_ends_with($lower, '/mail.php')) {
             return $baseUrl;
         }
-        return $baseUrl . '/mail.php';
+        if (str_ends_with($lower, '/php')) {
+            return $baseUrl . '/mail.php';
+        }
+        return $baseUrl . '/php/mail.php';
     }
 
     public function buildConfirmUrl(string $token): string
