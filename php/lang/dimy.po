@@ -1267,3 +1267,16 @@ msgstr ""
 #: php/mail.php:99
 msgid "Return to Game"
 msgstr ""
+
+#: php/src/GameEngine.php:837
+#, php-format
+msgid "%s is with us!"
+msgstr ""
+
+#: php/src/GameEngine.php:684
+#: php/src/GameEngine.php:2103
+#: php/src/GameEngine.php:2219
+#: php/src/World.php:1089
+#, php-format
+msgid "%s has lost connection"
+msgstr ""

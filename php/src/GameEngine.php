@@ -681,6 +681,7 @@ class GameEngine
                 $world->forceDropCharacterItems($p);
                 $p->die(true, 1);
                 $world->removePlayer($p);
+                $world->speakSystem(I18n::t('%s has lost connection', $p->name));
                 $pruned++;
             }
         }
@@ -834,6 +835,7 @@ class GameEngine
             }
 
             $world->addPlayer($player);
+            $world->speakSystem(I18n::t('%s is with us!', $player->name));
 
             // Re-point any player references in world sets (e.g. players array) to active player instance
             foreach ($world->sets as $sName => $sArr) {
@@ -2098,6 +2100,7 @@ class GameEngine
 
                 // Remove player from active world and room contents
                 $world->removePlayer($player);
+                $world->speakSystem(I18n::t('%s has lost connection', $player->name));
                 break;
 
             case 'enter':
@@ -2213,6 +2216,7 @@ class GameEngine
                     $world->fireEvent('onLoose', $currentRoom, $player, $player);
                 }
                 $world->removePlayer($player);
+                $world->speakSystem(I18n::t('%s has lost connection', $player->name));
 
                 // Delete engine persistence records (dimx_players / player_*.json, dimx_commands / cmd_*.txt)
                 $resolvedNumericId = isset($verRes['numeric_id']) ? (int)$verRes['numeric_id'] : $player->numericId;

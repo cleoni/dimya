@@ -91,6 +91,7 @@ $sections = [
     87 => ['title' => 'Testing Native containsType() & getContainedType() Built-ins and Built-in Redefinition Error...', 'keywords' => ['containstype', 'getcontainedtype', 'builtin', 'redefinition', 'duplicate', 'recursive']],
     88 => ['title' => 'Testing Built-in profile Command & onProfile Event ($OWNER, $AGENT, $TARGET=null, Prepend Return String & Profile Settings Mockup)...', 'keywords' => ['profile', 'onprofile', 'settings', 'password', 'delete', 'panel']],
     89 => ['title' => 'Testing Mail Queue (dimx_mail_queue), MailManager Rules (Verification & 1/Day Activation Limit), Confirm & Pixel Signals...', 'keywords' => ['mail', 'smtp', 'queue', 'activation', 'confirm', 'pixel', 'verification']],
+    90 => ['title' => 'Testing System Voice Broadcasts on Player Login & Disconnection (Logout, Tick Timeout, Prune)', 'keywords' => ['login', 'disconnect', 'logout', 'voice', 'broadcast', 'timeout']],
 ];
 
 // CLI Options parsing
@@ -11609,6 +11610,137 @@ if (shouldRun(89)) {
     } else {
         echo "  [SKIP] MySQL not connected; skipped live DB assertions for dimx_mail_queue.\n";
     }
+}
+
+// Section 90: Testing System Voice Broadcasts on Player Login & Disconnection (Logout, Tick Timeout, Prune)
+if (shouldRun(90)) {
+    echo "\n--- Section 90: Testing System Voice Broadcasts on Player Login & Disconnection ---\n";
+
+    $prevLang90 = \Dimx\I18n::getLocale();
+    \Dimx\I18n::load('en');
+
+    $connWorldId = 'conn_bcast_test_' . bin2hex(random_bytes(3));
+    $connDxw = <<<DXW
+WORLD
+    NAME    ConnTestWorld
+    VERSION 1.0
+    ROOMS
+        ROOM r1
+            NAME    Square
+            DESCRIPTION A central square.
+            DEFAULT
+    END_ROOMS
+END_WORLD
+DXW;
+    $tmpConnDxw = sys_get_temp_dir() . '/dimx_conn_bcast_' . bin2hex(random_bytes(3)) . '.dxw';
+    file_put_contents($tmpConnDxw, $connDxw);
+
+    $connEngine = new \Dimx\GameEngine($pm, $connWorldId, $tmpConnDxw, '', [
+        'debugTo' => 'none',
+        'language' => 'en',
+        'playerTimeout' => 30,
+    ]);
+    $connWorld = $connEngine->loadOrSeedWorld(false);
+
+    // 1. First player logs in via ensurePlayer -> receives "Alice is with us!" from system voice
+    $pAlice = $connEngine->ensurePlayer($connWorld, 'Alice', null, 9001, false, true);
+    $aliceMsgs = $pAlice->getMessages();
+    assertTest(
+        count($aliceMsgs) === 1
+            && ($aliceMsgs[0]['sender'] ?? '') === 'a voice'
+            && ($aliceMsgs[0]['text'] ?? '') === 'Alice is with us!',
+        "New login broadcasts 'Alice is with us!' from system voice ('a voice')"
+    );
+
+    // 2. Second player logs in -> already-connected Alice also receives "Bob is with us!"
+    $pAlice->messagesQueue = [];
+    $pBob = $connEngine->ensurePlayer($connWorld, 'Bob', null, 9002, false, true);
+    $aliceAfterBobLogin = $pAlice->getMessages();
+    $bobAfterLogin = $pBob->getMessages();
+    assertTest(
+        count($aliceAfterBobLogin) === 1
+            && ($aliceAfterBobLogin[0]['sender'] ?? '') === 'a voice'
+            && ($aliceAfterBobLogin[0]['text'] ?? '') === 'Bob is with us!',
+        "Connected player Alice receives 'Bob is with us!' when Bob logs in"
+    );
+    assertTest(
+        count($bobAfterLogin) === 1
+            && ($bobAfterLogin[0]['sender'] ?? '') === 'a voice'
+            && ($bobAfterLogin[0]['text'] ?? '') === 'Bob is with us!',
+        "Newly logged-in player Bob receives 'Bob is with us!' from system voice"
+    );
+
+    // 3. Ongoing session (ensurePlayer with isNewLogin=false) does NOT re-broadcast login message
+    $pAlice->messagesQueue = [];
+    $connEngine->ensurePlayer($connWorld, 'Bob', null, 9002, false, false, $pBob->id);
+    assertTest(
+        count($pAlice->getMessages()) === 0,
+        "Ongoing session does NOT re-broadcast 'is with us!'"
+    );
+
+    // 4. Explicit logout via processCommand broadcasts "Bob has lost connection" to Alice (and not Bob)
+    $pAlice->messagesQueue = [];
+    $pBob->messagesQueue = [];
+    $connEngine->pm->saveWorld($connWorld);
+    $connEngine->processCommand('Bob', 'logout', '', '', null, 9002, false, false, $pBob->id);
+    $reloadedAfterLogout = $connEngine->loadOrSeedWorld(false);
+    $aliceAfterLogout = $reloadedAfterLogout->getPlayerByName('Alice');
+    $aliceLogoutMsgs = $aliceAfterLogout ? $aliceAfterLogout->getMessages() : [];
+    assertTest(
+        count($aliceLogoutMsgs) === 1
+            && ($aliceLogoutMsgs[0]['sender'] ?? '') === 'a voice'
+            && ($aliceLogoutMsgs[0]['text'] ?? '') === 'Bob has lost connection',
+        "Explicit logout broadcasts 'Bob has lost connection' from system voice to remaining players"
+    );
+
+    // 5. Inactivity timeout in World::tick() broadcasts "Charlie has lost connection" to Alice
+    $pCharlie = $connEngine->ensurePlayer($reloadedAfterLogout, 'Charlie', null, 9003, false, true);
+    $aliceAfterLogout->messagesQueue = [];
+    $aliceAfterLogout->lastInteraction = time();
+    $aliceAfterLogout->lastActive = time();
+    $pCharlie->lastInteraction = time() - 120;
+    $pCharlie->lastActive = time() - 120;
+    $reloadedAfterLogout->playerTimeout = 30;
+    $reloadedAfterLogout->tick(true);
+    $aliceTickMsgs = $aliceAfterLogout->getMessages();
+    assertTest(
+        count($aliceTickMsgs) === 1
+            && ($aliceTickMsgs[0]['sender'] ?? '') === 'a voice'
+            && ($aliceTickMsgs[0]['text'] ?? '') === 'Charlie has lost connection',
+        "World::tick() inactivity timeout broadcasts 'Charlie has lost connection' to remaining players"
+    );
+
+    // 6. Inactivity timeout in GameEngine::pruneStalePlayers() broadcasts "Dave has lost connection" to Alice
+    $pDave = $connEngine->ensurePlayer($reloadedAfterLogout, 'Dave', null, 9004, false, true);
+    $aliceAfterLogout->messagesQueue = [];
+    $aliceAfterLogout->lastInteraction = time();
+    $aliceAfterLogout->lastActive = time();
+    $pDave->lastInteraction = time() - 120;
+    $pDave->lastActive = time() - 120;
+    $pruneRef = new \ReflectionMethod($connEngine, 'pruneStalePlayers');
+    $pruneRef->setAccessible(true);
+    $prunedCount = $pruneRef->invoke($connEngine, $reloadedAfterLogout);
+    $alicePruneMsgs = $aliceAfterLogout->getMessages();
+    assertTest(
+        $prunedCount === 1
+            && count($alicePruneMsgs) === 1
+            && ($alicePruneMsgs[0]['sender'] ?? '') === 'a voice'
+            && ($alicePruneMsgs[0]['text'] ?? '') === 'Dave has lost connection',
+        "GameEngine::pruneStalePlayers() broadcasts 'Dave has lost connection' to remaining players"
+    );
+
+    // 7. Verify it_IT.po contains Italian translations for both strings
+    $itCatalog = \Dimx\I18n::parsePoFile(__DIR__ . '/lang/it_IT.po');
+    assertTest(
+        is_array($itCatalog)
+            && ($itCatalog['%s is with us!'] ?? '') === '%s è con noi!'
+            && ($itCatalog['%s has lost connection'] ?? '') === '%s ha perso la connessione',
+        "it_IT.po contains Italian translations for '%s is with us!' and '%s has lost connection'"
+    );
+
+    @unlink($tmpConnDxw);
+    @$connEngine->pm->resetWorld($connWorldId);
+    \Dimx\I18n::load($prevLang90);
 }
 
 // Clean up test worlds

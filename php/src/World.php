@@ -269,6 +269,17 @@ class World extends DimxObject
     }
 
     /**
+     * Broadcast a system voice chat message to all connected players in the world.
+     */
+    public function speakSystem(string $text): bool
+    {
+        $sender = ($this->defaultCharacter !== null && $this->defaultCharacter->name !== '')
+            ? $this->defaultCharacter->name
+            : I18n::t('a voice');
+        return $this->postChatMessage($sender, $text);
+    }
+
+    /**
      * Signal that the game objective has been achieved and the adventure is completed.
      * Sets world mode to 0 (game won / completed), broadcasts the goal message,
      * posts a chat message, logs the event, and records the goal event in persistence.
@@ -1073,6 +1084,7 @@ class World extends DimxObject
                 $this->forceDropCharacterItems($player);
                 $player->die(true, 1);
                 $this->removePlayer($player);
+                $this->speakSystem(I18n::t('%s has lost connection', $player->name));
             }
         }
 
