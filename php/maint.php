@@ -10,6 +10,7 @@ declare(strict_types=1);
  */
 
 if (session_status() === PHP_SESSION_NONE && !headers_sent()) {
+    session_name('DIMXMAINT_' . substr(sha1(realpath(__DIR__) ?: __DIR__), 0, 8));
     session_start();
 }
 

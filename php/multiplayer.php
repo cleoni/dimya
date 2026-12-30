@@ -27,6 +27,10 @@ if (strtoupper((string)($_SERVER['REQUEST_METHOD'] ?? '')) === 'OPTIONS') {
 }
 
 if (session_status() === PHP_SESSION_NONE) {
+    // Isolate PHP session cookies per installation directory so multiple DimensioneY
+    // games hosted on the same domain never overwrite or invalidate each other's sessions.
+    session_name('DIMXSESS_' . substr(sha1(realpath(__DIR__) ?: __DIR__), 0, 8));
+
     // Support session ID passed explicitly in query, POST, headers, or JSON body (for constrained clients without cookies)
     $incomingSessionId = (string)($_GET['session_id'] ?? $_GET['PHPSESSID'] ?? $_POST['session_id'] ?? $_POST['PHPSESSID'] ?? $_SERVER['HTTP_X_SESSION_ID'] ?? '');
     if ($incomingSessionId === '') {
