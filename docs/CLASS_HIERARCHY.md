@@ -71,6 +71,7 @@ classDiagram
 
     class GameEngine["GameEngine (Command processor)"]
     class PersistenceManager["PersistenceManager (MySQL/PDO + JSON fallback)"]
+    class MailManager["MailManager (Mail queue, SMTP/mail(), confirm & pixel)"]
     class WorldLock["WorldLock (MySQL GET_LOCK mutex)"]
 
     UI <|-- UIhtml
@@ -88,6 +89,8 @@ DimensioneX uses servlets (`multiplayer`, `Maint`) and dedicated exception/utili
 flowchart LR
     multiplayer["multiplayer.php (game gateway)"] --> GameEngine
     maint["maint.php (admin console)"] --> PersistenceManager
+    mail["mail.php (cron worker + confirm/pixel)"] --> MailManager
+    MailManager --> PersistenceManager
     bot["bot.php (cURL test bot client)"] -. HTTP JSON .-> multiplayer
     GameEngine --> WorldLock
     GameEngine --> PersistenceManager
@@ -115,6 +118,7 @@ All classes belong to namespace `Dimx`, located in [`php/src/`](file:///c:/xampp
 | [`Image`](file:///c:/xampp/htdocs/dimya/php/src/Image.php#L11) | [`ManageableObject`](file:///c:/xampp/htdocs/dimya/php/src/ManageableObject.php#L12) | `Image` | [Image.php](file:///c:/xampp/htdocs/dimya/php/src/Image.php) | Media descriptor (`src`, `width`, `height`, `baseline`, `showarea*`); `toHtml()` renders `<img>`, `toDXW()` serialises. |
 | [`Item`](file:///c:/xampp/htdocs/dimya/php/src/Item.php#L12) | [`PeopleContainer`](file:///c:/xampp/htdocs/dimya/php/src/PeopleContainer.php#L12) | `Item` | [Item.php](file:///c:/xampp/htdocs/dimya/php/src/Item.php) | Interactive item with `type` (`main.subtype`), `pickable`, `hideable`, `innerImage`, `zoomImage`; `matchesType()`, `restoreTo()`, `worldChange()`. |
 | [`Link`](file:///c:/xampp/htdocs/dimya/php/src/Link.php#L12) | [`AdvObject`](file:///c:/xampp/htdocs/dimya/php/src/AdvObject.php#L12) | `Link` | [Link.php](file:///c:/xampp/htdocs/dimya/php/src/Link.php) | Directional connection between rooms (`fromto`, `direction`, `isBidirectional`, `open`, `openable`, `locked`); `getTarget()`, `lock()`/`unlock()`, static opposite-direction helpers. |
+| [`MailManager`](file:///c:/xampp/htdocs/dimya/php/src/MailManager.php#L19) | — | — *(new)* | [MailManager.php](file:///c:/xampp/htdocs/dimya/php/src/MailManager.php) | Out-of-band mail queue manager (`dimx_mail_queue`): `enqueue()`, `enqueueActivation()`, `processQueue()` (with `flock` concurrency guard and `simple`/`smtp` transports), `handleConfirm()`, and `handlePixel()`. |
 | [`ManageableObject`](file:///c:/xampp/htdocs/dimya/php/src/ManageableObject.php#L12) | — | `ManageableObject` | [ManageableObject.php](file:///c:/xampp/htdocs/dimya/php/src/ManageableObject.php) | Root scriptable class: reflection-cached property metadata, dynamic `properties`, per-instance `methods` table, magic accessors, `__call()` dispatch. |
 | [`Page`](file:///c:/xampp/htdocs/dimya/php/src/Page.php#L13) | [`ManageableObject`](file:///c:/xampp/htdocs/dimya/php/src/ManageableObject.php#L12) | `Page` | [Page.php](file:///c:/xampp/htdocs/dimya/php/src/Page.php) | HTML template with macro substitution in `toHtml()`. |
 | [`Panel`](file:///c:/xampp/htdocs/dimya/php/src/Panel.php#L11) | — | `Panel` | [Panel.php](file:///c:/xampp/htdocs/dimya/php/src/Panel.php) | Ordered set of `Ctrl` buttons with focus; factories `createDefaultPanel()` / `createChatPanel()`, `getAvailableCommands()` and `isCommandAllowed()` for server-side command filtering. |

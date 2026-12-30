@@ -27,7 +27,7 @@ class PersistenceManager
      * Increment whenever the MySQL schema in initTables() changes.
      * Installations automatically run initTables() once after an upgrade.
      */
-    public const SCHEMA_VERSION = 2;
+    public const SCHEMA_VERSION = 3;
 
     protected ?PDO $pdo = null;
     protected bool $dbConnected = false;
@@ -241,6 +241,25 @@ class PersistenceManager
                 last_read_at      DATETIME     DEFAULT NULL,
                 updated_at        TIMESTAMP    DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
                 INDEX idx_world (world_id)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
+
+            'create_mail_queue' => "CREATE TABLE IF NOT EXISTS dimx_mail_queue (
+                row_id      BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+                mail_type   VARCHAR(32)      NOT NULL DEFAULT 'notification',
+                user_id     INT UNSIGNED     NOT NULL DEFAULT 0,
+                mailto      VARCHAR(255)     NOT NULL DEFAULT '',
+                subject     VARCHAR(255)     NOT NULL DEFAULT '',
+                text        MEDIUMTEXT       NOT NULL,
+                token       VARCHAR(64)      NOT NULL DEFAULT '',
+                status      VARCHAR(24)      NOT NULL DEFAULT 'pending',
+                attempts    TINYINT UNSIGNED NOT NULL DEFAULT 0,
+                last_error  VARCHAR(512)     DEFAULT NULL,
+                queued_on   DATETIME         NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                sent_on     DATETIME         DEFAULT NULL,
+                opened_on   DATETIME         DEFAULT NULL,
+                INDEX idx_status_queued (status, queued_on),
+                INDEX idx_user_type_queued (user_id, mail_type, queued_on),
+                INDEX idx_token (token)
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
         ];
 
@@ -1260,6 +1279,8 @@ class PersistenceManager
         if ($this->isConnected()) {
             try {
                 if ($resolvedId !== null && $resolvedId > 0) {
+                    $mailStmt = $this->pdo->prepare("DELETE FROM dimx_mail_queue WHERE user_id = :id");
+                    $mailStmt->execute([':id' => $resolvedId]);
                     $prefStmt = $this->pdo->prepare("DELETE FROM dimx_player_prefs WHERE player_id = :id");
                     $prefStmt->execute([':id' => $resolvedId]);
                     $stmt = $this->pdo->prepare("DELETE FROM dimx_players WHERE id = :id");

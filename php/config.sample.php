@@ -55,6 +55,24 @@ return [
     ],
 
     // -------------------------------------------------------------------------
+    // Mail Sending Settings
+    // -------------------------------------------------------------------------
+    // method:       'simple' (default, PHP mail()) or 'smtp'
+    // mailsrv:      SMTP server hostname / address
+    // mailport:     SMTP server port (e.g. 587 for TLS, 465 for SSL, 25 for plain)
+    // mailuser:     SMTP account username (also used as the From address)
+    // mailpass:     SMTP account password
+    // mailfromname: Display name shown in the From header
+    'mail' => [
+        'method'       => 'simple',
+        'mailsrv'      => '',
+        'mailport'     => 587,
+        'mailuser'     => '',
+        'mailpass'     => '',
+        'mailfromname' => 'DimensioneY',
+    ],
+
+    // -------------------------------------------------------------------------
     // Administrator Password
     // -------------------------------------------------------------------------
     // Required to authenticate maintenance, world re-seeding, and reset

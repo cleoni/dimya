@@ -61,7 +61,8 @@ php -S localhost:8000
 
 - **Game Client**: `http://localhost:8000/` or `http://localhost:8000/multiplayer.php`
 - **Maintenance Console**: `http://localhost:8000/maint.php`
-- **Configuration**: [`php/config.php`](php/config.php) (template in [`php/config.sample.php`](php/config.sample.php) — configures `base_url`, `serverType` [`'public'` default or `'local'`], `db`, `adminPasswd`, `world_file`, `tickLength` [default `30`s], `msgRefreshRate` [default `5`s for `#msgs` refresh in `UIhtml`], and `testBots`)
+- **Mail Queue Worker & Signals**: `php/mail.php` (run via CLI cron `php php/mail.php` or HTTP `wget` to `mail.php?action=process&key=<adminPasswd>`; also serves public `?action=confirm&t=<token>` email verification links and `?action=pixel&t=<token>` 1×1 tracking pixels outside the game loop)
+- **Configuration**: [`php/config.php`](php/config.php) (template in [`php/config.sample.php`](php/config.sample.php) — configures `base_url`, `serverType` [`'public'` default or `'local'`], `db`, `mail` [`method`, `mailsrv`, `mailport`, `mailuser`, `mailpass`, `mailfromname`], `adminPasswd`, `world_file`, `tickLength` [default `30`s], `msgRefreshRate` [default `5`s for `#msgs` refresh in `UIhtml`], and `testBots`)
 
 ## Quick Guide for Hosting an easy-to-update game server
 

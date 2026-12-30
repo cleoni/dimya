@@ -90,6 +90,7 @@ $sections = [
     86 => ['title' => 'Testing WORLD CHARTS Attribute & view=charts (Tabbed Saved Player Rankings)...', 'keywords' => ['charts', 'world', 'view', 'ranking', 'stats', 'tabs', 'login']],
     87 => ['title' => 'Testing Native containsType() & getContainedType() Built-ins and Built-in Redefinition Error...', 'keywords' => ['containstype', 'getcontainedtype', 'builtin', 'redefinition', 'duplicate', 'recursive']],
     88 => ['title' => 'Testing Built-in profile Command & onProfile Event ($OWNER, $AGENT, $TARGET=null, Prepend Return String & Profile Settings Mockup)...', 'keywords' => ['profile', 'onprofile', 'settings', 'password', 'delete', 'panel']],
+    89 => ['title' => 'Testing Mail Queue (dimx_mail_queue), MailManager Rules (Verification & 1/Day Activation Limit), Confirm & Pixel Signals...', 'keywords' => ['mail', 'smtp', 'queue', 'activation', 'confirm', 'pixel', 'verification']],
 ];
 
 // CLI Options parsing
@@ -11263,6 +11264,198 @@ SB, 'inline_ondeleteaccount.dxl');
         @unlink($f);
     }
     @rmdir($tmpPassDir);
+}
+
+// =========================================================================
+// 89. Mail Queue (dimx_mail_queue), MailManager Rules, Confirm & Pixel
+// =========================================================================
+if (shouldRun(89)) {
+    echo "\n=== 89. Mail Queue (dimx_mail_queue), MailManager Rules, Confirm & Pixel ===\n";
+    $sampleCfg = require __DIR__ . '/config.sample.php';
+    assertTest(
+        is_array($sampleCfg['mail'] ?? null)
+            && array_key_exists('method', $sampleCfg['mail'])
+            && array_key_exists('mailsrv', $sampleCfg['mail'])
+            && array_key_exists('mailport', $sampleCfg['mail'])
+            && array_key_exists('mailuser', $sampleCfg['mail'])
+            && array_key_exists('mailpass', $sampleCfg['mail'])
+            && array_key_exists('mailfromname', $sampleCfg['mail']),
+        "config.sample.php defines mail settings (method, mailsrv, mailport, mailuser, mailpass, mailfromname)"
+    );
+
+    $gifBytes = \Dimx\MailManager::getTransparentGifBytes();
+    assertTest(
+        strlen($gifBytes) === 42 && str_starts_with($gifBytes, 'GIF89a'),
+        "MailManager::getTransparentGifBytes() returns a valid 42-byte 1x1 GIF89a"
+    );
+
+    assertTest(
+        \Dimx\PersistenceManager::SCHEMA_VERSION >= 3,
+        "PersistenceManager::SCHEMA_VERSION is bumped to >= 3 for dimx_mail_queue"
+    );
+
+    if ($pm->isConnected() && $pm->getPdo() !== null) {
+        $pdo = $pm->getPdo();
+        // Ensure tables exist (in case schema stamp predated this run)
+        $pm->initTables();
+
+        $colStmt = $pdo->query("SHOW COLUMNS FROM dimx_mail_queue");
+        $cols = $colStmt ? $colStmt->fetchAll(\PDO::FETCH_COLUMN) : [];
+        foreach (['row_id', 'mail_type', 'user_id', 'mailto', 'subject', 'text', 'token', 'status', 'queued_on', 'sent_on', 'opened_on'] as $expectedCol) {
+            assertTest(
+                in_array($expectedCol, $cols, true),
+                "dimx_mail_queue has column '{$expectedCol}'"
+            );
+        }
+
+        // Create an isolated test account + prefs row in MySQL
+        $mailTestWorld = 'mail_sec89_test';
+        $mailTestUser  = 'MailQueueHero89';
+        $mailTestAddr  = 'mailhero89@example.com';
+
+        $pm->deletePlayerAccount($mailTestWorld, $mailTestUser);
+        $createRes = $pm->createPlayerAccount($mailTestWorld, $mailTestUser, 'MailSecret89', 'r1');
+        $testUid   = (int)($createRes['player_id'] ?? 0);
+        assertTest($testUid > 0, "Created test player account for MailManager tests (id={$testUid})");
+
+        $pm->savePlayerPrefs($mailTestWorld, $mailTestUser, [
+            'email'             => $mailTestAddr,
+            'email_verified_at' => null,
+            'last_read_at'      => null,
+        ], $testUid);
+
+        $sentLog = [];
+        $mockTransport = static function (string $to, string $subject, string $body, array $mailCfg) use (&$sentLog): array {
+            $sentLog[] = ['to' => $to, 'subject' => $subject, 'body' => $body, 'cfg' => $mailCfg];
+            return ['success' => true];
+        };
+
+        $tmpLock = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'dimx_mail_test_' . uniqid() . '.lock';
+        $mm = new \Dimx\MailManager($pm, [
+            'base_url' => 'https://game.example.com/play',
+            'mail'     => [
+                'method'       => 'simple',
+                'mailuser'     => 'noreply@example.com',
+                'mailfromname' => 'DimensioneY Test',
+            ],
+        ], $mockTransport, $tmpLock);
+
+        // 1. Regular notification to unverified email MUST be rejected
+        $rejNotif = $mm->enqueue(\Dimx\MailManager::TYPE_NOTIFICATION, $testUid, $mailTestAddr, 'Hello', '<p>Test</p>');
+        assertTest(
+            empty($rejNotif['success']) && ($rejNotif['code'] ?? '') === 'unverified',
+            "enqueue() refuses notification mail to an unverified email address"
+        );
+
+        // 2. First activation email succeeds
+        $act1 = $mm->enqueueActivation($testUid, $mailTestAddr, $mailTestUser, 'TestWorld');
+        assertTest(
+            !empty($act1['success']) && !empty($act1['row_id']) && !empty($act1['token']),
+            "enqueueActivation() queues an activation email with row_id and cryptographic token"
+        );
+        $actToken = (string)($act1['token'] ?? '');
+        $actRowId = (int)($act1['row_id'] ?? 0);
+
+        // 3. Second activation email within 24h MUST be rate-limited
+        $act2 = $mm->enqueueActivation($testUid, $mailTestAddr, $mailTestUser, 'TestWorld');
+        assertTest(
+            empty($act2['success']) && ($act2['code'] ?? '') === 'rate_limited',
+            "enqueueActivation() enforces 1 activation email per 24h rate limit"
+        );
+
+        // 4. processQueue() sends the pending activation email and injects tracking pixel
+        $proc1 = $mm->processQueue(10);
+        assertTest(
+            !empty($proc1['success']) && ($proc1['sent'] ?? 0) >= 1 && count($sentLog) >= 1,
+            "processQueue() sends queued activation email via transport"
+        );
+        $lastSent = $sentLog[count($sentLog) - 1];
+        assertTest(
+            $lastSent['to'] === $mailTestAddr
+                && str_contains($lastSent['body'], 'action=confirm&t=' . $actToken)
+                && str_contains($lastSent['body'], 'action=pixel&t=' . $actToken),
+            "Sent activation email contains both confirmation link and 1x1 tracking pixel URL"
+        );
+
+        $rowCheck = $pdo->prepare("SELECT status, sent_on, opened_on FROM dimx_mail_queue WHERE row_id = :rid");
+        $rowCheck->execute([':rid' => $actRowId]);
+        $actRow = $rowCheck->fetch(\PDO::FETCH_ASSOC);
+        assertTest(
+            ($actRow['status'] ?? '') === 'sent' && !empty($actRow['sent_on']),
+            "Sent activation row is marked status='sent' with sent_on timestamp"
+        );
+
+        // 5. handleConfirm() verifies email_verified_at in dimx_player_prefs
+        $confRes = $mm->handleConfirm($actToken);
+        assertTest(
+            !empty($confRes['success']) && empty($confRes['already_verified']),
+            "handleConfirm() verifies email address on first click"
+        );
+        $prefsAfter = $pm->getPlayerPrefs($mailTestWorld, $mailTestUser, $testUid);
+        assertTest(
+            !empty($prefsAfter['email_verified_at']) && !empty($prefsAfter['last_read_at']),
+            "handleConfirm() populates email_verified_at and last_read_at in dimx_player_prefs"
+        );
+
+        $confRes2 = $mm->handleConfirm($actToken);
+        assertTest(
+            !empty($confRes2['success']) && !empty($confRes2['already_verified']),
+            "handleConfirm() is idempotent and reports already_verified on repeat click"
+        );
+
+        // 6. Now verified -> notification email is accepted and sent
+        $notif1 = $mm->enqueue(\Dimx\MailManager::TYPE_NOTIFICATION, $testUid, $mailTestAddr, 'You got mail', '<p>Alert!</p>');
+        assertTest(
+            !empty($notif1['success']) && !empty($notif1['row_id']) && !empty($notif1['token']),
+            "enqueue() accepts notification mail once recipient email is verified"
+        );
+        $notifToken = (string)($notif1['token'] ?? '');
+        $notifRowId = (int)($notif1['row_id'] ?? 0);
+
+        $proc2 = $mm->processQueue(10);
+        assertTest(
+            !empty($proc2['success']) && ($proc2['sent'] ?? 0) >= 1,
+            "processQueue() sends queued notification mail to verified recipient"
+        );
+
+        // 7. handlePixel() records opened_on on queue row and updates last_read_at
+        $pixRes = $mm->handlePixel($notifToken);
+        assertTest(
+            !empty($pixRes['recorded']) && (int)($pixRes['row_id'] ?? 0) === $notifRowId,
+            "handlePixel() records tracking pixel open for notification token"
+        );
+        $rowCheck->execute([':rid' => $notifRowId]);
+        $notifRow = $rowCheck->fetch(\PDO::FETCH_ASSOC);
+        assertTest(
+            !empty($notifRow['opened_on']),
+            "handlePixel() sets opened_on timestamp on dimx_mail_queue row"
+        );
+
+        // 8. Defense-in-depth: if email becomes unverified before sending, processQueue() skips it
+        $notif2 = $mm->enqueue(\Dimx\MailManager::TYPE_NOTIFICATION, $testUid, $mailTestAddr, 'Late notice', '<p>Will be skipped</p>');
+        $notif2RowId = (int)($notif2['row_id'] ?? 0);
+        $pm->savePlayerPrefs($mailTestWorld, $mailTestUser, ['email_verified_at' => null], $testUid);
+        $sentBeforeSkip = count($sentLog);
+        $proc3 = $mm->processQueue(10);
+        $rowCheck->execute([':rid' => $notif2RowId]);
+        $notif2Row = $rowCheck->fetch(\PDO::FETCH_ASSOC);
+        assertTest(
+            ($notif2Row['status'] ?? '') === 'skipped' && count($sentLog) === $sentBeforeSkip,
+            "processQueue() re-checks verification at send time and skips mail if email is no longer verified"
+        );
+
+        // Cleanup test account (also tests dimx_mail_queue cleanup in deletePlayerAccount)
+        $pm->deletePlayerAccount($mailTestWorld, $mailTestUser, $testUid);
+        $remStmt = $pdo->prepare("SELECT COUNT(*) FROM dimx_mail_queue WHERE user_id = :uid");
+        $remStmt->execute([':uid' => $testUid]);
+        assertTest(
+            (int)$remStmt->fetchColumn() === 0,
+            "deletePlayerAccount() removes associated dimx_mail_queue rows"
+        );
+        @unlink($tmpLock);
+    } else {
+        echo "  [SKIP] MySQL not connected; skipped live DB assertions for dimx_mail_queue.\n";
+    }
 }
 
 // Clean up test worlds
