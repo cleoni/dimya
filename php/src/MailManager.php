@@ -31,17 +31,19 @@ class MailManager
 
     public const MAX_ATTEMPTS              = 3;
     public const DEFAULT_BATCH_SIZE        = 20;
+    public const MIN_RUN_INTERVAL_SECONDS  = 10;
     public const ACTIVATION_COOLDOWN_HOURS = 24;
     public const ACTIVATION_EXPIRY_HOURS   = 48;
     public const RECOVERY_COOLDOWN_MINUTES = 15;
     public const RECOVERY_EXPIRY_HOURS     = 2;
 
-    /** 1x1 transparent GIF (43 bytes) for tracking pixel responses. */
+    /** 1x1 transparent GIF (42 bytes) for tracking pixel responses. */
     public const TRANSPARENT_GIF_BASE64 = 'R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
 
     protected PersistenceManager $pm;
     protected array $config;
     protected string $lockFile;
+    protected string $lastRunFile;
 
     /** @var callable|null Optional transport override for automated testing: fn(string $to, string $subject, string $body, array $mailCfg): array{success: bool, error?: string} */
     protected $transportOverride;
@@ -50,12 +52,63 @@ class MailManager
         PersistenceManager $pm,
         array $config = [],
         ?callable $transportOverride = null,
-        ?string $lockFile = null
+        ?string $lockFile = null,
+        ?string $lastRunFile = null
     ) {
         $this->pm                = $pm;
         $this->config            = $config;
         $this->transportOverride = $transportOverride;
         $this->lockFile          = $lockFile ?? (__DIR__ . '/../data/mail_worker.lock');
+        $this->lastRunFile       = $lastRunFile ?? (dirname($this->lockFile) . DIRECTORY_SEPARATOR . 'mail_worker_last_run.txt');
+    }
+
+    /**
+     * Derive a one-way SHA-256 key from `adminPasswd` so optional HTTP cron triggers
+     * (`mail.php?action=process&key=...`) never expose the plaintext admin password in server logs.
+     */
+    public static function computeCronKey(string $adminPasswd): string
+    {
+        if ($adminPasswd === '') {
+            return '';
+        }
+        return hash('sha256', 'dimx_mail_cron:' . $adminPasswd);
+    }
+
+    /**
+     * Return the Unix timestamp (float seconds) of the last mail queue run, or 0.0 if never run.
+     */
+    public function getLastRunTimestamp(): float
+    {
+        if (!is_file($this->lastRunFile)) {
+            return 0.0;
+        }
+        $raw = trim((string)@file_get_contents($this->lastRunFile));
+        return is_numeric($raw) ? (float)$raw : 0.0;
+    }
+
+    /**
+     * Check whether at least `$minIntervalSeconds` have elapsed since the last execution.
+     */
+    public function isCooldownElapsed(int $minIntervalSeconds = self::MIN_RUN_INTERVAL_SECONDS): bool
+    {
+        if ($minIntervalSeconds <= 0) {
+            return true;
+        }
+        $lastRun = $this->getLastRunTimestamp();
+        if ($lastRun <= 0.0) {
+            return true;
+        }
+        return (microtime(true) - $lastRun) >= $minIntervalSeconds;
+    }
+
+    protected function recordLastRunTimestamp(?float $timestamp = null): void
+    {
+        $dir = dirname($this->lastRunFile);
+        if (!is_dir($dir)) {
+            @mkdir($dir, 0777, true);
+        }
+        $ts = $timestamp ?? microtime(true);
+        @file_put_contents($this->lastRunFile, sprintf('%.6f', $ts), LOCK_EX);
     }
 
     // =========================================================================
@@ -571,17 +624,49 @@ class MailManager
     // =========================================================================
 
     /**
-     * Extract pending (and retryable failed) mails from `dimx_mail_queue` and send them.
-     * Protected by a non-blocking file lock so overlapping 1-minute cron runs never double-send.
+     * WP-Cron style entry point intended to run at request shutdown (outside WorldLock).
+     * Performs a fast file-based timestamp check first so consecutive calls within
+     * `$minIntervalSeconds` (default 10s) return immediately with zero DB queries.
      *
-     * @return array{success: bool, locked: bool, processed: int, sent: int, skipped: int, failed: int, error?: string}
+     * @return array{success: bool, throttled: bool, locked: bool, processed: int, sent: int, skipped: int, failed: int, error?: string}
      */
-    public function processQueue(int $batchSize = self::DEFAULT_BATCH_SIZE): array
-    {
+    public function maybeProcessQueue(
+        int $batchSize = self::DEFAULT_BATCH_SIZE,
+        int $minIntervalSeconds = self::MIN_RUN_INTERVAL_SECONDS
+    ): array {
+        return $this->processQueue($batchSize, true, $minIntervalSeconds);
+    }
+
+    /**
+     * Extract pending (and retryable failed) mails from `dimx_mail_queue` and send them.
+     * Protected by a non-blocking file lock and an optional minimum interval cooldown
+     * so overlapping or rapid consecutive calls never double-send.
+     *
+     * @return array{success: bool, throttled: bool, locked: bool, processed: int, sent: int, skipped: int, failed: int, error?: string}
+     */
+    public function processQueue(
+        int $batchSize = self::DEFAULT_BATCH_SIZE,
+        bool $enforceCooldown = false,
+        int $minIntervalSeconds = self::MIN_RUN_INTERVAL_SECONDS
+    ): array {
+        // Fast-path throttle check before touching DB or lock file
+        if ($enforceCooldown && !$this->isCooldownElapsed($minIntervalSeconds)) {
+            return [
+                'success'   => true,
+                'throttled' => true,
+                'locked'    => false,
+                'processed' => 0,
+                'sent'      => 0,
+                'skipped'   => 0,
+                'failed'    => 0,
+            ];
+        }
+
         $pdo = $this->pm->getPdo();
         if (!$this->pm->isConnected() || $pdo === null) {
             return [
                 'success'   => false,
+                'throttled' => false,
                 'locked'    => false,
                 'processed' => 0,
                 'sent'      => 0,
@@ -602,6 +687,7 @@ class MailManager
         if ($fp === false) {
             return [
                 'success'   => false,
+                'throttled' => false,
                 'locked'    => false,
                 'processed' => 0,
                 'sent'      => 0,
@@ -615,6 +701,7 @@ class MailManager
             fclose($fp);
             return [
                 'success'   => true,
+                'throttled' => false,
                 'locked'    => true,
                 'processed' => 0,
                 'sent'      => 0,
@@ -622,6 +709,24 @@ class MailManager
                 'failed'    => 0,
             ];
         }
+
+        // Re-check cooldown inside the exclusive lock to prevent boundary races
+        if ($enforceCooldown && !$this->isCooldownElapsed($minIntervalSeconds)) {
+            @flock($fp, LOCK_UN);
+            fclose($fp);
+            return [
+                'success'   => true,
+                'throttled' => true,
+                'locked'    => false,
+                'processed' => 0,
+                'sent'      => 0,
+                'skipped'   => 0,
+                'failed'    => 0,
+            ];
+        }
+
+        // Record execution timestamp immediately upon acquiring the lock
+        $this->recordLastRunTimestamp();
 
         $processed = 0;
         $sent      = 0;
@@ -704,6 +809,7 @@ class MailManager
             error_log('MailManager::processQueue DB error: ' . $e->getMessage());
             return [
                 'success'   => false,
+                'throttled' => false,
                 'locked'    => false,
                 'processed' => $processed,
                 'sent'      => $sent,
@@ -718,6 +824,7 @@ class MailManager
 
         return [
             'success'   => true,
+            'throttled' => false,
             'locked'    => false,
             'processed' => $processed,
             'sent'      => $sent,

@@ -8,16 +8,19 @@ declare(strict_types=1);
  * and `WorldLock`.
  *
  * Usage:
- *  1. CLI cron (every 1 minute):
+ *  1. Automatic WP-Cron style processing: triggered automatically at shutdown
+ *     of `multiplayer.php` (outside WorldLock), throttled to at most once every 10 seconds.
+ *  2. Optional CLI cron:
  *       php /path/to/php/mail.php
- *  2. HTTP cron via wget/curl (protected by `adminPasswd` from config.php):
- *       wget -qO- "https://yourdomain.com/play/mail.php?action=process&key=YOUR_ADMIN_PASSWD"
- *  3. Email address confirmation link (public):
+ *       php /path/to/php/mail.php --print-key   (prints SHA-256 cron key for HTTP wget)
+ *  3. Optional HTTP cron via wget/curl (protected by one-way SHA-256 hash of `adminPasswd`):
+ *       wget -qO- "https://yourdomain.com/play/mail.php?action=process&key=<SHA256_CRON_KEY>"
+ *  4. Email address confirmation link (public):
  *       https://yourdomain.com/play/php/mail.php?action=confirm&t=<token>
- *  4. Password recovery page & reset link (public):
+ *  5. Password recovery page & reset link (public):
  *       https://yourdomain.com/play/php/mail.php?action=recover
  *       https://yourdomain.com/play/php/mail.php?action=recover&t=<token>
- *  5. Tracking pixel (public, returns 1x1 transparent GIF):
+ *  6. Tracking pixel (public, returns 1x1 transparent GIF):
  *       https://yourdomain.com/play/php/mail.php?action=pixel&t=<token>
  */
 
@@ -43,6 +46,10 @@ $mailManager = new MailManager($pm, $config);
 if (PHP_SAPI === 'cli') {
     $batchSize = MailManager::DEFAULT_BATCH_SIZE;
     foreach ($argv ?? [] as $arg) {
+        if ($arg === '--print-key') {
+            echo MailManager::computeCronKey((string)($config['adminPasswd'] ?? '')) . PHP_EOL;
+            exit(0);
+        }
         if (str_starts_with($arg, '--batch=')) {
             $batchSize = max(1, (int)substr($arg, 8));
         }
@@ -240,12 +247,12 @@ if ($action === 'recover') {
     exit;
 }
 
-// ---- 2c. HTTP cron trigger (e.g. wget/curl) protected by adminPasswd ----
+// ---- 2c. Optional HTTP cron trigger (protected by one-way SHA-256 hash of adminPasswd) ----
 if ($action === 'process' || $action === 'cron') {
     header('Content-Type: application/json; charset=UTF-8');
-    $expectedKey = (string)($config['adminPasswd'] ?? '');
-    $providedKey = (string)($_REQUEST['key'] ?? $_REQUEST['adminPasswd'] ?? '');
-    if ($expectedKey === '' || $providedKey === '' || !hash_equals($expectedKey, $providedKey)) {
+    $expectedHash = MailManager::computeCronKey((string)($config['adminPasswd'] ?? ''));
+    $providedKey  = trim((string)($_REQUEST['key'] ?? ''));
+    if ($expectedHash === '' || $providedKey === '' || !hash_equals($expectedHash, $providedKey)) {
         http_response_code(403);
         echo json_encode(['success' => false, 'error' => 'Unauthorized'], JSON_UNESCAPED_UNICODE);
         exit;
@@ -254,8 +261,9 @@ if ($action === 'process' || $action === 'cron') {
     $batchSize = isset($_REQUEST['batch'])
         ? max(1, (int)$_REQUEST['batch'])
         : MailManager::DEFAULT_BATCH_SIZE;
+    $force = !empty($_REQUEST['force']);
 
-    $result = $mailManager->processQueue($batchSize);
+    $result = $mailManager->processQueue($batchSize, !$force);
     http_response_code(!empty($result['success']) ? 200 : 500);
     echo json_encode($result, JSON_UNESCAPED_UNICODE);
     exit;

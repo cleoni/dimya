@@ -11296,6 +11296,42 @@ if (shouldRun(89)) {
         "PersistenceManager::SCHEMA_VERSION is bumped to >= 3 for dimx_mail_queue"
     );
 
+    // One-way SHA-256 cron key derivation (never exposes plaintext adminPasswd in logs)
+    $cronKey = \Dimx\MailManager::computeCronKey('mySecretAdminPass');
+    assertTest(
+        strlen($cronKey) === 64 && ctype_xdigit($cronKey) && $cronKey !== 'mySecretAdminPass' && \Dimx\MailManager::computeCronKey('') === '',
+        "MailManager::computeCronKey() returns a 64-hex SHA-256 hash and never plaintext"
+    );
+
+    // WP-Cron style 10-second cooldown throttling (file-based timestamp check, zero DB queries when throttled)
+    $tmpThrottleDir  = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'dimx_mail_throttle_' . uniqid();
+    @mkdir($tmpThrottleDir, 0777, true);
+    $tmpThrottleLock = $tmpThrottleDir . DIRECTORY_SEPARATOR . 'worker.lock';
+    $tmpThrottleTs   = $tmpThrottleDir . DIRECTORY_SEPARATOR . 'last_run.txt';
+    $mmThrottle      = new \Dimx\MailManager($pm, [], null, $tmpThrottleLock, $tmpThrottleTs);
+    assertTest(
+        $mmThrottle->isCooldownElapsed(10) === true,
+        "MailManager::isCooldownElapsed(10) returns true before first run"
+    );
+    file_put_contents($tmpThrottleTs, sprintf('%.6f', microtime(true)));
+    assertTest(
+        $mmThrottle->isCooldownElapsed(10) === false,
+        "MailManager::isCooldownElapsed(10) returns false immediately after a run"
+    );
+    $throttledRes = $mmThrottle->maybeProcessQueue(10, 10);
+    assertTest(
+        !empty($throttledRes['success']) && !empty($throttledRes['throttled']) && ($throttledRes['processed'] ?? -1) === 0,
+        "MailManager::maybeProcessQueue() immediately throttles consecutive calls within 10 seconds"
+    );
+    file_put_contents($tmpThrottleTs, sprintf('%.6f', microtime(true) - 12.0));
+    assertTest(
+        $mmThrottle->isCooldownElapsed(10) === true,
+        "MailManager::isCooldownElapsed(10) returns true once >= 10 seconds have elapsed"
+    );
+    @unlink($tmpThrottleTs);
+    @unlink($tmpThrottleLock);
+    @rmdir($tmpThrottleDir);
+
     // URL builder checks (game root -> /php/mail.php, avoiding duplicate /php)
     $mmRoot = new \Dimx\MailManager($pm, ['base_url' => 'https://www.dimensionex.net/thebeach/']);
     $mmPhp  = new \Dimx\MailManager($pm, ['base_url' => 'https://www.dimensionex.net/thebeach/php']);
@@ -11327,8 +11363,11 @@ if (shouldRun(89)) {
         $mailTestAddr  = 'mailhero89@example.com';
 
         $pm->deletePlayerAccount($mailTestWorld, $mailTestUser);
-        $createRes = $pm->createPlayerAccount($mailTestWorld, $mailTestUser, 'MailSecret89', 'r1');
-        $testUid   = (int)($createRes['player_id'] ?? 0);
+        $createRes = $pm->authenticateOrCreatePlayer($mailTestWorld, $mailTestUser, 'MailSecret89', false);
+        $testUid   = (int)($createRes['numeric_id'] ?? 0);
+        if ($testUid <= 0) {
+            $testUid = (int)($pm->resolvePlayerAccountId($mailTestWorld, $mailTestUser) ?? 0);
+        }
         assertTest($testUid > 0, "Created test player account for MailManager tests (id={$testUid})");
 
         $pm->savePlayerPrefs($mailTestWorld, $mailTestUser, [
@@ -11386,7 +11425,7 @@ if (shouldRun(89)) {
         assertTest(
             $lastSent['to'] === $mailTestAddr
                 && str_contains($lastSent['body'], 'action=confirm&t=' . $actToken)
-                && str_contains($lastSent['body'], 'action=pixel&t=' . $actToken),
+                && (str_contains($lastSent['body'], 'action=pixel&t=' . $actToken) || str_contains($lastSent['body'], 'action=pixel&amp;t=' . $actToken)),
             "Sent activation email contains both confirmation link and 1x1 tracking pixel URL"
         );
 
@@ -11474,16 +11513,19 @@ if (shouldRun(89)) {
             ],
         ]);
         $profWorld = new \Dimx\World($profMailWorld, 'MailTestWorld');
-        $profWorld->addRoom(new \Dimx\Room('r1', 'Lobby'));
+        $profRoom  = new \Dimx\Room($profWorld, 'r1', 'Lobby');
+        $profWorld->addRoom($profRoom);
         $profWorld->defaultRoom = 'r1';
-        $pm->saveWorldState($profWorld);
+        $pm->saveWorld($profWorld);
 
-        $profCreate = $pm->createPlayerAccount($profMailWorld, $profMailUser, 'ProfPass89', 'r1');
-        $profUid    = (int)($profCreate['player_id'] ?? 0);
-        $profPlayer = new \Dimx\Player('p89_prof', $profMailUser);
+        $profCreate = $pm->authenticateOrCreatePlayer($profMailWorld, $profMailUser, 'ProfPass89', false);
+        $profUid    = (int)($profCreate['numeric_id'] ?? $pm->resolvePlayerAccountId($profMailWorld, $profMailUser) ?? 0);
+        $profPlayer = new \Dimx\Player($profWorld, $profMailUser, 'p89_prof');
         $profPlayer->numericId = $profUid;
-        $profWorld->addPlayer($profPlayer, 'r1');
-        $pm->saveWorldState($profWorld);
+        $profPlayer->lastActivity = time();
+        $profWorld->addPlayer($profPlayer);
+        $profRoom->addObject($profPlayer);
+        $pm->saveWorld($profWorld);
 
         $resSaveEmail = $profEng->processCommand(
             $profMailUser,

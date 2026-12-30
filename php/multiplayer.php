@@ -65,6 +65,24 @@ $baseUrl  = $config['base_url'] ?? '';
 $testBots = (array)($config['testBots'] ?? ['BotAlpha']);
 $pm       = new PersistenceManager($dbConfig, __DIR__ . '/data');
 
+// WP-Cron style mail queue runner: executes after the player request & WorldLock finish.
+// Throttled by a timestamp file (php/data/mail_worker_last_run.txt) so at least 10 seconds
+// elapse between consecutive runs, avoiding any external cron requirement.
+register_shutdown_function(static function () use ($pm, $config): void {
+    if (session_status() === PHP_SESSION_ACTIVE) {
+        @session_write_close();
+    }
+    if (function_exists('fastcgi_finish_request')) {
+        @fastcgi_finish_request();
+    }
+    try {
+        $mailManager = new \Dimx\MailManager($pm, $config);
+        $mailManager->maybeProcessQueue();
+    } catch (\Throwable $e) {
+        error_log('MailManager shutdown runner error: ' . $e->getMessage());
+    }
+});
+
 // Helper to instantiate appropriate Bot UI (UIjson for test bots, UIbot for standard bots)
 $createBotUi = function (string $name) use ($testBots): UI {
     return in_array($name, $testBots, true) ? new UIjson() : new UIbot();

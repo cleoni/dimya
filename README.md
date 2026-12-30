@@ -61,7 +61,7 @@ php -S localhost:8000
 
 - **Game Client**: `http://localhost:8000/` or `http://localhost:8000/multiplayer.php`
 - **Maintenance Console**: `http://localhost:8000/maint.php`
-- **Mail Queue Worker & Signals**: `php/mail.php` (run via CLI cron `php php/mail.php` or HTTP `wget` to `mail.php?action=process&key=<adminPasswd>`; also serves public `?action=confirm&t=<token>` email verification links, `?action=recover` / `?action=recover&t=<token>` password recovery, and `?action=pixel&t=<token>` 1×1 tracking pixels outside the game loop)
+- **Mail Queue Worker & Signals**: Automatically processed WP-Cron style at the end of `multiplayer.php` requests (outside `WorldLock`, throttled to at most once every 10 seconds via `php/data/mail_worker_last_run.txt` — no external cron required). [`php/mail.php`](php/mail.php) handles public `?action=confirm&t=<token>` email verification links, `?action=recover` / `?action=recover&t=<token>` password recovery, `?action=pixel&t=<token>` 1×1 tracking pixels, and optional CLI/HTTP cron (`php php/mail.php` or `mail.php?action=process&key=<sha256_hash>`, printable via `php php/mail.php --print-key`).
 - **Configuration**: [`php/config.php`](php/config.php) (template in [`php/config.sample.php`](php/config.sample.php) — configures `base_url`, `serverType` [`'public'` default or `'local'`], `db`, `mail` [`method`, `mailsrv`, `mailport`, `mailuser`, `mailpass`, `mailfromname`], `adminPasswd`, `world_file`, `tickLength` [default `30`s], `msgRefreshRate` [default `5`s for `#msgs` refresh in `UIhtml`], and `testBots`)
 
 ## Quick Guide for Hosting an easy-to-update game server
