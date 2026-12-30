@@ -228,7 +228,9 @@ Every command cycle follows this processing pipeline:
   * Stored in a dedicated table **`dimx_player_prefs`** (`player_id INT UNSIGNED PRIMARY KEY`, `world_id`, `email`, `email_verified_at`, `prefs_json`, `last_read_at`, `updated_at` — or `player_prefs_<world>_<player_id>.json` in file-fallback mode), linked `1:1` to `dimx_players.id` so notification emails, verification timestamps (`email_verified_at`, initially `NULL`), and future notification preferences / last-read timestamps remain isolated from `dimx_players`.
 * **Behavior**:
   * Requires the player to be actively connected in `$world->players`.
-  * Validates `email` format when non-empty (an empty string clears a previously saved email).
+  * Validates `email` format when non-empty (an empty string clears a previously saved email and resets `email_verified_at` to `NULL`).
+  * When a new or changed non-empty email is saved, resets `email_verified_at` to `NULL` and automatically enqueues an outbound `activation` email in `dimx_mail_queue` via `MailManager::enqueueActivation()` (subject to the 1-per-24h rate limit). Re-saving the same unverified email when no activation has been queued in the last 24h also queues an activation email; re-saving an already-verified email leaves `email_verified_at` untouched and does not enqueue a new activation email.
+  * Clicking the confirmation link (`mail.php?action=confirm&t=<token>`) validates the 48-hour token via `MailManager::handleConfirm()` and populates `dimx_player_prefs.email_verified_at` and `last_read_at`. The `[Profile Settings]` form displays a **Verified** / **Not verified** badge next to the Email label.
   * Does not fire any SmallBasic event (pure engine-managed storage).
 
 ### 14. `save`

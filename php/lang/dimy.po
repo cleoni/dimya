@@ -1177,6 +1177,93 @@ msgstr ""
 msgid "Failed saving profile settings."
 msgstr ""
 
-#: php/src/GameEngine.php:2208
+#: php/src/GameEngine.php:2257
 msgid "Profile settings saved."
+msgstr ""
+
+#: php/src/GameEngine.php:2272
+#, php-format
+msgid "A confirmation email has been queued for %s. Please check your inbox and click the activation link."
+msgstr ""
+
+#: php/src/GameEngine.php:2278
+msgid "Could not queue confirmation email at this time."
+msgstr ""
+
+#: php/src/GameEngine.php:2399
+msgid "Verified"
+msgstr ""
+
+#: php/src/GameEngine.php:2401
+msgid "Not verified"
+msgstr ""
+
+#: php/src/MailManager.php:185
+msgid "A verification email was already sent within the last 24 hours."
+msgstr ""
+
+#: php/src/MailManager.php:193
+msgid "Cannot send mail to an unverified email address."
+msgstr ""
+
+#: php/src/MailManager.php:250
+#, php-format
+msgid "%s - Confirm your email address"
+msgstr ""
+
+#: php/src/MailManager.php:251
+#, php-format
+msgid "Hello %s,"
+msgstr ""
+
+#: php/src/MailManager.php:252
+msgid "Please confirm your email address by clicking the link below:"
+msgstr ""
+
+#: php/src/MailManager.php:254
+msgid "If you did not request this email, you can safely ignore it."
+msgstr ""
+
+#: php/src/MailManager.php:519
+msgid "Service temporarily unavailable."
+msgstr ""
+
+#: php/src/MailManager.php:524
+msgid "Invalid confirmation link."
+msgstr ""
+
+#: php/src/MailManager.php:540
+msgid "Confirmation link is invalid or expired."
+msgstr ""
+
+#: php/src/MailManager.php:553
+msgid "Confirmation link has expired."
+msgstr ""
+
+#: php/src/MailManager.php:564
+msgid "This email address no longer matches your current profile."
+msgstr ""
+
+#: php/src/MailManager.php:579
+msgid "Your email address is already verified."
+msgstr ""
+
+#: php/src/MailManager.php:593
+msgid "Your email address has been confirmed."
+msgstr ""
+
+#: php/src/MailManager.php:597
+msgid "Unable to confirm email address at this time."
+msgstr ""
+
+#: php/mail.php:79
+msgid "Email Confirmed"
+msgstr ""
+
+#: php/mail.php:79
+msgid "Confirmation Failed"
+msgstr ""
+
+#: php/mail.php:99
+msgid "Return to Game"
 msgstr ""

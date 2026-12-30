@@ -2234,7 +2234,17 @@ class GameEngine
                     break;
                 }
 
-                $savePrefRes = $this->pm->savePlayerPrefs($world->id, $player->name, ['email' => $email], $player->numericId);
+                $existingPrefs = $this->pm->getPlayerPrefs($world->id, $player->name, $player->numericId);
+                $previousEmail = trim((string)($existingPrefs['email'] ?? ''));
+                $wasVerified   = !empty($existingPrefs['email_verified_at']);
+                $emailChanged  = strtolower($email) !== strtolower($previousEmail);
+
+                $prefUpdate = ['email' => $email];
+                if ($email === '' || $emailChanged) {
+                    $prefUpdate['email_verified_at'] = null;
+                }
+
+                $savePrefRes = $this->pm->savePlayerPrefs($world->id, $player->name, $prefUpdate, $player->numericId);
                 if (empty($savePrefRes['success'])) {
                     $errMsg = (string)($savePrefRes['error'] ?? I18n::t('Failed saving profile settings.'));
                     $player->display('<span style="color:#f87171">' . htmlspecialchars($errMsg, ENT_QUOTES, 'UTF-8') . '</span>');
@@ -2246,6 +2256,36 @@ class GameEngine
                     $player->numericId = (int)$savePrefRes['player_id'];
                 }
                 $player->display('<span style="color:#4ade80"><b>' . htmlspecialchars(I18n::t('Profile settings saved.'), ENT_QUOTES, 'UTF-8') . '</b></span>');
+
+                if ($email !== '') {
+                    $playerId = (int)($player->numericId ?? ($savePrefRes['player_id'] ?? 0));
+                    if ($playerId > 0) {
+                        $mailConfig = $this->config;
+                        if (empty($mailConfig['base_url']) && $this->baseUrl !== '') {
+                            $mailConfig['base_url'] = $this->baseUrl;
+                        }
+                        $mailManager = new MailManager($this->pm, $mailConfig);
+
+                        if ($emailChanged) {
+                            $enqRes = $mailManager->enqueueActivation($playerId, $email, $player->name, $world->name);
+                            if (!empty($enqRes['success'])) {
+                                $player->display('<span style="color:#38bdf8">' . htmlspecialchars(I18n::t('A confirmation email has been queued for %s. Please check your inbox and click the activation link.', $email), ENT_QUOTES, 'UTF-8') . '</span>');
+                            } elseif (($enqRes['code'] ?? '') === 'rate_limited') {
+                                $player->display('<span style="color:#fbbf24">' . htmlspecialchars((string)($enqRes['error'] ?? I18n::t('A verification email was already sent within the last 24 hours.')), ENT_QUOTES, 'UTF-8') . '</span>');
+                            } elseif (($enqRes['code'] ?? '') !== 'db_unavailable') {
+                                $this->log('saveprof: failed to enqueue activation email: ' . (string)($enqRes['error'] ?? 'unknown'));
+                                $player->display('<span style="color:#fbbf24">' . htmlspecialchars(I18n::t('Could not queue confirmation email at this time.'), ENT_QUOTES, 'UTF-8') . '</span>');
+                            }
+                        } elseif (!$wasVerified && !$mailManager->hasRecentActivation($playerId)) {
+                            $enqRes = $mailManager->enqueueActivation($playerId, $email, $player->name, $world->name);
+                            if (!empty($enqRes['success'])) {
+                                $player->display('<span style="color:#38bdf8">' . htmlspecialchars(I18n::t('A confirmation email has been queued for %s. Please check your inbox and click the activation link.', $email), ENT_QUOTES, 'UTF-8') . '</span>');
+                            } elseif (($enqRes['code'] ?? '') !== 'db_unavailable' && ($enqRes['code'] ?? '') !== 'rate_limited') {
+                                $this->log('saveprof: failed to enqueue activation email: ' . (string)($enqRes['error'] ?? 'unknown'));
+                            }
+                        }
+                    }
+                }
                 break;
 
             case 'save':
@@ -2345,10 +2385,19 @@ class GameEngine
         $worldId      = $player->world?->id ?? $this->worldId;
         $actionUrl    = htmlspecialchars(($player->world !== null) ? $player->world->getNavigatorUrl() : 'multiplayer.php', ENT_QUOTES, 'UTF-8');
         $safeName     = htmlspecialchars($player->name, ENT_QUOTES, 'UTF-8');
+        $prefs        = $this->pm->getPlayerPrefs($worldId, $player->name, $player->numericId);
         $currentEmail = $emailOverride !== null
             ? $emailOverride
-            : (string)($this->pm->getPlayerPrefs($worldId, $player->name, $player->numericId)['email'] ?? '');
+            : (string)($prefs['email'] ?? '');
         $safeEmail    = htmlspecialchars($currentEmail, ENT_QUOTES, 'UTF-8');
+        $emailBadge   = '';
+        if ($emailOverride === null && $currentEmail !== '') {
+            if (!empty($prefs['email_verified_at'])) {
+                $emailBadge = ' <span style="color:#4ade80;font-size:0.85em">(&#10003; ' . htmlspecialchars(I18n::t('Verified'), ENT_QUOTES, 'UTF-8') . ')</span>';
+            } else {
+                $emailBadge = ' <span style="color:#fbbf24;font-size:0.85em">(' . htmlspecialchars(I18n::t('Not verified'), ENT_QUOTES, 'UTF-8') . ')</span>';
+            }
+        }
         $title        = htmlspecialchars(I18n::t('Profile Settings'), ENT_QUOTES, 'UTF-8');
         $lblAccount   = htmlspecialchars(I18n::t('Account'), ENT_QUOTES, 'UTF-8');
         $lblChangePwd = htmlspecialchars(I18n::t('Change Password'), ENT_QUOTES, 'UTF-8');
@@ -2387,7 +2436,7 @@ class GameEngine
             . '<button type="submit" class="dimx-btn" id="btn_chgpass" data-cmd="chgpass" onclick="this.form.cmd.value=\'chgpass\';">' . $lblChangePwd . '</button>'
             . '</div> '
             . '<div style="margin-bottom:8px">'
-            . '<b>' . $lblEmail . ':</b><br/>'
+            . '<b>' . $lblEmail . ':</b>' . $emailBadge . '<br/>'
             . '<input type="text" name="email" value="' . $safeEmail . '" placeholder="' . $lblEmail . '" inputmode="email" autocomplete="email" onkeydown="if(event.key===\'Enter\'){this.form.cmd.value=\'saveprof\';}" style="margin:2px 4px 2px 0" /> '
             . '<button type="submit" class="dimx-btn" id="btn_saveprof" data-cmd="saveprof" onclick="this.form.cmd.value=\'saveprof\';">' . $lblSave . '</button>'
             . '</div> '

@@ -11444,6 +11444,148 @@ if (shouldRun(89)) {
             "processQueue() re-checks verification at send time and skips mail if email is no longer verified"
         );
 
+        // 9. End-to-end: GameEngine `saveprof` enqueues type=activation, confirm link verifies, profile reflects Verified badge, changing email resets verification
+        $profMailWorld = 'w89_saveprof_mail';
+        $profMailUser  = 'SaveProfMail89';
+        $profEmail1    = 'saveprof1@example.com';
+        $profEmail2    = 'saveprof2@example.com';
+        $pm->deletePlayerAccount($profMailWorld, $profMailUser);
+        @$pm->resetWorld($profMailWorld);
+
+        $profEng = new \Dimx\GameEngine($pm, $profMailWorld, null, 'https://game.example.com/play', [
+            'base_url' => 'https://game.example.com/play',
+            'mail'     => [
+                'method'       => 'simple',
+                'mailuser'     => 'noreply@example.com',
+                'mailfromname' => 'DimensioneY Test',
+            ],
+        ]);
+        $profWorld = new \Dimx\World($profMailWorld, 'MailTestWorld');
+        $profWorld->addRoom(new \Dimx\Room('r1', 'Lobby'));
+        $profWorld->defaultRoom = 'r1';
+        $pm->saveWorldState($profWorld);
+
+        $profCreate = $pm->createPlayerAccount($profMailWorld, $profMailUser, 'ProfPass89', 'r1');
+        $profUid    = (int)($profCreate['player_id'] ?? 0);
+        $profPlayer = new \Dimx\Player('p89_prof', $profMailUser);
+        $profPlayer->numericId = $profUid;
+        $profWorld->addPlayer($profPlayer, 'r1');
+        $pm->saveWorldState($profWorld);
+
+        $resSaveEmail = $profEng->processCommand(
+            $profMailUser,
+            'saveprof',
+            '',
+            '',
+            null,
+            $profUid,
+            false,
+            false,
+            $profPlayer->id,
+            null,
+            null,
+            null,
+            'scene',
+            ['cmd' => 'saveprof', 'email' => $profEmail1]
+        );
+        $saveEmailMsgs = implode("\n", $resSaveEmail['messages'] ?? []);
+
+        $qStmt = $pdo->prepare("SELECT row_id, mail_type, mailto, token, status, text FROM dimx_mail_queue WHERE user_id = :uid ORDER BY row_id DESC LIMIT 1");
+        $qStmt->execute([':uid' => $profUid]);
+        $qRow = $qStmt->fetch(\PDO::FETCH_ASSOC);
+        assertTest(
+            str_contains($saveEmailMsgs, 'Profile settings saved.')
+            && str_contains($saveEmailMsgs, 'A confirmation email has been queued for ' . $profEmail1)
+            && $qRow !== false
+            && ($qRow['mail_type'] ?? '') === \Dimx\MailManager::TYPE_ACTIVATION
+            && ($qRow['mailto'] ?? '') === $profEmail1
+            && ($qRow['status'] ?? '') === \Dimx\MailManager::STATUS_PENDING
+            && str_contains((string)($qRow['text'] ?? ''), 'https://game.example.com/play/mail.php?action=confirm&t=' . (string)($qRow['token'] ?? '')),
+            "saveprof with new email queues a pending mail_type='activation' row in dimx_mail_queue with confirm URL"
+        );
+
+        // Profile form shows "Not verified" before confirmation
+        $resProfUnver = $profEng->processCommand($profMailUser, 'profile', '', '', null, $profUid, false, false, $profPlayer->id);
+        $profUnverHtml = implode("\n", $resProfUnver['messages'] ?? []);
+        assertTest(
+            str_contains($profUnverHtml, 'Not verified'),
+            "profile form displays Not verified badge before activation link is clicked"
+        );
+
+        // Clicking activation link verifies the email
+        $profToken = (string)($qRow['token'] ?? '');
+        $profConf  = $mm->handleConfirm($profToken);
+        $profPrefsAfter = $pm->getPlayerPrefs($profMailWorld, $profMailUser, $profUid);
+        assertTest(
+            !empty($profConf['success']) && !empty($profPrefsAfter['email_verified_at']),
+            "handleConfirm() verifies email queued by saveprof"
+        );
+
+        // Profile form now shows "Verified"
+        $resProfVer = $profEng->processCommand($profMailUser, 'profile', '', '', null, $profUid, false, false, $profPlayer->id);
+        $profVerHtml = implode("\n", $resProfVer['messages'] ?? []);
+        assertTest(
+            str_contains($profVerHtml, 'Verified') && !str_contains($profVerHtml, 'Not verified'),
+            "profile form displays Verified badge after activation link is confirmed"
+        );
+
+        // Re-saving same already-verified email does NOT clear email_verified_at or enqueue another mail
+        $cntStmt = $pdo->prepare("SELECT COUNT(*) FROM dimx_mail_queue WHERE user_id = :uid");
+        $cntStmt->execute([':uid' => $profUid]);
+        $countBeforeResave = (int)$cntStmt->fetchColumn();
+        $profEng->processCommand(
+            $profMailUser,
+            'saveprof',
+            '',
+            '',
+            null,
+            $profUid,
+            false,
+            false,
+            $profPlayer->id,
+            null,
+            null,
+            null,
+            'scene',
+            ['cmd' => 'saveprof', 'email' => $profEmail1]
+        );
+        $cntStmt->execute([':uid' => $profUid]);
+        $profPrefsResave = $pm->getPlayerPrefs($profMailWorld, $profMailUser, $profUid);
+        assertTest(
+            (int)$cntStmt->fetchColumn() === $countBeforeResave && !empty($profPrefsResave['email_verified_at']),
+            "Re-saving the same already-verified email preserves email_verified_at and does not queue a duplicate activation"
+        );
+
+        // Changing to a new email resets email_verified_at to null (and respects 24h rate limit)
+        $resChgEmail = $profEng->processCommand(
+            $profMailUser,
+            'saveprof',
+            '',
+            '',
+            null,
+            $profUid,
+            false,
+            false,
+            $profPlayer->id,
+            null,
+            null,
+            null,
+            'scene',
+            ['cmd' => 'saveprof', 'email' => $profEmail2]
+        );
+        $chgEmailMsgs = implode("\n", $resChgEmail['messages'] ?? []);
+        $profPrefsChg = $pm->getPlayerPrefs($profMailWorld, $profMailUser, $profUid);
+        assertTest(
+            $profPrefsChg['email'] === $profEmail2
+            && $profPrefsChg['email_verified_at'] === null
+            && str_contains($chgEmailMsgs, 'already sent within the last 24 hours'),
+            "Changing email via saveprof resets email_verified_at to null and enforces 24h activation rate limit"
+        );
+
+        // Cleanup saveprof mail test
+        $pm->deletePlayerAccount($profMailWorld, $profMailUser, $profUid);
+        @$pm->resetWorld($profMailWorld);
+
         // Cleanup test account (also tests dimx_mail_queue cleanup in deletePlayerAccount)
         $pm->deletePlayerAccount($mailTestWorld, $mailTestUser, $testUid);
         $remStmt = $pdo->prepare("SELECT COUNT(*) FROM dimx_mail_queue WHERE user_id = :uid");
