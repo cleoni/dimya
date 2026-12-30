@@ -261,7 +261,8 @@ if (!empty($requestedUser)) {
                 exit;
             }
             if ($ui instanceof UIhtml) {
-                $ui->renderLogin($auth['error'] ?? I18n::t('Authentication failed.'), $requestedUser, $activeSkin, $ui->hasSounds(), $ui->hasMusic());
+                $showRecoveryLink = (($auth['code'] ?? '') === 'invalid_password');
+                $ui->renderLogin($auth['error'] ?? I18n::t('Authentication failed.'), $requestedUser, $activeSkin, $ui->hasSounds(), $ui->hasMusic(), $showRecoveryLink);
             } else {
                 $ui->renderLogin($auth['error'] ?? I18n::t('Authentication failed.'), $requestedUser, $activeSkin);
             }

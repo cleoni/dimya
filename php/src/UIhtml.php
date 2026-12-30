@@ -52,7 +52,7 @@ class UIhtml extends UI
     /**
      * Render the login form for human players.
      */
-    public function renderLogin(?string $errorMessage = null, ?string $defaultUsername = null, ?string $selectedSkin = null, bool $sounds = true, bool $music = true): void
+    public function renderLogin(?string $errorMessage = null, ?string $defaultUsername = null, ?string $selectedSkin = null, bool $sounds = true, bool $music = true, bool $showRecoveryLink = false): void
     {
         if (!headers_sent()) {
             header('Content-Type: text/html; charset=utf-8');
@@ -138,7 +138,18 @@ class UIhtml extends UI
                 <p class="sub"><?= htmlspecialchars(I18n::t('Log in with your nickname or create a new account.')) ?></p>
               <?php endif; ?>
               <?php if (!empty($errorMessage)): ?>
-                <div class="err"><?= htmlspecialchars($errorMessage) ?></div>
+                <div class="err">
+                  <?= htmlspecialchars($errorMessage) ?>
+                  <?php if ($showRecoveryLink): ?>
+                    <?php
+                      $recoverHref = 'mail.php?action=recover';
+                      if (!empty($defaultUsername)) {
+                          $recoverHref .= '&username=' . rawurlencode($defaultUsername);
+                      }
+                    ?>
+                    <div style="margin-top:8px;"><a href="<?= htmlspecialchars($recoverHref, ENT_QUOTES, 'UTF-8') ?>" style="color:#93c5fd;text-decoration:underline;font-weight:600;"><?= htmlspecialchars(I18n::t('Forgot your password? Recover it here')) ?></a></div>
+                  <?php endif; ?>
+                </div>
               <?php endif; ?>
               <form method="POST">
                 <input type="hidden" name="width" id="clientWidth" value="1280">

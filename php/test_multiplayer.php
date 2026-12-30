@@ -92,6 +92,7 @@ $sections = [
     88 => ['title' => 'Testing Built-in profile Command & onProfile Event ($OWNER, $AGENT, $TARGET=null, Prepend Return String & Profile Settings Mockup)...', 'keywords' => ['profile', 'onprofile', 'settings', 'password', 'delete', 'panel']],
     89 => ['title' => 'Testing Mail Queue (dimx_mail_queue), MailManager Rules (Verification & 1/Day Activation Limit), Confirm & Pixel Signals...', 'keywords' => ['mail', 'smtp', 'queue', 'activation', 'confirm', 'pixel', 'verification']],
     90 => ['title' => 'Testing System Voice Broadcasts on Player Login & Disconnection (Logout, Tick Timeout, Prune)', 'keywords' => ['login', 'disconnect', 'logout', 'voice', 'broadcast', 'timeout']],
+    91 => ['title' => 'Testing Password Recovery Flow (Login Link, MailManager Recovery Queue, Token Reset & Single-Use)', 'keywords' => ['recover', 'recovery', 'password', 'mail', 'token', 'login']],
 ];
 
 // CLI Options parsing
@@ -11741,6 +11742,134 @@ DXW;
     @unlink($tmpConnDxw);
     @$connEngine->pm->resetWorld($connWorldId);
     \Dimx\I18n::load($prevLang90);
+}
+
+// Section 91: Testing Password Recovery Flow (Login Link, MailManager Recovery Queue, Token Reset & Single-Use)
+if (shouldRun(91)) {
+    echo "\n--- Section 91: Testing Password Recovery Flow ---\n";
+
+    $prevLang91 = \Dimx\I18n::getLocale();
+    \Dimx\I18n::load('en');
+
+    // 1. UIhtml::renderLogin() shows recovery link ONLY when $showRecoveryLink === true
+    $uiRec = new \Dimx\UIhtml();
+    ob_start();
+    $uiRec->renderLogin('Incorrect password for player "Cris".', 'Cris', null, true, true, true);
+    $htmlWithLink = (string)ob_get_clean();
+    assertTest(
+        str_contains($htmlWithLink, 'mail.php?action=recover&amp;username=Cris')
+            && str_contains($htmlWithLink, 'Forgot your password? Recover it here'),
+        "UIhtml::renderLogin() renders password recovery link after wrong password error"
+    );
+
+    ob_start();
+    $uiRec->renderLogin('Invalid nickname - choose another', 'Cris', null, true, true, false);
+    $htmlWithoutLink = (string)ob_get_clean();
+    assertTest(
+        !str_contains($htmlWithoutLink, 'mail.php?action=recover'),
+        "UIhtml::renderLogin() omits password recovery link for non-password errors"
+    );
+
+    // 2. MailManager::buildRecoveryUrl() builds /php/mail.php?action=recover&t=<token>
+    $mmUrl = new \Dimx\MailManager($pm, ['base_url' => 'https://www.dimensionex.net/thebeach/']);
+    assertTest(
+        $mmUrl->buildRecoveryUrl('abc123def456') === 'https://www.dimensionex.net/thebeach/php/mail.php?action=recover&t=abc123def456',
+        "MailManager::buildRecoveryUrl() appends /php/mail.php?action=recover&t=<token>"
+    );
+
+    // 3. Verify it_IT.po contains password recovery Italian translations
+    $itCat91 = \Dimx\I18n::parsePoFile(__DIR__ . '/lang/it_IT.po');
+    assertTest(
+        is_array($itCat91)
+            && ($itCat91['Forgot your password? Recover it here'] ?? '') === 'Password dimenticata? Recuperala qui'
+            && ($itCat91['Password Recovery'] ?? '') === 'Recupero Password'
+            && ($itCat91['Set New Password'] ?? '') === 'Imposta Nuova Password',
+        "it_IT.po contains Italian translations for password recovery UI"
+    );
+
+    // 4. Full DB end-to-end recovery lifecycle (when MySQL is connected)
+    $pdo91 = $pm->getPdo();
+    if ($pm->isConnected() && $pdo91 !== null) {
+        $recWorld = 'rec_test_' . bin2hex(random_bytes(3));
+        $recUser  = 'RecUser_' . bin2hex(random_bytes(2));
+        $recEmail = 'rec_' . bin2hex(random_bytes(3)) . '@example.test';
+        $authRec  = $pm->authenticateOrCreatePlayer($recWorld, $recUser, 'OldPass123!', false);
+        $recUid   = (int)($authRec['numeric_id'] ?? 0);
+
+        $tmpLock91 = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'dimx_rec_test_' . uniqid() . '.lock';
+        $sentRec = [];
+        $mmRec = new \Dimx\MailManager($pm, [
+            'base_url' => 'https://www.dimensionex.net/thebeach/',
+            'mail'     => ['method' => 'simple', 'mailuser' => 'noreply@example.test', 'mailfromname' => 'The Beach'],
+        ], static function (string $to, string $subject, string $body) use (&$sentRec): array {
+            $sentRec[] = ['to' => $to, 'subject' => $subject, 'body' => $body];
+            return ['success' => true];
+        }, $tmpLock91);
+
+        // Save unverified email -> recovery MUST fail with 'unverified'
+        $pm->savePlayerPrefs($recWorld, $recUser, ['email' => $recEmail, 'email_verified_at' => null], $recUid);
+        $rUnv = $mmRec->enqueueRecovery($recWorld, $recUser, $recEmail, 'The Beach');
+        assertTest(
+            empty($rUnv['success']) && ($rUnv['code'] ?? '') === 'unverified',
+            "enqueueRecovery() rejects unverified email address"
+        );
+
+        // Mark email verified -> enqueueRecovery succeeds with mail_type='recovery'
+        $pm->savePlayerPrefs($recWorld, $recUser, ['email' => $recEmail, 'email_verified_at' => date('Y-m-d H:i:s')], $recUid);
+        $rOk = $mmRec->enqueueRecovery($recWorld, $recUser, $recEmail, 'The Beach');
+        assertTest(
+            !empty($rOk['success']) && !empty($rOk['token']) && !empty($rOk['row_id']),
+            "enqueueRecovery() queues a recovery email for verified user"
+        );
+        $recToken = (string)($rOk['token'] ?? '');
+
+        // Immediate second request is rate-limited
+        $rDup = $mmRec->enqueueRecovery($recWorld, $recUser, $recEmail, 'The Beach');
+        assertTest(
+            empty($rDup['success']) && ($rDup['code'] ?? '') === 'rate_limited',
+            "enqueueRecovery() rate-limits repeated recovery requests"
+        );
+
+        // Process queue and verify recovery link is in email body
+        $mmRec->processQueue(10);
+        assertTest(
+            count($sentRec) === 1
+                && str_contains($sentRec[0]['body'], 'php/mail.php?action=recover&t=' . $recToken),
+            "Queued recovery email contains clickable recovery URL with token"
+        );
+
+        // Validate token returns player name
+        $valOk = $mmRec->validateRecoveryToken($recToken);
+        assertTest(
+            !empty($valOk['success']) && ($valOk['player_name'] ?? '') === $recUser,
+            "validateRecoveryToken() returns matching player nickname"
+        );
+
+        // Complete password recovery updates password and invalidates token
+        $done = $mmRec->completePasswordRecovery($recToken, 'NewSecret456!', 'NewSecret456!');
+        assertTest(!empty($done['success']), "completePasswordRecovery() updates password successfully");
+
+        $authOld = $pm->authenticateOrCreatePlayer($recWorld, $recUser, 'OldPass123!', false);
+        $authNew = $pm->authenticateOrCreatePlayer($recWorld, $recUser, 'NewSecret456!', false);
+        assertTest(
+            empty($authOld['success']) && !empty($authNew['success']),
+            "Old password fails and new recovered password authenticates"
+        );
+
+        // Reusing same token fails with 'already_used'
+        $reuse = $mmRec->validateRecoveryToken($recToken);
+        assertTest(
+            empty($reuse['success']) && ($reuse['code'] ?? '') === 'already_used',
+            "Used recovery token cannot be reused"
+        );
+
+        $pm->deletePlayerAccount($recWorld, $recUser, $recUid);
+        @unlink($tmpLock91);
+    } else {
+        echo "  [SKIP] MySQL not connected; skipped live DB assertions for password recovery.\n";
+    }
+
+    \Dimx\I18n::load($prevLang91);
 }
 
 // Clean up test worlds

@@ -1645,6 +1645,37 @@ class PersistenceManager
     }
 
     /**
+     * Directly update a player's password hash by numeric ID (used by verified password recovery flow).
+     *
+     * @return array{success: bool, error?: string, code?: string, password_hash?: string}
+     */
+    public function setPlayerPasswordById(int $numericId, string $newPassword): array
+    {
+        if ($numericId <= 0) {
+            return ['success' => false, 'error' => 'Invalid player ID.', 'code' => 'invalid_user'];
+        }
+        if ($newPassword === '') {
+            return ['success' => false, 'error' => I18n::t('New password cannot be empty.'), 'code' => 'empty_password'];
+        }
+        if (!$this->isConnected() || $this->pdo === null) {
+            return ['success' => false, 'error' => I18n::t('Service temporarily unavailable.'), 'code' => 'db_unavailable'];
+        }
+
+        try {
+            $newHash = password_hash($newPassword, PASSWORD_DEFAULT);
+            $upStmt = $this->pdo->prepare("UPDATE dimx_players SET password = :p WHERE id = :id");
+            $upStmt->execute([':p' => $newHash, ':id' => $numericId]);
+            return [
+                'success'       => true,
+                'password_hash' => $newHash,
+            ];
+        } catch (PDOException $e) {
+            error_log("PersistenceManager::setPlayerPasswordById DB error: " . $e->getMessage());
+            return ['success' => false, 'error' => 'Database error: ' . $e->getMessage(), 'code' => 'db_error'];
+        }
+    }
+
+    /**
      * Retrieve basic player account details including numeric ID and bot status.
      *
      * @return array{id: int, player_id: string, name: string, is_bot: bool}|null

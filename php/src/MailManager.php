@@ -20,17 +20,21 @@ class MailManager
 {
     public const TYPE_NOTIFICATION = 'notification';
     public const TYPE_ACTIVATION   = 'activation';
+    public const TYPE_RECOVERY     = 'recovery';
 
     public const STATUS_PENDING = 'pending';
     public const STATUS_SENDING = 'sending';
     public const STATUS_SENT    = 'sent';
     public const STATUS_FAILED  = 'failed';
     public const STATUS_SKIPPED = 'skipped';
+    public const STATUS_USED    = 'used';
 
     public const MAX_ATTEMPTS              = 3;
     public const DEFAULT_BATCH_SIZE        = 20;
     public const ACTIVATION_COOLDOWN_HOURS = 24;
     public const ACTIVATION_EXPIRY_HOURS   = 48;
+    public const RECOVERY_COOLDOWN_MINUTES = 15;
+    public const RECOVERY_EXPIRY_HOURS     = 2;
 
     /** 1x1 transparent GIF (43 bytes) for tracking pixel responses. */
     public const TRANSPARENT_GIF_BASE64 = 'R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
@@ -80,6 +84,11 @@ class MailManager
     public function buildConfirmUrl(string $token): string
     {
         return $this->buildMailEndpointUrl() . '?action=confirm&t=' . rawurlencode($token);
+    }
+
+    public function buildRecoveryUrl(string $token): string
+    {
+        return $this->buildMailEndpointUrl() . '?action=recover&t=' . rawurlencode($token);
     }
 
     public function buildPixelUrl(string $token): string
@@ -175,6 +184,46 @@ class MailManager
         }
     }
 
+    /**
+     * Check whether a password recovery email was already queued or sent for this user
+     * within the cooldown window (RECOVERY_COOLDOWN_MINUTES).
+     */
+    public function hasRecentRecovery(int $userId, ?int $excludeRowId = null): bool
+    {
+        $pdo = $this->pm->getPdo();
+        if (!$this->pm->isConnected() || $pdo === null || $userId <= 0) {
+            return false;
+        }
+
+        $statuses = "'" . self::STATUS_PENDING . "','" . self::STATUS_SENDING . "','" . self::STATUS_SENT . "'";
+        $sql = "
+            SELECT row_id
+            FROM dimx_mail_queue
+            WHERE user_id = :uid
+              AND mail_type = :mtype
+              AND status IN ({$statuses})
+              AND queued_on >= DATE_SUB(NOW(), INTERVAL " . self::RECOVERY_COOLDOWN_MINUTES . " MINUTE)
+        ";
+        $params = [
+            ':uid'   => $userId,
+            ':mtype' => self::TYPE_RECOVERY,
+        ];
+        if ($excludeRowId !== null && $excludeRowId > 0) {
+            $sql .= " AND row_id <> :exrid";
+            $params[':exrid'] = $excludeRowId;
+        }
+        $sql .= " LIMIT 1";
+
+        try {
+            $stmt = $pdo->prepare($sql);
+            $stmt->execute($params);
+            return (bool)$stmt->fetch(PDO::FETCH_ASSOC);
+        } catch (PDOException $e) {
+            error_log('MailManager::hasRecentRecovery DB error: ' . $e->getMessage());
+            return true;
+        }
+    }
+
     // =========================================================================
     // Queueing
     // =========================================================================
@@ -236,6 +285,13 @@ class MailManager
                     'error'   => I18n::t('Cannot send mail to an unverified email address.'),
                 ];
             }
+            if ($mailType === self::TYPE_RECOVERY && $this->hasRecentRecovery($userId)) {
+                return [
+                    'success' => false,
+                    'code'    => 'rate_limited',
+                    'error'   => I18n::t('A password recovery email was already sent recently. Please wait a few minutes and check your inbox.'),
+                ];
+            }
         }
 
         try {
@@ -245,8 +301,8 @@ class MailManager
         }
 
         $renderedText = str_replace(
-            ['{{CONFIRM_URL}}', '{{PIXEL_URL}}'],
-            [$this->buildConfirmUrl($token), $this->buildPixelUrl($token)],
+            ['{{CONFIRM_URL}}', '{{RECOVERY_URL}}', '{{PIXEL_URL}}'],
+            [$this->buildConfirmUrl($token), $this->buildRecoveryUrl($token), $this->buildPixelUrl($token)],
             $text
         );
 
@@ -302,6 +358,212 @@ class MailManager
             . '<p>' . I18n::t('If you did not request this email, you can safely ignore it.') . '</p>';
 
         return $this->enqueue(self::TYPE_ACTIVATION, $userId, $mailto, $subject, $body);
+    }
+
+    /**
+     * Validate nickname + verified email and enqueue a password recovery email (`mail_type = 'recovery'`).
+     *
+     * @return array{success: bool, row_id?: int, token?: string, code?: string, error?: string}
+     */
+    public function enqueueRecovery(
+        string $worldId,
+        string $playerName,
+        string $email,
+        string $worldName = ''
+    ): array {
+        $pdo = $this->pm->getPdo();
+        if (!$this->pm->isConnected() || $pdo === null) {
+            return ['success' => false, 'code' => 'db_unavailable', 'error' => I18n::t('Service temporarily unavailable.')];
+        }
+
+        $playerName = trim($playerName);
+        $email      = trim($email);
+        if ($playerName === '') {
+            return ['success' => false, 'code' => 'empty_username', 'error' => I18n::t('Player nickname cannot be empty.')];
+        }
+        if ($email === '' || strlen($email) > 255 || filter_var($email, FILTER_VALIDATE_EMAIL) === false) {
+            return ['success' => false, 'code' => 'invalid_email', 'error' => I18n::t('Invalid email address.')];
+        }
+
+        $account = $this->pm->getPlayerAccount($worldId, $playerName);
+        if ($account === null) {
+            return [
+                'success' => false,
+                'code'    => 'not_found',
+                'error'   => I18n::t('No account found matching that nickname and email address.'),
+            ];
+        }
+
+        $userId = (int)$account['id'];
+        $prefs  = $this->getPrefsRow($userId);
+        $storedEmail = trim((string)($prefs['email'] ?? ''));
+        if ($prefs === null || $storedEmail === '' || strtolower($storedEmail) !== strtolower($email)) {
+            return [
+                'success' => false,
+                'code'    => 'not_found',
+                'error'   => I18n::t('No account found matching that nickname and email address.'),
+            ];
+        }
+
+        $verifiedAt = $prefs['email_verified_at'] ?? null;
+        if ($verifiedAt === null || $verifiedAt === '') {
+            return [
+                'success' => false,
+                'code'    => 'unverified',
+                'error'   => I18n::t('This email address has not been verified yet and cannot be used for password recovery.'),
+            ];
+        }
+
+        $fromName = trim((string)($this->config['mail']['mailfromname'] ?? 'DimensioneY'));
+        $appLabel = $worldName !== '' ? $worldName : ($fromName !== '' ? $fromName : 'DimensioneY');
+        $displayName = htmlspecialchars((string)$account['name'], ENT_QUOTES, 'UTF-8');
+
+        $subject = sprintf(I18n::t('%s - Password Recovery'), $appLabel);
+        $body = '<p>' . sprintf(I18n::t('Hello %s,'), $displayName) . '</p>'
+            . '<p>' . I18n::t('We received a request to reset your password. Click the link below to set a new password:') . '</p>'
+            . '<p><a href="{{RECOVERY_URL}}">{{RECOVERY_URL}}</a></p>'
+            . '<p>' . I18n::t('This link will expire in 2 hours. If you did not request a password reset, you can safely ignore this email.') . '</p>';
+
+        return $this->enqueue(self::TYPE_RECOVERY, $userId, $storedEmail, $subject, $body);
+    }
+
+    /**
+     * Validate a password recovery token from `mail.php?action=recover&t=<token>`.
+     *
+     * @return array{success: bool, row_id?: int, user_id?: int, world_id?: string, player_name?: string, email?: string, code?: string, message?: string}
+     */
+    public function validateRecoveryToken(string $token): array
+    {
+        $pdo = $this->pm->getPdo();
+        if (!$this->pm->isConnected() || $pdo === null) {
+            return ['success' => false, 'code' => 'db_unavailable', 'message' => I18n::t('Service temporarily unavailable.')];
+        }
+
+        $token = trim($token);
+        if (!preg_match('/^[a-f0-9]{16,64}$/i', $token)) {
+            return ['success' => false, 'code' => 'invalid_token', 'message' => I18n::t('Invalid password recovery link.')];
+        }
+
+        try {
+            $stmt = $pdo->prepare("
+                SELECT q.row_id, q.user_id, q.mailto, q.status, q.queued_on,
+                       p.world_id, p.name AS player_name
+                FROM dimx_mail_queue q
+                INNER JOIN dimx_players p ON p.id = q.user_id
+                WHERE q.token = :tok AND q.mail_type = :mtype
+                LIMIT 1
+            ");
+            $stmt->execute([
+                ':tok'   => $token,
+                ':mtype' => self::TYPE_RECOVERY,
+            ]);
+            $row = $stmt->fetch(PDO::FETCH_ASSOC);
+            if (!$row) {
+                return ['success' => false, 'code' => 'not_found', 'message' => I18n::t('Password recovery link is invalid or expired.')];
+            }
+
+            if (strtolower((string)$row['status']) === self::STATUS_USED) {
+                return ['success' => false, 'code' => 'already_used', 'message' => I18n::t('This password recovery link has already been used.')];
+            }
+
+            $expStmt = $pdo->prepare("
+                SELECT 1
+                FROM dimx_mail_queue
+                WHERE row_id = :rid
+                  AND queued_on >= DATE_SUB(NOW(), INTERVAL " . self::RECOVERY_EXPIRY_HOURS . " HOUR)
+                LIMIT 1
+            ");
+            $expStmt->execute([':rid' => (int)$row['row_id']]);
+            if (!$expStmt->fetch()) {
+                return ['success' => false, 'code' => 'expired', 'message' => I18n::t('Password recovery link has expired.')];
+            }
+
+            $userId = (int)$row['user_id'];
+            $mailto = trim((string)$row['mailto']);
+            if (!$this->isEmailVerifiedForUser($userId, $mailto)) {
+                return ['success' => false, 'code' => 'email_mismatch', 'message' => I18n::t('This email address no longer matches your current profile.')];
+            }
+
+            return [
+                'success'     => true,
+                'row_id'      => (int)$row['row_id'],
+                'user_id'     => $userId,
+                'world_id'    => (string)$row['world_id'],
+                'player_name' => (string)$row['player_name'],
+                'email'       => $mailto,
+            ];
+        } catch (PDOException $e) {
+            error_log('MailManager::validateRecoveryToken DB error: ' . $e->getMessage());
+            return ['success' => false, 'code' => 'db_error', 'message' => I18n::t('Service temporarily unavailable.')];
+        }
+    }
+
+    /**
+     * Complete password recovery: validate token + new password, update password hash,
+     * and mark the recovery token (and any other open recovery tokens for the user) as used.
+     *
+     * @return array{success: bool, player_name?: string, code?: string, message: string}
+     */
+    public function completePasswordRecovery(string $token, string $newPassword, string $confirmPassword): array
+    {
+        if ($newPassword === '') {
+            return ['success' => false, 'code' => 'empty_password', 'message' => I18n::t('New password cannot be empty.')];
+        }
+        if ($newPassword !== $confirmPassword) {
+            return ['success' => false, 'code' => 'mismatch', 'message' => I18n::t('New passwords do not match.')];
+        }
+
+        $check = $this->validateRecoveryToken($token);
+        if (empty($check['success'])) {
+            return [
+                'success' => false,
+                'code'    => (string)($check['code'] ?? 'invalid_token'),
+                'message' => (string)($check['message'] ?? I18n::t('Password recovery link is invalid or expired.')),
+            ];
+        }
+
+        $userId = (int)$check['user_id'];
+        $rowId  = (int)$check['row_id'];
+        $updRes = $this->pm->setPlayerPasswordById($userId, $newPassword);
+        if (empty($updRes['success'])) {
+            return [
+                'success' => false,
+                'code'    => (string)($updRes['code'] ?? 'update_failed'),
+                'message' => (string)($updRes['error'] ?? I18n::t('Unable to update password at this time.')),
+            ];
+        }
+
+        $pdo = $this->pm->getPdo();
+        if ($pdo !== null) {
+            try {
+                // Mark this recovery token as used (and invalidate any other pending/sent recovery tokens for this user)
+                $stmt = $pdo->prepare("
+                    UPDATE dimx_mail_queue
+                    SET status = :used, opened_on = COALESCE(opened_on, NOW())
+                    WHERE row_id = :rid
+                       OR (user_id = :uid AND mail_type = :mtype AND status IN (:pending, :sent))
+                ");
+                $stmt->execute([
+                    ':used'    => self::STATUS_USED,
+                    ':rid'     => $rowId,
+                    ':uid'     => $userId,
+                    ':mtype'   => self::TYPE_RECOVERY,
+                    ':pending' => self::STATUS_PENDING,
+                    ':sent'    => self::STATUS_SENT,
+                ]);
+
+                $prefsStmt = $pdo->prepare("UPDATE dimx_player_prefs SET last_read_at = NOW() WHERE player_id = :uid");
+                $prefsStmt->execute([':uid' => $userId]);
+            } catch (PDOException $e) {
+                error_log('MailManager::completePasswordRecovery status update error: ' . $e->getMessage());
+            }
+        }
+
+        return [
+            'success'     => true,
+            'player_name' => (string)$check['player_name'],
+            'message'     => I18n::t('Your password has been updated. You can now log in with your new password.'),
+        ];
     }
 
     // =========================================================================
