@@ -96,3 +96,21 @@ https://yourdomain.com/play/multiplayer.php
 ```
 git pull
 ```
+
+### Mail Queue & Optional External Cron (`php/mail.php`)
+
+By default, queued emails (`dimx_mail_queue`) are processed automatically in WP-Cron style at the end of `multiplayer.php` requests (outside `WorldLock`, throttled to at most once every 10 seconds via `php/data/mail_worker_last_run.txt`) — no external cron job is required.
+
+If you also want to trigger the mail queue from an external cron job:
+
+```bash
+# Option 1: CLI cron
+php /path/to/php/mail.php
+
+# Option 2: HTTP cron via wget/curl (uses a one-way SHA-256 hash of adminPasswd, never plaintext)
+# First print the hashed key for your configured adminPasswd:
+php php/mail.php --print-key
+
+# Then call mail.php with the printed hash (append &force=1 to bypass the 10-second cooldown):
+wget -qO- "https://yourdomain.com/play/mail.php?action=process&key=<PRINTED_SHA256_HASH>"
+```

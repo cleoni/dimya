@@ -20,9 +20,13 @@ class InteractiveClient
     protected const ANSI_BOLD        = "\033[1;97m";
     protected const ANSI_ITALIC      = "\033[3;96m";
     protected const ANSI_BOLD_ITALIC = "\033[1;3;96m";
+    protected const ANSI_DEATH       = "\033[1;91m";
 
     private string $endpoint;
     private string $cookieFile;
+    protected string $username = '';
+    protected string $password = '';
+    protected bool $stdinEof = false;
     private array $extraCookies = [
         'humans_21909' => '1'
     ];
@@ -101,6 +105,7 @@ class InteractiveClient
         }
 
         $loginResp = [];
+        $password  = '';
         while (true) {
             $password = $this->prompt("Enter Bot Password: ");
             if ($password === '') {
@@ -118,7 +123,13 @@ class InteractiveClient
             ]);
 
             if (!empty($loginResp['success'])) {
+                $this->username = $username;
+                $this->password = $password;
                 break;
+            }
+
+            if ($this->stdinEof) {
+                return;
             }
 
             $err = $loginResp['error'] ?? ($loginResp['status'] ?? 'Unknown authentication error');
@@ -130,10 +141,17 @@ class InteractiveClient
         echo "Tip: Type 'help' for available commands, 'read' for inbox, 'image' to save scene image, or '/debug on' for raw responses.\n";
 
         $this->recordAndRenderState($loginResp);
+        if ($this->isPlayerDeadResponse($loginResp) && !$this->handleDeathAndRespawn($loginResp)) {
+            return;
+        }
 
         // Main game loop
         while (true) {
             $input = $this->prompt("\n> ");
+            if ($this->stdinEof && $input === '') {
+                echo "\nSession terminated. Goodbye!\n";
+                break;
+            }
             $input = trim($input);
 
             // Empty Enter refreshes room view (like C64 client)
@@ -144,6 +162,9 @@ class InteractiveClient
                     'target' => ''
                 ]);
                 $this->recordAndRenderState($state);
+                if (!$this->handlePostTurnLifecycle($state)) {
+                    break;
+                }
                 continue;
             }
 
@@ -180,7 +201,9 @@ class InteractiveClient
             }
 
             if ($cmdLower === 'read' || str_starts_with($cmdLower, 'read ') || $cmdLower === '/read' || str_starts_with($cmdLower, '/read ')) {
-                $this->handleReadCommand($input);
+                if (!$this->handleReadCommand($input)) {
+                    break;
+                }
                 continue;
             }
 
@@ -223,12 +246,186 @@ class InteractiveClient
             // Render updated state and store messages
             $this->recordAndRenderState($state);
 
-            // Check if game or session ended
-            if (!empty($state['logged_out']) || strtolower($parsed['cmd']) === 'logout') {
+            // Check if player died, session expired, or player logged out
+            if (strtolower($parsed['cmd']) === 'logout' || !empty($state['logged_out'])) {
                 echo "\nSession terminated. Goodbye!\n";
                 break;
             }
+            if (!$this->handlePostTurnLifecycle($state)) {
+                break;
+            }
         }
+    }
+
+    /**
+     * Determine whether a backend payload indicates that the player has died
+     * (supports explicit UIbot 'dead'/'is_dead' flags as well as legacy/limbo null-room responses).
+     */
+    public function isPlayerDeadResponse(array $data): bool
+    {
+        $status = strtolower(trim((string)($data['status'] ?? '')));
+        if ($status === 'dead' || !empty($data['is_dead']) || !empty($data['dead'])) {
+            return true;
+        }
+
+        if (
+            array_key_exists('room', $data)
+            && $data['room'] === null
+            && empty($data['logged_out'])
+            && empty($data['reset'])
+            && empty($data['lock_error'])
+            && !in_array($status, ['login_required', 'error', 'lock_busy', 'logged_out', 'reset'], true)
+        ) {
+            return true;
+        }
+
+        return false;
+    }
+
+    /**
+     * Handle post-turn death, world reset, logout, or session expiration.
+     *
+     * @return bool True to continue gameplay loop, false to terminate client.
+     */
+    protected function handlePostTurnLifecycle(array $state): bool
+    {
+        if (!empty($state['logged_out'])) {
+            echo "\nSession terminated. Goodbye!\n";
+            return false;
+        }
+
+        if ($this->isPlayerDeadResponse($state)) {
+            return $this->handleDeathAndRespawn($state);
+        }
+
+        $status = strtolower(trim((string)($state['status'] ?? '')));
+        if ($status === 'login_required' && $this->username !== '' && $this->password !== '') {
+            return $this->handleSessionReconnect();
+        }
+
+        return true;
+    }
+
+    /**
+     * Wait for the user to press Enter after dying, then reconnect and respawn.
+     */
+    protected function handleDeathAndRespawn(array $deathState): bool
+    {
+        while (true) {
+            $choice = $this->prompt("\nPress Enter to reconnect and respawn (or type 'quit' to exit): ");
+            if ($this->stdinEof && $choice === '') {
+                echo "\nSession terminated. Goodbye!\n";
+                return false;
+            }
+
+            $choiceLower = strtolower(trim($choice));
+            if (in_array($choiceLower, ['quit', 'logout', 'exit', 'q'], true)) {
+                echo "\nSession terminated. Goodbye!\n";
+                return false;
+            }
+
+            if ($choice !== '') {
+                echo "Press Enter to reconnect and respawn, or type 'quit' to exit.\n";
+                continue;
+            }
+
+            if ($this->reconnectAndRespawn($deathState)) {
+                return true;
+            }
+        }
+    }
+
+    /**
+     * Wait for the user to press Enter after an idle session timeout, then reconnect.
+     */
+    protected function handleSessionReconnect(): bool
+    {
+        while (true) {
+            $choice = $this->prompt("\nSession expired. Press Enter to reconnect (or type 'quit' to exit): ");
+            if ($this->stdinEof && $choice === '') {
+                echo "\nSession terminated. Goodbye!\n";
+                return false;
+            }
+
+            $choiceLower = strtolower(trim($choice));
+            if (in_array($choiceLower, ['quit', 'logout', 'exit', 'q'], true)) {
+                echo "\nSession terminated. Goodbye!\n";
+                return false;
+            }
+
+            if ($choice !== '') {
+                echo "Press Enter to reconnect, or type 'quit' to exit.\n";
+                continue;
+            }
+
+            if ($this->reconnectAndRespawn(['status' => 'login_required'])) {
+                return true;
+            }
+        }
+    }
+
+    /**
+     * Re-authenticate with stored credentials on a fresh session cookie to respawn in the world.
+     */
+    protected function reconnectAndRespawn(array $lastState = []): bool
+    {
+        if ($this->username === '' || $this->password === '') {
+            echo "[-] Stored credentials unavailable; cannot reconnect automatically.\n";
+            return false;
+        }
+
+        // If player was moved to limbo (stayZombie, e.g. SmallBasic Kill) where session is still open,
+        // send logout first so the limbo player instance is removed before re-logging in.
+        $lastStatus = strtolower(trim((string)($lastState['status'] ?? '')));
+        if (
+            empty($lastState['is_dead'])
+            && empty($lastState['dead'])
+            && !in_array($lastStatus, ['dead', 'login_required', 'logged_out', 'reset'], true)
+        ) {
+            $this->sendPayload([
+                'cmd'    => 'logout',
+                'param'  => '',
+                'target' => ''
+            ]);
+        }
+
+        // Rotate cookie jar for a clean session
+        if (file_exists($this->cookieFile)) {
+            @unlink($this->cookieFile);
+        }
+        $this->cookieFile = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'dxclient_cookie_' . uniqid() . '.txt';
+
+        // Reset transient room & inbox state for the respawned life
+        $this->inbox               = [];
+        $this->dismissedMessageIds = [];
+        $this->currentRoomId       = '';
+        $this->currentRoomImage    = '';
+        $this->roomCharacters      = [];
+        $this->roomItems           = [];
+        $this->inventoryItems      = [];
+        $this->playerStats         = [];
+
+        echo "\nReconnecting to {$this->endpoint}...\n";
+        $loginResp = $this->sendPayload([
+            'cmd'      => 'login',
+            'username' => $this->username,
+            'password' => $this->password
+        ]);
+
+        if (empty($loginResp['success'])) {
+            $err = $loginResp['error'] ?? ($loginResp['status'] ?? 'Connection failed');
+            echo "[-] Reconnect failed: {$err}\n";
+            return false;
+        }
+
+        echo "[+] Reconnected and respawned as '{$this->username}'!\n";
+        $this->recordAndRenderState($loginResp);
+
+        if ($this->isPlayerDeadResponse($loginResp)) {
+            return false;
+        }
+
+        return true;
     }
 
     /**
@@ -485,25 +682,44 @@ class InteractiveClient
             }
         }
 
-        echo "\n" . str_repeat('-', 65) . "\n";
-
         $room = $data['room'] ?? null;
         if (!is_array($room)) {
             $this->currentRoomId    = '';
             $this->currentRoomImage = '';
             $this->roomCharacters   = [];
             $this->roomItems        = [];
+
+            $linesToPrint = [];
             if (!empty($data['console']) && is_array($data['console'])) {
                 foreach ($data['console'] as $cMsg) {
                     $rendered = $this->renderHtmlToAnsi((string)$cMsg);
                     if ($rendered !== '') {
-                        echo "[!] " . $this->ansiWordwrap($rendered, 61, "\n    ") . "\n";
+                        $linesToPrint[] = "[!] " . $this->ansiWordwrap($rendered, 61, "\n    ");
                     }
                 }
             }
-            echo str_repeat('-', 65) . "\n";
+            if ($this->isPlayerDeadResponse($data)) {
+                $linesToPrint[] = self::ANSI_DEATH . "*** You have died. ***" . self::ANSI_RESET;
+            } elseif (!empty($data['error'])) {
+                $errRendered = $this->renderHtmlToAnsi((string)$data['error']);
+                if ($errRendered !== '') {
+                    $linesToPrint[] = "[-] " . $this->ansiWordwrap($errRendered, 61, "\n    ");
+                }
+            } elseif (empty($data)) {
+                $linesToPrint[] = "[-] Empty or invalid response from server.";
+            }
+
+            if (!empty($linesToPrint)) {
+                echo "\n" . str_repeat('-', 65) . "\n";
+                foreach ($linesToPrint as $l) {
+                    echo $l . "\n";
+                }
+                echo str_repeat('-', 65) . "\n";
+            }
             return;
         }
+
+        echo "\n" . str_repeat('-', 65) . "\n";
 
         // Store current room image URL for the "image" command
         $this->currentRoomImage = is_string($room['image'] ?? null) ? trim($room['image']) : '';
@@ -815,7 +1031,7 @@ class InteractiveClient
         echo "[+] Saved room image to {$filename} ({$written} bytes).\n";
     }
 
-    private function handleReadCommand(string $input): void
+    private function handleReadCommand(string $input): bool
     {
         $parts = preg_split('/\s+/', trim($input));
         $targetIndex = null;
@@ -824,20 +1040,19 @@ class InteractiveClient
         }
 
         if ($targetIndex !== null) {
-            $this->executeReadMessage($targetIndex);
-            return;
+            return $this->executeReadMessage($targetIndex);
         }
 
         // Pass onto inbox mode
-        $this->enterInboxMode();
+        return $this->enterInboxMode();
     }
 
-    private function enterInboxMode(): void
+    private function enterInboxMode(): bool
     {
         $count = count($this->inbox);
         if ($count === 0) {
             echo "\nYour inbox is empty (no messages).\n";
-            return;
+            return true;
         }
 
         echo "\n" . str_repeat('=', 65) . "\n";
@@ -859,28 +1074,29 @@ class InteractiveClient
 
         if ($choice === '' || in_array(strtolower($choice), ['q', 'exit', 'cancel', 'back'], true)) {
             echo "Exited inbox mode.\n";
-            return;
+            return true;
         }
 
         if (preg_match('/^(?:read\s+)?(\d+)$/i', $choice, $m)) {
             $num = (int)$m[1];
-            $this->executeReadMessage($num);
-        } else {
-            echo "Invalid selection. Exited inbox mode.\n";
+            return $this->executeReadMessage($num);
         }
+
+        echo "Invalid selection. Exited inbox mode.\n";
+        return true;
     }
 
-    private function executeReadMessage(int $num): void
+    private function executeReadMessage(int $num): bool
     {
         $count = count($this->inbox);
         if ($count === 0) {
             echo "\nYour inbox is empty.\n";
-            return;
+            return true;
         }
 
         if ($num < 1 || $num > $count) {
             echo "\nInvalid message number [{$num}]. Inbox has {$count} " . ($count === 1 ? 'message' : 'messages') . " (1-{$count}).\n";
-            return;
+            return true;
         }
 
         $msgIndex = $num - 1;
@@ -921,6 +1137,7 @@ class InteractiveClient
             'target' => ''
         ]);
         $this->recordAndRenderState($state);
+        return $this->handlePostTurnLifecycle($state);
     }
 
     private function showMessages(): void
@@ -1271,11 +1488,16 @@ class InteractiveClient
         ];
     }
 
-    private function prompt(string $message): string
+    protected function prompt(string $message): string
     {
         echo $message;
         $line = fgets(STDIN);
-        return $line !== false ? trim($line) : '';
+        if ($line === false) {
+            $this->stdinEof = true;
+            return '';
+        }
+        $this->stdinEof = false;
+        return trim($line);
     }
 }
 

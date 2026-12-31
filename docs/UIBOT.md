@@ -137,8 +137,9 @@ A standard UIbot response conforms to the following schema:
 ```jsonc
 {
   "success": true,                // boolean: true if command processed successfully
-  "status": "ok",                 // string: "ok" | "login_required" | "lock_busy" | "logged_out" | "error"
+  "status": "ok",                 // string: "ok" | "login_required" | "lock_busy" | "logged_out" | "dead" | "reset" | "error"
   "reset": false,                 // boolean: true if the world was reset
+  "is_dead": false,               // boolean: true if player has died (session ended; re-login to respawn)
   "logged_out": false,            // boolean: true if player has logged out or session ended
   "lock_error": false,            // boolean: true if concurrent lock collision occurred
   "world": {

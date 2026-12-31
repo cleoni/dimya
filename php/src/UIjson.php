@@ -138,12 +138,15 @@ class UIjson extends UI
         $room   = $context['room'] ?? $player->getRoom();
         $lockError = (bool)($context['lockError'] ?? false);
         $loggedOut = (bool)($context['logged_out'] ?? false);
+        $isDead    = !empty($context['is_dead']) || !empty($player->isDead);
 
         $status = 'ok';
         if ($lockError) {
             $status = 'lock_busy';
         } elseif (!empty($context['reset'])) {
             $status = 'reset';
+        } elseif ($isDead) {
+            $status = 'dead';
         } elseif ($loggedOut) {
             $status = 'logged_out';
         }
@@ -193,12 +196,15 @@ class UIjson extends UI
             }
         }
 
+        $isDead = !empty($context['is_dead']) || !empty($player->isDead);
+
         $response = [
             'success'      => !$lockError,
             'status'       => $status,
             'session_id'   => session_id() !== '' ? session_id() : null,
             'is_new_login' => !empty($context['is_new_login']),
             'reset'        => !empty($context['reset']),
+            'is_dead'      => $isDead,
             'logged_out' => $loggedOut,
             'lock_error' => $lockError,
             'world'      => [
@@ -212,7 +218,7 @@ class UIjson extends UI
                 'commands' => $panelCommands,
             ],
             'player'     => $this->buildPlayerStatus($player),
-            'room'       => $loggedOut ? null : $this->buildRoomSnapshot($room, $player),
+            'room'       => ($loggedOut || $isDead) ? null : $this->buildRoomSnapshot($room, $player),
             'console'    => $context['messages'] ?? [],
             'msgs'       => $context['chat'] ?? ($world->chatQueue ?? []),
             'command'    => [
