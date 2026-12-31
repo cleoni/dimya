@@ -52,6 +52,9 @@ class InteractiveClient
     protected array $inventoryItems = [];
     protected bool $hasInventorySnapshot = false;
 
+    // Indexed inline <form> panels extracted from #console (f1, f2, ...)
+    protected array $consoleForms = [];
+
     // Latest player stats, current room ID, and room image URL
     protected array $playerStats = [];
     protected string $currentRoomId = '';
@@ -222,6 +225,24 @@ class InteractiveClient
                 continue;
             }
 
+            // Inline panel form shortcut: f1, f2, ... (or one-shot: f1 2 / f1 <value>)
+            if (preg_match('/^f(\d+)(?:\s+(.*))?$/i', $input, $fm)) {
+                $formPayload = $this->handleFormCommand((int)$fm[1], trim((string)($fm[2] ?? '')));
+                if ($formPayload === null) {
+                    continue;
+                }
+                $state = $this->sendPayload($formPayload);
+                $this->recordAndRenderState($state);
+                if (strtolower((string)($formPayload['cmd'] ?? '')) === 'logout' || !empty($state['logged_out'])) {
+                    echo "\nSession terminated. Goodbye!\n";
+                    break;
+                }
+                if (!$this->handlePostTurnLifecycle($state)) {
+                    break;
+                }
+                continue;
+            }
+
             // Parse command and parameters
             $parsed = $this->parseInput($input);
 
@@ -236,12 +257,20 @@ class InteractiveClient
                 }
             }
 
-            // Execute action
-            $state = $this->sendPayload([
+            // Execute action (merging any extra key=value fields for SmallBasic input())
+            $payload = [
                 'cmd'    => $parsed['cmd'],
                 'param'  => $parsed['param'],
-                'target' => $parsed['target']
-            ]);
+                'target' => $parsed['target'],
+            ];
+            if (!empty($parsed['extra']) && is_array($parsed['extra'])) {
+                foreach ($parsed['extra'] as $k => $v) {
+                    if ($k !== '' && strtolower((string)$k) !== 'cmd') {
+                        $payload[$k] = $v;
+                    }
+                }
+            }
+            $state = $this->sendPayload($payload);
 
             // Render updated state and store messages
             $this->recordAndRenderState($state);
@@ -466,13 +495,56 @@ class InteractiveClient
     protected function parseInput(string $input): array
     {
         $trimmed = trim($input);
-        $tokens  = preg_split('/\s+/', $trimmed, 3);
+        $firstParts = preg_split('/\s+/', $trimmed, 2);
+        $cmd = $firstParts[0] ?? '';
+        $argTail = trim((string)($firstParts[1] ?? ''));
+        $cmdLower = strtolower($cmd);
 
-        $cmd    = $tokens[0] ?? '';
-        $param  = $tokens[1] ?? '';
-        $target = $tokens[2] ?? '';
+        // Speech: "say [c#] <message>" (never split key=value inside spoken text)
+        if ($cmdLower === 'say') {
+            if ($argTail !== '' && preg_match('/^c(\d+)\s+(.+)$/i', $argTail, $m)) {
+                $n = (int)$m[1];
+                if ($n >= 1 && $n <= count($this->roomCharacters)) {
+                    return [
+                        'cmd'    => 'say',
+                        'param'  => $m[2],
+                        'target' => (string)$this->roomCharacters[$n - 1]['id'],
+                        'extra'  => [],
+                    ];
+                }
+            }
+            return [
+                'cmd'    => 'say',
+                'param'  => $argTail,
+                'target' => '',
+                'extra'  => [],
+            ];
+        }
 
-        $cmdLower   = strtolower($cmd);
+        // Tokenize arguments while supporting key=value / key="quoted value" pairs for SmallBasic input()
+        $positional = [];
+        $extra      = [];
+        if ($argTail !== '') {
+            preg_match_all('/[a-zA-Z_][a-zA-Z0-9_.-]*=(?:"[^"]*"|\'[^\']*\'|\S+)|"[^"]*"|\'[^\']*\'|\S+/', $argTail, $tokMatches);
+            foreach ($tokMatches[0] ?? [] as $tok) {
+                if (preg_match('/^([a-zA-Z_][a-zA-Z0-9_.-]*)=(.*)$/', $tok, $kv)) {
+                    $k = $kv[1];
+                    $v = $kv[2];
+                    if (
+                        (str_starts_with($v, '"') && str_ends_with($v, '"') && strlen($v) >= 2)
+                        || (str_starts_with($v, "'") && str_ends_with($v, "'") && strlen($v) >= 2)
+                    ) {
+                        $v = substr($v, 1, -1);
+                    }
+                    $extra[$k] = $v;
+                } else {
+                    $positional[] = $tok;
+                }
+            }
+        }
+
+        $param  = $positional[0] ?? '';
+        $target = count($positional) > 1 ? implode(' ', array_slice($positional, 1)) : '';
         $paramLower = strtolower($param);
 
         // Direction shorthands (only N, S, E, W, U, D; no diagonals)
@@ -492,11 +564,12 @@ class InteractiveClient
         ];
 
         // Standalone directional shorthands expand to "go <dir>"
-        if ($param === '' && $target === '' && isset($directions[$cmdLower])) {
+        if ($param === '' && $target === '' && empty($extra) && isset($directions[$cmdLower])) {
             return [
                 'cmd'    => 'go',
                 'param'  => $directions[$cmdLower],
-                'target' => ''
+                'target' => '',
+                'extra'  => [],
             ];
         }
 
@@ -505,7 +578,8 @@ class InteractiveClient
             return [
                 'cmd'    => ($cmdLower === 'reverse') ? 'rev' : $cmdLower,
                 'param'  => '',
-                'target' => ''
+                'target' => '',
+                'extra'  => $extra,
             ];
         }
 
@@ -524,26 +598,6 @@ class InteractiveClient
             $cmdLower = 'html';
         }
 
-        // Speech: "say [c#] <message>"
-        if ($cmdLower === 'say') {
-            $rest = trim((string)preg_replace('/^\S+\s*/', '', $trimmed));
-            if ($rest !== '' && preg_match('/^c(\d+)\s+(.+)$/i', $rest, $m)) {
-                $n = (int)$m[1];
-                if ($n >= 1 && $n <= count($this->roomCharacters)) {
-                    return [
-                        'cmd'    => 'say',
-                        'param'  => $m[2],
-                        'target' => (string)$this->roomCharacters[$n - 1]['id']
-                    ];
-                }
-            }
-            return [
-                'cmd'    => 'say',
-                'param'  => $rest,
-                'target' => ''
-            ];
-        }
-
         // Normalize direction parameters when using explicit "go" (e.g. "go north" -> "go n")
         if ($cmdLower === 'go') {
             if (isset($directions[$paramLower])) {
@@ -552,7 +606,8 @@ class InteractiveClient
             return [
                 'cmd'    => 'go',
                 'param'  => $param,
-                'target' => $target
+                'target' => $target,
+                'extra'  => $extra,
             ];
         }
 
@@ -574,7 +629,8 @@ class InteractiveClient
         return [
             'cmd'    => $cmd,
             'param'  => $param,
-            'target' => $target
+            'target' => $target,
+            'extra'  => $extra,
         ];
     }
 
@@ -784,11 +840,12 @@ class InteractiveClient
             }
         }
 
-        // 3. Third, the #console
+        // 3. Third, the #console (extracting any inline one-shot PANEL <form> blocks as f1, f2, ...)
         if (!empty($data['console']) && is_array($data['console'])) {
+            $this->consoleForms = [];
             $consoleRendered = [];
             foreach ($data['console'] as $cMsg) {
-                $rendered = $this->renderHtmlToAnsi((string)$cMsg);
+                $rendered = $this->renderConsoleHtml((string)$cMsg);
                 if ($rendered !== '') {
                     $consoleRendered[] = $rendered;
                 }
@@ -1177,6 +1234,7 @@ class InteractiveClient
         echo "Interaction: use <#|i#>, use2 <#|i#> <#|c#|i#>, give <#|i#> <c#>\n";
         echo "Speech     : say [c#] <message>\n";
         echo "Inbox/Read : read, read <1-5>, /m (history)\n";
+        echo "Panel Forms: f<#> [opt|#], or <cmd> key=value (for input())\n";
         echo "Other      : search, save, image (saves image.jpg/.png)\n";
         echo "Client/UI  : /debug on|off, html on|off, help, logout (or quit)\n";
 
@@ -1194,7 +1252,361 @@ class InteractiveClient
         echo "  1, 2, 3...   Room items      (e.g., pick 1, give 1 c2)\n";
         echo "  c1, c2, ...  Room characters (e.g., look c1, say c2 hello)\n";
         echo "  i1, i2, ...  Inventory items (e.g., drop i1, give i1 c2)\n";
+        echo "  f1, f2, ...  Inline panel forms (e.g., f1, f1 2, choose selector_spell=id)\n";
         echo str_repeat('=', 65) . "\n";
+    }
+
+    /**
+     * Render a #console HTML fragment, converting inline one-shot PANEL <form> blocks
+     * into readable indexed entries ([f1], [f2], ...) and storing their metadata in $this->consoleForms.
+     */
+    public function renderConsoleHtml(string $html): string
+    {
+        if (stripos($html, '<form') === false) {
+            return $this->renderHtmlToAnsi($html);
+        }
+
+        // Format <legend> headings nicely before form extraction
+        $work = (string)preg_replace('/<legend\b[^>]*>(.*?)<\/legend>/is', "<br><b>$1</b><br>", $html);
+
+        $placeholders = [];
+        $work = (string)preg_replace_callback('/<form\b[^>]*>.*?<\/form>/is', function (array $m) use (&$placeholders): string {
+            $parsedForm = $this->parseFormHtml($m[0]);
+            if ($parsedForm === null) {
+                return $m[0];
+            }
+            $this->consoleForms[] = $parsedForm;
+            $idx = count($this->consoleForms);
+            $token = "___DIMX_FORM_{$idx}___";
+            $placeholders[$token] = $this->formatFormForTerminal($idx, $parsedForm);
+            return "\n{$token}\n";
+        }, $work);
+
+        $rendered = $this->renderHtmlToAnsi($work);
+        if (!empty($placeholders)) {
+            $rendered = strtr($rendered, $placeholders);
+            $rendered = (string)preg_replace("/\n{3,}/", "\n\n", $rendered);
+        }
+        return trim($rendered, " \t\r\n");
+    }
+
+    /**
+     * Parse an inline HTML <form> (such as PanelHtml("pchoose_spell")) into structured form metadata.
+     *
+     * @return array{id: string, cmd: string, button_label: string, label: string, hidden: array<string, string>, selects: array<int, array{name: string, options: array<int, array{value: string, label: string, selected: bool}>}>, inputs: array<int, array{name: string, type: string, value: string, placeholder: string}>}|null
+     */
+    protected function parseFormHtml(string $formHtml): ?array
+    {
+        if (!class_exists(\DOMDocument::class)) {
+            return null;
+        }
+
+        $prevErr = libxml_use_internal_errors(true);
+        $dom = new \DOMDocument('1.0', 'UTF-8');
+        $loaded = @$dom->loadHTML('<?xml encoding="UTF-8"><div>' . $formHtml . '</div>', LIBXML_HTML_NOIMPLIED | LIBXML_HTML_NODEFDTD);
+        libxml_clear_errors();
+        libxml_use_internal_errors($prevErr);
+
+        if (!$loaded) {
+            return null;
+        }
+
+        $forms = $dom->getElementsByTagName('form');
+        if ($forms->length === 0) {
+            return null;
+        }
+        /** @var \DOMElement $formEl */
+        $formEl = $forms->item(0);
+        $formId = trim($formEl->getAttribute('id'));
+
+        $cmd         = '';
+        $buttonLabel = '';
+        $hidden      = [];
+        $selects     = [];
+        $inputs      = [];
+
+        // Extract <input> controls
+        foreach ($formEl->getElementsByTagName('input') as $inp) {
+            $type = strtolower(trim($inp->getAttribute('type') ?: 'text'));
+            $name = trim($inp->getAttribute('name'));
+            $val  = $inp->getAttribute('value');
+            if ($type === 'hidden') {
+                if (strtolower($name) === 'cmd' && trim($val) !== '' && $cmd === '') {
+                    $cmd = trim($val);
+                } elseif ($name !== '' && !in_array(strtolower($name), ['view', 'cmd', 'arg0', 'arg1'], true)) {
+                    $hidden[$name] = $val;
+                } elseif (in_array(strtolower($name), ['arg0', 'arg1'], true) && trim($val) !== '') {
+                    $hidden[$name] = $val;
+                }
+            } elseif ($type === 'submit' || $type === 'button') {
+                $dCmd = trim($inp->getAttribute('data-cmd'));
+                if ($dCmd !== '' && $cmd === '') {
+                    $cmd = $dCmd;
+                }
+                if ($buttonLabel === '' && trim($val) !== '') {
+                    $buttonLabel = trim($val);
+                }
+            } else {
+                if ($name !== '') {
+                    $inputs[] = [
+                        'name'        => $name,
+                        'type'        => $type,
+                        'value'       => $val,
+                        'placeholder' => trim($inp->getAttribute('placeholder')),
+                    ];
+                }
+            }
+        }
+
+        // Extract <button> controls
+        foreach ($formEl->getElementsByTagName('button') as $btn) {
+            $dCmd = trim($btn->getAttribute('data-cmd'));
+            if ($dCmd === '') {
+                $onclick = $btn->getAttribute('onclick');
+                if (preg_match("/sendCmd\(\s*['\"]([^'\"]+)['\"]/", $onclick, $om)) {
+                    $dCmd = trim($om[1]);
+                }
+            }
+            if ($dCmd === '') {
+                $bId = trim($btn->getAttribute('id'));
+                if (str_starts_with($bId, 'btn_') && strlen($bId) > 4) {
+                    $dCmd = substr($bId, 4);
+                }
+            }
+            if ($dCmd !== '' && $cmd === '') {
+                $cmd = $dCmd;
+            }
+            $txt = trim(preg_replace('/\s+/', ' ', (string)$btn->textContent));
+            if ($txt !== '' && $buttonLabel === '') {
+                $buttonLabel = $txt;
+            }
+        }
+
+        // Fallback: <a data-cmd="..."> image buttons
+        if ($cmd === '') {
+            foreach ($formEl->getElementsByTagName('a') as $aEl) {
+                $dCmd = trim($aEl->getAttribute('data-cmd'));
+                if ($dCmd !== '') {
+                    $cmd = $dCmd;
+                    if ($buttonLabel === '') {
+                        $buttonLabel = trim($aEl->getAttribute('title') ?: $aEl->textContent);
+                    }
+                    break;
+                }
+            }
+        }
+
+        // Extract <select> dropdowns & their <option> entries
+        foreach ($formEl->getElementsByTagName('select') as $sel) {
+            $sName = trim($sel->getAttribute('name') ?: $sel->getAttribute('id'));
+            if ($sName === '') {
+                continue;
+            }
+            $opts = [];
+            foreach ($sel->getElementsByTagName('option') as $opt) {
+                $oVal   = $opt->hasAttribute('value') ? $opt->getAttribute('value') : trim((string)$opt->textContent);
+                $oLabel = trim(preg_replace('/\s+/', ' ', (string)$opt->textContent));
+                $opts[] = [
+                    'value'    => $oVal,
+                    'label'    => $oLabel !== '' ? $oLabel : $oVal,
+                    'selected' => $opt->hasAttribute('selected'),
+                ];
+            }
+            $selects[] = [
+                'name'    => $sName,
+                'options' => $opts,
+            ];
+        }
+
+        // Extract visible label text outside <select> and <button>
+        $labelClone = $formEl->cloneNode(true);
+        if ($labelClone instanceof \DOMElement) {
+            foreach (['select', 'button', 'script', 'style'] as $tagToRemove) {
+                $nodes = [];
+                foreach ($labelClone->getElementsByTagName($tagToRemove) as $n) {
+                    $nodes[] = $n;
+                }
+                foreach ($nodes as $n) {
+                    $n->parentNode?->removeChild($n);
+                }
+            }
+            $labelText = trim((string)preg_replace('/\s+/', ' ', (string)$labelClone->textContent));
+        } else {
+            $labelText = '';
+        }
+
+        if ($cmd === '' && empty($selects) && empty($inputs)) {
+            return null;
+        }
+
+        return [
+            'id'           => $formId,
+            'cmd'          => $cmd,
+            'button_label' => $buttonLabel,
+            'label'        => $labelText,
+            'hidden'       => $hidden,
+            'selects'      => $selects,
+            'inputs'       => $inputs,
+        ];
+    }
+
+    /**
+     * Format a parsed form into a clean, compact ANSI block for terminal display.
+     */
+    protected function formatFormForTerminal(int $idx, array $form): string
+    {
+        $tag    = self::ANSI_BOLD . "[f{$idx}]" . self::ANSI_RESET;
+        $title  = $form['label'] !== '' ? $form['label'] : ($form['button_label'] !== '' ? $form['button_label'] : $form['cmd']);
+        $cmdStr = $form['cmd'] !== '' ? $form['cmd'] : 'submit';
+
+        $lines = [];
+
+        // Simple single-button form (no selects or text inputs)
+        if (empty($form['selects']) && empty($form['inputs'])) {
+            $hint = $form['cmd'] !== '' ? " -> f{$idx} (or: {$form['cmd']})" : " -> f{$idx}";
+            return "{$tag} {$title}{$hint}";
+        }
+
+        $lines[] = "{$tag} {$title}";
+
+        foreach ($form['selects'] as $sel) {
+            $sName = $sel['name'];
+            $opts  = $sel['options'];
+            if (empty($opts)) {
+                $lines[] = "  ({$sName}: no options)";
+                continue;
+            }
+            $lines[] = "  Options ({$sName}):";
+            foreach ($opts as $i => $opt) {
+                $num = $i + 1;
+                $mark = !empty($opt['selected']) ? ' *' : '';
+                $valPart = ($opt['value'] !== '' && $opt['value'] !== $opt['label']) ? " [{$opt['value']}]" : '';
+                $lines[] = "    {$num}) {$opt['label']}{$valPart}{$mark}";
+            }
+        }
+
+        foreach ($form['inputs'] as $inp) {
+            $valHint = ($inp['type'] !== 'password' && $inp['value'] !== '') ? " (current: {$inp['value']})" : '';
+            $lines[] = "  Field: {$inp['name']}{$valHint}";
+        }
+
+        // Compact usage hint
+        if (count($form['selects']) === 1 && empty($form['inputs'])) {
+            $sName = $form['selects'][0]['name'];
+            $lines[] = "  -> f{$idx} <#> or: {$cmdStr} {$sName}=<val>";
+        } elseif (!empty($form['inputs'])) {
+            $fieldHints = array_map(fn($i) => $i['name'] . '=<val>', $form['inputs']);
+            $lines[] = "  -> f{$idx} or: {$cmdStr} " . implode(' ', $fieldHints);
+        } else {
+            $lines[] = "  -> f{$idx}";
+        }
+
+        return implode("\n", $lines);
+    }
+
+    /**
+     * Handle user/bot form command (`f1`, `f1 2`, `f1 <value>`), returning the JSON payload to send
+     * or null if cancelled / invalid.
+     */
+    protected function handleFormCommand(int $formIndex, string $inlineArg = ''): ?array
+    {
+        if ($formIndex < 1 || $formIndex > count($this->consoleForms)) {
+            echo "[-] Form f{$formIndex} is not available. (Available forms: " . count($this->consoleForms) . ")\n";
+            return null;
+        }
+
+        $form = $this->consoleForms[$formIndex - 1];
+        if (empty($form['cmd'])) {
+            echo "[-] Form f{$formIndex} has no executable command.\n";
+            return null;
+        }
+
+        $payload = [
+            'cmd'    => $form['cmd'],
+            'param'  => '',
+            'target' => '',
+        ];
+        foreach ($form['hidden'] as $hk => $hv) {
+            $payload[$hk] = $hv;
+        }
+
+        // Case 1: Single dropdown form with one-shot argument (e.g. "f1 2" or "f1 fireball")
+        if (count($form['selects']) === 1 && empty($form['inputs']) && $inlineArg !== '') {
+            $sel = $form['selects'][0];
+            $chosen = $this->resolveFormOption($sel['options'], $inlineArg);
+            if ($chosen === null) {
+                echo "[-] Invalid option '{$inlineArg}' for {$sel['name']}.\n";
+                return null;
+            }
+            $payload[$sel['name']] = $chosen;
+            return $payload;
+        }
+
+        // Case 2: Interactive prompts for dropdowns and text inputs
+        foreach ($form['selects'] as $sel) {
+            $opts = $sel['options'];
+            if (empty($opts)) {
+                echo "[-] No options available for {$sel['name']}.\n";
+                return null;
+            }
+            echo "\n{$sel['name']}:\n";
+            foreach ($opts as $i => $opt) {
+                $num  = $i + 1;
+                $mark = !empty($opt['selected']) ? ' *' : '';
+                $valPart = ($opt['value'] !== '' && $opt['value'] !== $opt['label']) ? " [{$opt['value']}]" : '';
+                echo "  {$num}) {$opt['label']}{$valPart}{$mark}\n";
+            }
+            $ans = $this->prompt("Select option [1-" . count($opts) . "] (Enter to cancel): ");
+            if ($ans === '') {
+                echo "Cancelled.\n";
+                return null;
+            }
+            $chosen = $this->resolveFormOption($opts, $ans);
+            if ($chosen === null) {
+                echo "[-] Invalid option '{$ans}'.\n";
+                return null;
+            }
+            $payload[$sel['name']] = $chosen;
+        }
+
+        foreach ($form['inputs'] as $inp) {
+            $defHint = ($inp['type'] !== 'password' && $inp['value'] !== '') ? " [{$inp['value']}]" : '';
+            $ans = $this->prompt("Enter {$inp['name']}{$defHint}: ");
+            if ($this->stdinEof) {
+                return null;
+            }
+            $payload[$inp['name']] = ($ans !== '') ? $ans : $inp['value'];
+        }
+
+        return $payload;
+    }
+
+    /**
+     * Resolve a user/bot option selector (1-based index, exact value, or label match) to its option value.
+     */
+    protected function resolveFormOption(array $options, string $choice): ?string
+    {
+        $choice = trim($choice);
+        if ($choice === '') {
+            return null;
+        }
+        if (ctype_digit($choice)) {
+            $n = (int)$choice;
+            if ($n >= 1 && $n <= count($options)) {
+                return (string)$options[$n - 1]['value'];
+            }
+        }
+        foreach ($options as $opt) {
+            if (strcasecmp((string)$opt['value'], $choice) === 0) {
+                return (string)$opt['value'];
+            }
+        }
+        foreach ($options as $opt) {
+            if (strcasecmp((string)$opt['label'], $choice) === 0) {
+                return (string)$opt['value'];
+            }
+        }
+        return null;
     }
 
     /**

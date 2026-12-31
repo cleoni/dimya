@@ -93,6 +93,7 @@ $sections = [
     89 => ['title' => 'Testing Mail Queue (dimx_mail_queue), MailManager Rules (Verification & 1/Day Activation Limit), Confirm & Pixel Signals...', 'keywords' => ['mail', 'smtp', 'queue', 'activation', 'confirm', 'pixel', 'verification']],
     90 => ['title' => 'Testing System Voice Broadcasts on Player Login & Disconnection (Logout, Tick Timeout, Prune)', 'keywords' => ['login', 'disconnect', 'logout', 'voice', 'broadcast', 'timeout']],
     91 => ['title' => 'Testing Password Recovery Flow (Login Link, MailManager Recovery Queue, Token Reset & Single-Use)', 'keywords' => ['recover', 'recovery', 'password', 'mail', 'token', 'login']],
+    92 => ['title' => 'Testing InteractiveClient.php One-Shot PANEL Form Rendering, f# Shortcuts & key=value input()', 'keywords' => ['interactive', 'panel', 'form', 'dropdown', 'choose', 'input']],
 ];
 
 // CLI Options parsing
@@ -11912,6 +11913,148 @@ if (shouldRun(91)) {
     }
 
     \Dimx\I18n::load($prevLang91);
+}
+
+// Section 92: Testing InteractiveClient.php One-Shot PANEL Form Rendering, f# Shortcuts & key=value input()
+if (shouldRun(92)) {
+    echo "\n--- Section 92: Testing InteractiveClient.php One-Shot PANEL Forms & key=value input() ---\n";
+
+    require_once dirname(__DIR__) . '/tools/InteractiveClient.php';
+
+    $client92 = new \InteractiveClient('http://localhost/multiplayer.php', false);
+    $refParse = new \ReflectionMethod($client92, 'parseInput');
+    $refParse->setAccessible(true);
+    $refFormCmd = new \ReflectionMethod($client92, 'handleFormCommand');
+    $refFormCmd->setAccessible(true);
+
+    // 1. key=value parsing in parseInput()
+    $p1 = $refParse->invoke($client92, 'choose selector_spell=fireball');
+    assertTest(
+        $p1['cmd'] === 'choose'
+            && $p1['param'] === ''
+            && ($p1['extra']['selector_spell'] ?? '') === 'fireball',
+        "parseInput() extracts key=value into extra payload fields"
+    );
+
+    $p2 = $refParse->invoke($client92, 'choose selector_command=attack object=goblin txtBox="hit now"');
+    assertTest(
+        $p2['cmd'] === 'choose'
+            && ($p2['extra']['selector_command'] ?? '') === 'attack'
+            && ($p2['extra']['object'] ?? '') === 'goblin'
+            && ($p2['extra']['txtBox'] ?? '') === 'hit now',
+        "parseInput() supports multiple key=value pairs including quoted values"
+    );
+
+    $pSay = $refParse->invoke($client92, 'say a=b c=d');
+    assertTest(
+        $pSay['cmd'] === 'say'
+            && $pSay['param'] === 'a=b c=d'
+            && empty($pSay['extra']),
+        "parseInput() does NOT split key=value inside 'say' speech"
+    );
+
+    // 2. Render inline PanelHtml <fieldset><legend>...</legend><form>...</form></fieldset>
+    $sampleConsoleHtml = '<fieldset><legend><font color=yellow>Equipaggiamento</font></legend>'
+        . '<form id="panel_pchoose_spell" method="POST" action="multiplayer.php" style="margin:0">'
+        . '<input type="hidden" name="view" value="scene" />'
+        . '<input type="hidden" name="arg0" value="" />'
+        . '<input type="hidden" name="arg1" value="" />'
+        . '<input type="hidden" name="cmd" value="" />'
+        . '<b>Incantesimo att.</b>: '
+        . '<select name="selector_spell" id="selector_spell">'
+        . '<option value="fireball" selected>Palla di Fuoco</option>'
+        . '<option value="dart">Dardo Incantato</option>'
+        . '</select> '
+        . '<button type="button" class="dimx-btn" id="btn_choose" data-cmd="choose" onclick="sendCmd(\'choose\');">Usa questo</button>'
+        . '</form>'
+        . '<form id="panel_pchoose_armour" method="POST" action="multiplayer.php" style="margin:0">'
+        . '<input type="hidden" name="view" value="scene" />'
+        . '<input type="hidden" name="cmd" value="" />'
+        . '<b>Armatura</b>: '
+        . '<select name="selector_armour" id="selector_armour">'
+        . '<option value="armour_iron">Corazza di Ferro</option>'
+        . '<option value="armour_leather" selected>Armatura di Cuoio</option>'
+        . '</select> '
+        . '<button type="button" class="dimx-btn" id="btn_choose" data-cmd="choose" onclick="sendCmd(\'choose\');">Usa questa</button>'
+        . '</form>'
+        . '</fieldset>';
+
+    $rendered92 = $client92->renderConsoleHtml($sampleConsoleHtml);
+    assertTest(
+        str_contains($rendered92, '[f1]')
+            && str_contains($rendered92, 'Incantesimo att.:')
+            && str_contains($rendered92, '1) Palla di Fuoco [fireball] *')
+            && str_contains($rendered92, '2) Dardo Incantato [dart]')
+            && str_contains($rendered92, 'f1 <#> or: choose selector_spell=<val>'),
+        "renderConsoleHtml() formats pchoose_spell as readable [f1] form with numbered options and usage hint"
+    );
+    assertTest(
+        str_contains($rendered92, '[f2]')
+            && str_contains($rendered92, 'Armatura:')
+            && str_contains($rendered92, '2) Armatura di Cuoio [armour_leather] *')
+            && str_contains($rendered92, 'f2 <#> or: choose selector_armour=<val>'),
+        "renderConsoleHtml() formats pchoose_armour as readable [f2] form"
+    );
+
+    // 3. One-shot f# shortcuts produce exact payloads for doChoose
+    $payloadF1 = $refFormCmd->invoke($client92, 1, '2');
+    assertTest(
+        is_array($payloadF1)
+            && ($payloadF1['cmd'] ?? '') === 'choose'
+            && ($payloadF1['selector_spell'] ?? '') === 'dart',
+        "handleFormCommand(1, '2') resolves option #2 -> {cmd: 'choose', selector_spell: 'dart'}"
+    );
+
+    $payloadF2 = $refFormCmd->invoke($client92, 2, 'armour_iron');
+    assertTest(
+        is_array($payloadF2)
+            && ($payloadF2['cmd'] ?? '') === 'choose'
+            && ($payloadF2['selector_armour'] ?? '') === 'armour_iron',
+        "handleFormCommand(2, 'armour_iron') resolves option by value -> {cmd: 'choose', selector_armour: 'armour_iron'}"
+    );
+
+    // 4. End-to-end GameEngine dispatch of doChoose with payload from InteractiveClient
+    $formWorldId = 'form_panel_test_' . bin2hex(random_bytes(3));
+    $formDxw = <<<'DXW'
+WORLD
+    NAME    FormPanelWorld
+    VERSION 1.0
+    GUI
+        PANEL pchoose_spell
+            LABEL "<b>Incantesimo att.</b>: "
+            DROPDOWN selector_spell, "fireball=Palla di Fuoco,dart=Dardo Incantato", "fireball"
+            BUTTON choose, "Usa questo", "Scelta", doChoose
+    END_GUI
+    ROOMS
+        ROOM r1
+            NAME    Hall
+            DESCRIPTION A hall.
+            DEFAULT
+    END_ROOMS
+    EVENTS
+        EVENT doChoose()
+            Dim s = input("selector_spell")
+            If (s <> null)
+                $AGENT.chosen_spell = s
+                Print "Equipped spell: " + s
+            End_If
+        End_Event
+    END_EVENTS
+END_WORLD
+DXW;
+    $tmpFormDxw = sys_get_temp_dir() . '/dimx_form_panel_' . bin2hex(random_bytes(3)) . '.dxw';
+    file_put_contents($tmpFormDxw, $formDxw);
+    $formEngine = new \Dimx\GameEngine($pm, $formWorldId, $tmpFormDxw, '', ['debugTo' => 'none', 'language' => 'en']);
+    $formRes = $formEngine->processCommand('BotMage', $payloadF1['cmd'], $payloadF1['param'], $payloadF1['target'], null, 9201, true, true, null, null, null, null, 'scene', $payloadF1);
+    $formMsgs = implode("\n", $formRes['messages'] ?? []);
+    assertTest(
+        ($formRes['player']?->getProperty('chosen_spell') ?? '') === 'dart'
+            && str_contains($formMsgs, 'Equipped spell: dart'),
+        "GameEngine executes doChoose and populates input('selector_spell') from InteractiveClient f1 payload"
+    );
+
+    @unlink($tmpFormDxw);
+    @$formEngine->pm->resetWorld($formWorldId);
 }
 
 // Clean up test worlds
