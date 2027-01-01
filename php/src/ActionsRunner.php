@@ -1693,14 +1693,17 @@ class ActionsRunner
         }
 
         // Sequential message selection across dialogue interactions (stored on destination target)
-        $msgKey = '__act_speak_' . md5(implode('||', $messages));
-        $lastIdx = ($destination instanceof DimxObject) ? $destination->getProperty($msgKey) : null;
-        $nextIdx = ($lastIdx !== null && is_numeric($lastIdx)) ? ((int)$lastIdx + 1) : 0;
-        if ($nextIdx >= count($messages)) {
-            $nextIdx = 0;
-        }
-        if ($destination instanceof DimxObject) {
-            $destination->setProperty($msgKey, $nextIdx);
+        $nextIdx = 0;
+        if (count($messages) > 1) {
+            $msgKey = '__act_speak_' . md5(implode('||', $messages));
+            $lastIdx = ($destination instanceof DimxObject) ? $destination->getProperty($msgKey) : null;
+            $nextIdx = ($lastIdx !== null && is_numeric($lastIdx)) ? ((int)$lastIdx + 1) : 0;
+            if ($nextIdx >= count($messages)) {
+                $nextIdx = 0;
+            }
+            if ($destination instanceof DimxObject) {
+                $destination->setProperty($msgKey, $nextIdx);
+            }
         }
 
         $paramIdx = 2 + $nextIdx;
@@ -1821,14 +1824,17 @@ class ActionsRunner
         }
 
         // Sequential message selection across interactions
-        $msgKey = '__act_disp_' . md5(implode('||', $messages));
-        $lastIdx = ($destination instanceof DimxObject) ? $destination->getProperty($msgKey) : null;
-        $nextIdx = ($lastIdx !== null && is_numeric($lastIdx)) ? ((int)$lastIdx + 1) : 0;
-        if ($nextIdx >= count($messages)) {
-            $nextIdx = 0;
-        }
-        if ($destination instanceof DimxObject) {
-            $destination->setProperty($msgKey, $nextIdx);
+        $nextIdx = 0;
+        if (count($messages) > 1) {
+            $msgKey = '__act_disp_' . md5(implode('||', $messages));
+            $lastIdx = ($destination instanceof DimxObject) ? $destination->getProperty($msgKey) : null;
+            $nextIdx = ($lastIdx !== null && is_numeric($lastIdx)) ? ((int)$lastIdx + 1) : 0;
+            if ($nextIdx >= count($messages)) {
+                $nextIdx = 0;
+            }
+            if ($destination instanceof DimxObject) {
+                $destination->setProperty($msgKey, $nextIdx);
+            }
         }
 
         $evalRes = $this->evalValue((string)$messages[$nextIdx]);

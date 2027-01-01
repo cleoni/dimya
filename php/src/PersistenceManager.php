@@ -506,6 +506,22 @@ class PersistenceManager
     // =========================================================================
 
     /**
+     * Strip ephemeral runtime properties (e.g. Display/Speak cycling cursors)
+     * that should not be persisted in dimx_players.properties_json.
+     *
+     * @param array<string, mixed> $props
+     * @return array<string, mixed>
+     */
+    private static function stripEphemeralProperties(array $props): array
+    {
+        return array_filter(
+            $props,
+            static fn($key): bool => !is_string($key) || (!str_starts_with($key, '__act_disp_') && !str_starts_with($key, '__act_speak_')),
+            ARRAY_FILTER_USE_KEY
+        );
+    }
+
+    /**
      * Save player profile (properties, inventory, score, location).
      */
     public function savePlayer(Player $player): bool
@@ -534,7 +550,7 @@ class PersistenceManager
         }
 
         $containerId    = $player->container?->id ?? '';
-        $props          = $player->getProperties();
+        $props          = self::stripEphemeralProperties($player->getProperties());
         $customImg      = $player->images['N'] ?? null;
         $skinPicSrc     = $player->skin?->picPlayer?->src;
         if ($customImg instanceof Image && $customImg->src !== '' && $customImg->src !== $skinPicSrc) {
@@ -641,7 +657,7 @@ class PersistenceManager
             'is_bot'      => !empty($player->isBot),
             'score'       => $player->score,
             'container_id'=> $containerId,
-            'properties'  => $player->getProperties(),
+            'properties'  => $props,
             'items'       => $itemIds,
             'console'     => [],
             'created_at'  => $existing['created_at'] ?? ($existing['updated_at'] ?? date('Y-m-d H:i:s')),
@@ -708,7 +724,7 @@ class PersistenceManager
         }
         $player->score = $data['score'] ?? 0;
         if (!empty($data['properties'])) {
-            $props = $data['properties'];
+            $props = self::stripEphemeralProperties($data['properties']);
             if (isset($props['__image']) && is_array($props['__image']) && !empty($props['__image']['src'])) {
                 $player->images['N'] = new Image(
                     (string)$props['__image']['src'],
@@ -947,7 +963,7 @@ class PersistenceManager
         $player->password  = $data['password'] ?? '';
         $player->score     = $data['score'] ?? 0;
         if (!empty($data['properties'])) {
-            $player->setAttrList($data['properties']);
+            $player->setAttrList(self::stripEphemeralProperties($data['properties']));
         }
 
         $targetRoom = $world->getRoom($data['container_id'] ?? '') ?? reset($world->rooms);
