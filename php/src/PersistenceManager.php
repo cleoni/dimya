@@ -532,36 +532,47 @@ class PersistenceManager
     /**
      * Recursively sanitize a property array for JSON serialization.
      * Drops non-serializable values (objects, resources, non-finite floats, or values exceeding max depth)
-     * so that json_encode() cannot fail and silently wipe a player's saved profile.
+     * and records diagnostic details (including invalid UTF-8 byte sequences) so callers can log
+     * abnormal json_encode conditions to debug.log while keeping the player's saved profile intact.
      *
      * @param array<int|string, mixed> $arr
-     * @param array<int, string> $strippedPaths Out-parameter collecting paths of dropped entries
+     * @param array<int, string> $anomalies Out-parameter collecting diagnostic descriptions of abnormal entries
      * @return array<int|string, mixed>
      */
-    private static function sanitizeArrayForJson(array $arr, array &$strippedPaths, string $prefix = '', int $depth = 0): array
+    private static function sanitizeArrayForJson(array $arr, array &$anomalies, string $prefix = '', int $depth = 0): array
     {
         if ($depth >= 32) {
-            $strippedPaths[] = ($prefix !== '' ? $prefix : '<root>') . ' (max depth)';
+            $anomalies[] = ($prefix !== '' ? $prefix : '<root>') . ' (max depth 32)';
             return [];
         }
 
         $clean = [];
         foreach ($arr as $key => $val) {
             $path = $prefix === '' ? (string)$key : "{$prefix}.{$key}";
-            if ($val === null || is_bool($val) || is_int($val) || is_string($val)) {
+            if ($val === null || is_bool($val) || is_int($val)) {
+                $clean[$key] = $val;
+            } elseif (is_string($val)) {
+                if (preg_match('//u', $val) !== 1) {
+                    $anomalies[] = "{$path} (invalid UTF-8, len=" . strlen($val) . ", hex=" . bin2hex(substr($val, 0, 32)) . ")";
+                }
                 $clean[$key] = $val;
             } elseif (is_float($val)) {
                 if (is_finite($val)) {
                     $clean[$key] = $val;
                 } else {
-                    $strippedPaths[] = "{$path} (non-finite float)";
+                    $floatLabel = is_nan($val) ? 'NAN' : ($val > 0 ? 'INF' : '-INF');
+                    $anomalies[] = "{$path} (non-finite float: {$floatLabel})";
                 }
             } elseif (is_array($val)) {
-                $clean[$key] = self::sanitizeArrayForJson($val, $strippedPaths, $path, $depth + 1);
+                $clean[$key] = self::sanitizeArrayForJson($val, $anomalies, $path, $depth + 1);
             } else {
                 // Objects (e.g. live DimxObject references with circular $world/$container links)
                 // and resources cannot be JSON-serialized safely.
-                $strippedPaths[] = "{$path} (" . get_debug_type($val) . ")";
+                $typeDesc = get_debug_type($val);
+                if ($val instanceof DimxObject) {
+                    $typeDesc .= ": id={$val->id}, name=\"{$val->name}\"";
+                }
+                $anomalies[] = "{$path} ({$typeDesc})";
             }
         }
         return $clean;
@@ -572,7 +583,9 @@ class PersistenceManager
      */
     public function savePlayer(Player $player): bool
     {
-        $worldId = $player->world?->id ?? 'default';
+        $worldId     = $player->world?->id ?? 'default';
+        $containerId = $player->container?->id ?? '';
+        $ctxInfo     = "player='{$player->name}' (engineId={$player->id}, numericId=" . ($player->numericId ?? 'null') . ", world={$worldId}, room={$containerId})";
 
         $itemIds = [];
         foreach ($player->contents as $item) {
@@ -584,12 +597,12 @@ class PersistenceManager
                         $restoreInfo = (string)$evRes;
                     }
                 }
-                $strippedItemProps = [];
-                $itemProps = self::sanitizeArrayForJson($item->getProperties(), $strippedItemProps);
-                if (!empty($strippedItemProps)) {
-                    $warn = "PersistenceManager::savePlayer stripped non-serializable item properties on '{$item->id}' for '{$player->name}': " . implode(', ', $strippedItemProps);
-                    error_log($warn);
-                    $player->world?->log($warn);
+                $itemAnomalies = [];
+                $itemProps = self::sanitizeArrayForJson($item->getProperties(), $itemAnomalies);
+                if (!empty($itemAnomalies)) {
+                    $err = "ERROR: abnormal json_encode failure (item '{$item->id}' prevented by sanitization) in PersistenceManager::savePlayer for {$ctxInfo}: " . implode('; ', $itemAnomalies);
+                    error_log($err);
+                    $player->world?->log($err);
                 }
                 $itemIds[] = [
                     'id'          => $item->id,
@@ -602,16 +615,16 @@ class PersistenceManager
             }
         }
 
-        $containerId    = $player->container?->id ?? '';
-        $strippedProps  = [];
+        $propAnomalies  = [];
         $props          = self::sanitizeArrayForJson(
             self::stripEphemeralProperties($player->getProperties()),
-            $strippedProps
+            $propAnomalies
         );
-        if (!empty($strippedProps)) {
-            $warn = "PersistenceManager::savePlayer stripped non-serializable properties for '{$player->name}': " . implode(', ', $strippedProps);
-            error_log($warn);
-            $player->world?->log($warn);
+        $propKeysStr    = implode(',', array_map('strval', array_keys($props)));
+        if (!empty($propAnomalies)) {
+            $err = "ERROR: abnormal json_encode failure (properties prevented by sanitization) in PersistenceManager::savePlayer for {$ctxInfo}: " . implode('; ', $propAnomalies) . "; propKeys=[{$propKeysStr}]";
+            error_log($err);
+            $player->world?->log($err);
         }
         $customImg      = $player->images['N'] ?? null;
         $skinPicSrc     = $player->skin?->picPlayer?->src;
@@ -627,14 +640,14 @@ class PersistenceManager
         $jsonFlags      = JSON_INVALID_UTF8_SUBSTITUTE;
         $propertiesJson = json_encode($props, $jsonFlags);
         if ($propertiesJson === false) {
-            $err = "PersistenceManager::savePlayer failed to JSON-encode properties for '{$player->name}': " . json_last_error_msg();
+            $err = "ERROR: abnormal json_encode failure (properties) in PersistenceManager::savePlayer for {$ctxInfo}: json_error=" . json_last_error() . ' (' . json_last_error_msg() . "); propKeys=[{$propKeysStr}]";
             error_log($err);
             $player->world?->log($err);
             return false;
         }
         $itemsJson      = json_encode($itemIds, $jsonFlags);
         if ($itemsJson === false) {
-            $err = "PersistenceManager::savePlayer failed to JSON-encode items for '{$player->name}': " . json_last_error_msg();
+            $err = "ERROR: abnormal json_encode failure (items) in PersistenceManager::savePlayer for {$ctxInfo}: json_error=" . json_last_error() . ' (' . json_last_error_msg() . "); itemCount=" . count($itemIds);
             error_log($err);
             $player->world?->log($err);
             return false;
@@ -740,7 +753,7 @@ class PersistenceManager
         ];
         $fileJson = json_encode($data, JSON_PRETTY_PRINT | JSON_INVALID_UTF8_SUBSTITUTE);
         if ($fileJson === false) {
-            $err = "PersistenceManager::savePlayer failed to JSON-encode file profile for '{$player->name}': " . json_last_error_msg();
+            $err = "ERROR: abnormal json_encode failure (file) in PersistenceManager::savePlayer for {$ctxInfo}: json_error=" . json_last_error() . ' (' . json_last_error_msg() . "); propKeys=[{$propKeysStr}]";
             error_log($err);
             $player->world?->log($err);
             return false;

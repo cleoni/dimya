@@ -12067,11 +12067,11 @@ if (shouldRun(93)) {
     $s93Room  = new \Dimx\Room($s93World, 'r1', 'Hall', 'A test hall.');
     $s93World->addRoom($s93Room);
 
-    $s93Npc = new \Dimx\Character($s93World, 'snake1', 'a snake', 'A snake.', null, '');
+    $s93Npc = new \Dimx\Character($s93World, 'a snake', 'snake1', 'A snake.', null, '');
     $s93Npc->move($s93Room);
     $s93World->addCharacter($s93Npc);
 
-    $s93Item = new \Dimx\Item($s93World, 'item1', 'a relic', 'A relic.', null, '');
+    $s93Item = new \Dimx\Item($s93World, 'a relic', 'item1', 'A relic.', null, '');
     $s93Item->setProperty('power', 7);
     $s93Item->setProperty('bad_holder', $s93Npc); // circular DimxObject reference inside item properties
     $s93Item->setProperty('bad_nan', NAN);
@@ -12113,6 +12113,28 @@ if (shouldRun(93)) {
     $savedFileJson = json_decode((string)file_get_contents("{$s93Dir}/player_{$s93WorldId}_TazioTest.json"), true);
     assertTest(($savedFileJson['items'][0]['properties']['power'] ?? null) === 7, "File fallback preserves valid item properties");
     assertTest(!isset($savedFileJson['items'][0]['properties']['bad_holder']) && !isset($savedFileJson['items'][0]['properties']['bad_nan']), "File fallback stripped non-serializable item properties");
+
+    // Verify diagnostic log line on world log / debug.log
+    $s93LogText = implode("\n", $s93World->log);
+    assertTest(
+        str_contains($s93LogText, 'ERROR: abnormal json_encode failure')
+            && str_contains($s93LogText, 'last_enemy (Dimx\\Character: id=snake1, name="a snake")')
+            && str_contains($s93LogText, 'bad_nan (non-finite float: NAN)')
+            && str_contains($s93LogText, 'latin_note (invalid UTF-8'),
+        "World debug log records 'ERROR: abnormal json_encode failure' with object id/name, NAN, and invalid UTF-8 diagnostics"
+    );
+
+    // Verify clean player save emits NO abnormal json_encode error line
+    $s93World->log = [];
+    $s93CleanPlayer = new \Dimx\Player($s93World, 'CleanHero', 'p_93_clean', 'Cleric', null, '');
+    $s93CleanPlayer->move($s93Room);
+    $s93CleanPlayer->setProperty('type', 2);
+    $s93CleanPlayer->setProperty('note', 'Valid UTF-8 café');
+    $s93PmFile->savePlayer($s93CleanPlayer);
+    assertTest(
+        !str_contains(implode("\n", $s93World->log), 'ERROR: abnormal json_encode failure'),
+        "Clean savePlayer() does not log 'ERROR: abnormal json_encode failure'"
+    );
 
     // Clean up file fallback temp dir
     foreach (glob("{$s93Dir}/*") ?: [] as $f93) {
