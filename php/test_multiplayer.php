@@ -94,6 +94,7 @@ $sections = [
     90 => ['title' => 'Testing System Voice Broadcasts on Player Login & Disconnection (Logout, Tick Timeout, Prune)', 'keywords' => ['login', 'disconnect', 'logout', 'voice', 'broadcast', 'timeout']],
     91 => ['title' => 'Testing Password Recovery Flow (Login Link, MailManager Recovery Queue, Token Reset & Single-Use)', 'keywords' => ['recover', 'recovery', 'password', 'mail', 'token', 'login']],
     92 => ['title' => 'Testing InteractiveClient.php One-Shot PANEL Form Rendering, f# Shortcuts & key=value input()', 'keywords' => ['interactive', 'panel', 'form', 'dropdown', 'choose', 'input']],
+    93 => ['title' => 'Testing PersistenceManager::savePlayer() Hardening Against json_encode Failures (Objects, NAN/INF, Invalid UTF-8)', 'keywords' => ['saveplayer', 'json', 'persistence', 'utf8', 'recursion', 'properties', 'avatar']],
 ];
 
 // CLI Options parsing
@@ -12055,6 +12056,94 @@ DXW;
 
     @unlink($tmpFormDxw);
     @$formEngine->pm->resetWorld($formWorldId);
+}
+
+// Section 93: Testing PersistenceManager::savePlayer() Hardening Against json_encode Failures
+if (shouldRun(93)) {
+    echo "\n--- Section 93: Testing PersistenceManager::savePlayer() Hardening Against json_encode Failures ---\n";
+
+    $s93WorldId = 'w93_json_harden_' . bin2hex(random_bytes(3));
+    $s93World = new \Dimx\World($s93WorldId, 'JSON Harden Test');
+    $s93Room  = new \Dimx\Room($s93World, 'r1', 'Hall', 'A test hall.');
+    $s93World->addRoom($s93Room);
+
+    $s93Npc = new \Dimx\Character($s93World, 'snake1', 'a snake', 'A snake.', null, '');
+    $s93Npc->move($s93Room);
+    $s93World->addCharacter($s93Npc);
+
+    $s93Item = new \Dimx\Item($s93World, 'item1', 'a relic', 'A relic.', null, '');
+    $s93Item->setProperty('power', 7);
+    $s93Item->setProperty('bad_holder', $s93Npc); // circular DimxObject reference inside item properties
+    $s93Item->setProperty('bad_nan', NAN);
+    $s93World->addItem($s93Item);
+
+    $s93Player = new \Dimx\Player($s93World, 'TazioTest', 'p_93_a', 'Cleric', null, '');
+    $s93Player->move($s93Room);
+    $s93Item->move($s93Player);
+    $s93Player->images['N'] = new \Dimx\Image('cleric_avatar.png', 120, 160);
+    $s93Player->setProperty('type', 2);
+    $s93Player->setProperty('mainpg', 'TazioTest');
+    $s93Player->setProperty('last_enemy', $s93Npc);          // circular DimxObject reference
+    $s93Player->setProperty('hooked', ['a' => $s93Npc, 'ok' => 42]); // nested object in array
+    $s93Player->setProperty('bad_nan', NAN);                 // non-finite float
+    $s93Player->setProperty('bad_inf', INF);                 // non-finite float
+    $s93Player->setProperty('latin_note', "Caf\xE9 ok");     // invalid UTF-8 byte sequence
+
+    // File-fallback test (isolated temp directory)
+    $s93Dir = sys_get_temp_dir() . '/dimx_sec93_' . bin2hex(random_bytes(3));
+    @mkdir($s93Dir, 0777, true);
+    $s93PmFile = new \Dimx\PersistenceManager([], $s93Dir);
+
+    $savedFile = $s93PmFile->savePlayer($s93Player);
+    assertTest($savedFile === true, "File fallback savePlayer() succeeds despite circular DimxObject, NAN/INF, and invalid UTF-8");
+
+    $s93ReloadedFile = new \Dimx\Player($s93World, 'TazioTest', 'p_93_b', 'Adventurer', null, '');
+    $loadedFile = $s93PmFile->loadPlayerProfile($s93World, $s93ReloadedFile, false);
+    assertTest($loadedFile === true, "File fallback loadPlayerProfile() succeeds after hardened save");
+    assertTest((int)$s93ReloadedFile->getProperty('type') === 2, "File fallback preserves scalar property type=2");
+    assertTest($s93ReloadedFile->getProperty('mainpg') === 'TazioTest', "File fallback preserves mainpg");
+    assertTest(($s93ReloadedFile->images['N']?->src ?? '') === 'cleric_avatar.png', "File fallback preserves custom __image avatar");
+    assertTest($s93ReloadedFile->getProperty('last_enemy') === null, "File fallback stripped circular DimxObject property");
+    assertTest(($s93ReloadedFile->getProperty('hooked')['ok'] ?? null) === 42, "File fallback preserves valid sibling entries in nested arrays");
+    assertTest(!array_key_exists('a', (array)$s93ReloadedFile->getProperty('hooked')), "File fallback stripped nested object entry");
+    assertTest($s93ReloadedFile->getProperty('bad_nan') === null && $s93ReloadedFile->getProperty('bad_inf') === null, "File fallback stripped NAN and INF floats");
+    assertTest(is_string($s93ReloadedFile->getProperty('latin_note')) && str_contains($s93ReloadedFile->getProperty('latin_note'), 'ok'), "File fallback substituted invalid UTF-8 without failing");
+
+    // Verify item properties were also sanitized in saved file
+    $savedFileJson = json_decode((string)file_get_contents("{$s93Dir}/player_{$s93WorldId}_TazioTest.json"), true);
+    assertTest(($savedFileJson['items'][0]['properties']['power'] ?? null) === 7, "File fallback preserves valid item properties");
+    assertTest(!isset($savedFileJson['items'][0]['properties']['bad_holder']) && !isset($savedFileJson['items'][0]['properties']['bad_nan']), "File fallback stripped non-serializable item properties");
+
+    // Clean up file fallback temp dir
+    foreach (glob("{$s93Dir}/*") ?: [] as $f93) {
+        @unlink($f93);
+    }
+    @rmdir($s93Dir);
+
+    // Live DB test (if DB is connected)
+    if (isset($pm) && $pm->isConnected()) {
+        $s93DbPlayer = new \Dimx\Player($s93World, 'TazioDbTest', 'p_93_db1', 'Cleric', null, '');
+        $s93DbPlayer->move($s93Room);
+        $s93DbPlayer->images['N'] = new \Dimx\Image('cleric_db.png', 100, 140);
+        $s93DbPlayer->setProperty('type', 2);
+        $s93DbPlayer->setProperty('mainpg', 'TazioDbTest');
+        $s93DbPlayer->setProperty('last_enemy', $s93Npc);
+        $s93DbPlayer->setProperty('bad_nan', NAN);
+        $s93DbPlayer->setProperty('latin_note', "Caf\xE9 db");
+
+        $savedDb = $pm->savePlayer($s93DbPlayer);
+        assertTest($savedDb === true, "DB savePlayer() succeeds despite circular DimxObject, NAN, and invalid UTF-8");
+
+        $s93DbReloaded = new \Dimx\Player($s93World, 'TazioDbTest', 'p_93_db2', 'Adventurer', null, '');
+        $s93DbReloaded->numericId = $s93DbPlayer->numericId;
+        $loadedDb = $pm->loadPlayerProfile($s93World, $s93DbReloaded, false);
+        assertTest($loadedDb === true, "DB loadPlayerProfile() succeeds after hardened save");
+        assertTest((int)$s93DbReloaded->getProperty('type') === 2, "DB preserves scalar property type=2");
+        assertTest(($s93DbReloaded->images['N']?->src ?? '') === 'cleric_db.png', "DB preserves custom __image avatar");
+        assertTest($s93DbReloaded->getProperty('last_enemy') === null && $s93DbReloaded->getProperty('bad_nan') === null, "DB stripped circular object and NAN");
+
+        @$pm->resetWorld($s93WorldId, true);
+    }
 }
 
 // Clean up test worlds

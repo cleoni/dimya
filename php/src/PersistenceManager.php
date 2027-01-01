@@ -530,6 +530,44 @@ class PersistenceManager
     }
 
     /**
+     * Recursively sanitize a property array for JSON serialization.
+     * Drops non-serializable values (objects, resources, non-finite floats, or values exceeding max depth)
+     * so that json_encode() cannot fail and silently wipe a player's saved profile.
+     *
+     * @param array<int|string, mixed> $arr
+     * @param array<int, string> $strippedPaths Out-parameter collecting paths of dropped entries
+     * @return array<int|string, mixed>
+     */
+    private static function sanitizeArrayForJson(array $arr, array &$strippedPaths, string $prefix = '', int $depth = 0): array
+    {
+        if ($depth >= 32) {
+            $strippedPaths[] = ($prefix !== '' ? $prefix : '<root>') . ' (max depth)';
+            return [];
+        }
+
+        $clean = [];
+        foreach ($arr as $key => $val) {
+            $path = $prefix === '' ? (string)$key : "{$prefix}.{$key}";
+            if ($val === null || is_bool($val) || is_int($val) || is_string($val)) {
+                $clean[$key] = $val;
+            } elseif (is_float($val)) {
+                if (is_finite($val)) {
+                    $clean[$key] = $val;
+                } else {
+                    $strippedPaths[] = "{$path} (non-finite float)";
+                }
+            } elseif (is_array($val)) {
+                $clean[$key] = self::sanitizeArrayForJson($val, $strippedPaths, $path, $depth + 1);
+            } else {
+                // Objects (e.g. live DimxObject references with circular $world/$container links)
+                // and resources cannot be JSON-serialized safely.
+                $strippedPaths[] = "{$path} (" . get_debug_type($val) . ")";
+            }
+        }
+        return $clean;
+    }
+
+    /**
      * Save player profile (properties, inventory, score, location).
      */
     public function savePlayer(Player $player): bool
@@ -546,19 +584,35 @@ class PersistenceManager
                         $restoreInfo = (string)$evRes;
                     }
                 }
+                $strippedItemProps = [];
+                $itemProps = self::sanitizeArrayForJson($item->getProperties(), $strippedItemProps);
+                if (!empty($strippedItemProps)) {
+                    $warn = "PersistenceManager::savePlayer stripped non-serializable item properties on '{$item->id}' for '{$player->name}': " . implode(', ', $strippedItemProps);
+                    error_log($warn);
+                    $player->world?->log($warn);
+                }
                 $itemIds[] = [
                     'id'          => $item->id,
                     'type'        => $item->type,
                     'name'        => $item->name,
                     'volume'      => $item->volume,
-                    'properties'  => $item->getProperties(),
+                    'properties'  => $itemProps,
                     'restoreinfo' => $restoreInfo,
                 ];
             }
         }
 
         $containerId    = $player->container?->id ?? '';
-        $props          = self::stripEphemeralProperties($player->getProperties());
+        $strippedProps  = [];
+        $props          = self::sanitizeArrayForJson(
+            self::stripEphemeralProperties($player->getProperties()),
+            $strippedProps
+        );
+        if (!empty($strippedProps)) {
+            $warn = "PersistenceManager::savePlayer stripped non-serializable properties for '{$player->name}': " . implode(', ', $strippedProps);
+            error_log($warn);
+            $player->world?->log($warn);
+        }
         $customImg      = $player->images['N'] ?? null;
         $skinPicSrc     = $player->skin?->picPlayer?->src;
         if ($customImg instanceof Image && $customImg->src !== '' && $customImg->src !== $skinPicSrc) {
@@ -570,8 +624,21 @@ class PersistenceManager
         } else {
             unset($props['__image']);
         }
-        $propertiesJson = json_encode($props);
-        $itemsJson      = json_encode($itemIds);
+        $jsonFlags      = JSON_INVALID_UTF8_SUBSTITUTE;
+        $propertiesJson = json_encode($props, $jsonFlags);
+        if ($propertiesJson === false) {
+            $err = "PersistenceManager::savePlayer failed to JSON-encode properties for '{$player->name}': " . json_last_error_msg();
+            error_log($err);
+            $player->world?->log($err);
+            return false;
+        }
+        $itemsJson      = json_encode($itemIds, $jsonFlags);
+        if ($itemsJson === false) {
+            $err = "PersistenceManager::savePlayer failed to JSON-encode items for '{$player->name}': " . json_last_error_msg();
+            error_log($err);
+            $player->world?->log($err);
+            return false;
+        }
         // Console lines and chat messages are ephemeral and not saved with player profile
         $consoleJson    = '[]';
         $isBotVal       = !empty($player->isBot) ? 1 : 0;
@@ -671,7 +738,14 @@ class PersistenceManager
             'created_at'  => $existing['created_at'] ?? ($existing['updated_at'] ?? date('Y-m-d H:i:s')),
             'updated_at'  => date('Y-m-d H:i:s'),
         ];
-        return file_put_contents($file, json_encode($data, JSON_PRETTY_PRINT)) !== false;
+        $fileJson = json_encode($data, JSON_PRETTY_PRINT | JSON_INVALID_UTF8_SUBSTITUTE);
+        if ($fileJson === false) {
+            $err = "PersistenceManager::savePlayer failed to JSON-encode file profile for '{$player->name}': " . json_last_error_msg();
+            error_log($err);
+            $player->world?->log($err);
+            return false;
+        }
+        return file_put_contents($file, $fileJson) !== false;
     }
 
     /**
