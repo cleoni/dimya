@@ -507,7 +507,7 @@ class PersistenceManager
 
     /**
      * Strip ephemeral runtime properties (e.g. Display/Speak cycling cursors)
-     * that should not be persisted in dimx_players.properties_json.
+     * and empty/null values that should not be persisted in dimx_players.properties_json.
      *
      * @param array<string, mixed> $props
      * @return array<string, mixed>
@@ -516,8 +516,16 @@ class PersistenceManager
     {
         return array_filter(
             $props,
-            static fn($key): bool => !is_string($key) || (!str_starts_with($key, '__act_disp_') && !str_starts_with($key, '__act_speak_')),
-            ARRAY_FILTER_USE_KEY
+            static function (mixed $val, int|string $key): bool {
+                if ($val === null || $val === '') {
+                    return false;
+                }
+                if (is_string($key) && (str_starts_with($key, '__act_disp_') || str_starts_with($key, '__act_speak_'))) {
+                    return false;
+                }
+                return true;
+            },
+            ARRAY_FILTER_USE_BOTH
         );
     }
 
